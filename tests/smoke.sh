@@ -316,8 +316,27 @@ check "exactly one kernel to check the NVIDIA module against" test "${#nvidia_ke
 check "nvidia module built for the image kernel (vermagic)" \
     bash -c '[[ -n "$1" && "$(modinfo -k "$1" -F vermagic nvidia)" == "$1 "* ]]' _ "${nvidia_kernel}"
 # shellcheck disable=SC2016 # The inner shell expands its own substitution.
-check "nvidia-smi present with resolved libraries" \
+check "nvidia-smi on PATH with its ldd-listed libraries resolved" \
     bash -c 'f="$(command -v nvidia-smi)" && ldd "$f" >/dev/null 2>&1 && ! ldd "$f" 2>&1 | grep -q "not found"'
+# nvidia-smi dlopens NVML, so ldd above never lists it. Presence only: not loaded.
+check "libnvidia-ml.so.1 in /usr/lib64 resolves to a file" test -f /usr/lib64/libnvidia-ml.so.1
+
+# check_install_links <unit> — every WantedBy=/RequiredBy= target in the shipped
+# unit's [Install] section must have its link. Targets differ between releases.
+check_install_links() {
+    local unit="$1" dir target found=0
+    while read -r dir target; do
+        found=1
+        check "${unit} linked into ${target}.${dir}" test -L "/etc/systemd/system/${target}.${dir}/${unit}"
+    done < <(awk '
+        /^[[:space:]]*\[/ { install = /^[[:space:]]*\[Install\][[:space:]]*$/; next }
+        install && match($0, /^[[:space:]]*(WantedBy|RequiredBy)[[:space:]]*=/) {
+            dir = /^[[:space:]]*WantedBy/ ? "wants" : "requires"
+            n = split(substr($0, RLENGTH + 1), targets)
+            for (i = 1; i <= n; i++) print dir, targets[i]
+        }' "/usr/lib/systemd/system/${unit}")
+    [[ ${found} -eq 1 ]] || bad "${unit} has no [Install] WantedBy=/RequiredBy= targets"
+}
 
 echo "== Greenboot (health-gated boot rollback, from the base image) =="
 # The mitigation for a kernel regression that breaks boot (docs/RUNBOOK.md); the
@@ -327,10 +346,11 @@ check "greenboot packages installed" rpm -q greenboot greenboot-default-health-c
 check "greenboot executable present" test -x /usr/libexec/greenboot/greenboot
 check_enabled "greenboot-healthcheck.service"
 check_enabled "greenboot-set-rollback-trigger.service"
+check_install_links "greenboot-healthcheck.service"
+check_install_links "greenboot-set-rollback-trigger.service"
+# A floor independent of [Install]: the health check must run on a normal boot.
 check "greenboot healthcheck wanted by multi-user.target" \
     test -L /etc/systemd/system/multi-user.target.wants/greenboot-healthcheck.service
-check "greenboot rollback trigger required by ostree-finalize-staged.service" \
-    test -L /etc/systemd/system/ostree-finalize-staged.service.requires/greenboot-set-rollback-trigger.service
 
 echo "== Device rules (promoted from /etc drift) =="
 # All previously local-only in /etc, so a rebase lost them. Deliberately NOT

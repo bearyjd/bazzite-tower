@@ -11,8 +11,8 @@ prior worked example of an agent-driven hardware-bug investigation
 
 Ranked by **Human-Attention-Saved per Unit of Effort** (highest first).
 
-**Status (2026-11-27): items 1–8 resolved. Item 9 (simplification) has its ranked
-proposal and is being executed in reviewed waves; see item 9.**
+**Status (2026-11-28): items 1–8 resolved. Item 9 (simplification) is in progress:
+#246–#258 are merged and more work remains; see item 9.**
 
 Two lessons from the completed items still apply:
 
@@ -132,6 +132,27 @@ tests first, then low-risk cuts, each as its own branch/PR with an independent
 review. Hardware-fact tuning is untouched. The proposal's full text is the local,
 untracked `.omc/results/item9-proposal-2026-11-27.md`.
 
+**Merged** (all 2026-11-28 UTC per `gh pr view`):
+
+| PRs | Change |
+|---|---|
+| #246 | karg value assertions in `tests/smoke.sh` |
+| #247 | orphaned hermetic tests wired into `build.yml` |
+| #248 | broken raw/ISO bootc-image-builder recipes dropped |
+| #249 | finished roadmap items collapsed |
+| #250 | dead PR 107 immutable-r13 verification path removed |
+| #251 | r13 candidate and release pipeline retired |
+| #252 | Cloison scaffold copy removed |
+| #253 | stale docs deleted |
+| #254 | Docker repo trimmed to `docker-ce-stable` |
+| #255 | Portmaster spike removed |
+| #256, #257 | policy `sourceCommit` repins |
+| #258 | follow-ups |
+
+**Remaining, in progress (not merged):** NVIDIA/greenboot smoke checks, helper
+dedupe, workflow cleanups, and plans for trimming the daemon patch and retiring
+the legacy profile. Docker itself stays.
+
 - **Scope (original spec):** inventory the image's capabilities and ThinkPad P1
   customizations (graphics, suspend/resume, hardware tuning, Snitchwatch, update and
   rollback) and trace each to its build steps, files and checks; look for duplicate
@@ -142,19 +163,22 @@ untracked `.omc/results/item9-proposal-2026-11-27.md`.
   before editing implementation code.
 - **Owner decisions, 2026-11-27:** the Portmaster spike is abandoned; the r13
   candidate/release pipeline is retired; Docker stays (used sometimes); the ISO path
-  is verified; stale docs are deleted, not archived.
+  is verified (on record: the live ISO booted to the KDE desktop under enforcing
+  Secure Boot on 2026-06-04, PR #15; installing to disk is not recorded as
+  verified); stale docs are deleted, not archived.
 
 ---
 
 ## Items considered and deliberately not ranked above
 
-- **Base-image digest pinning (Section 4 of `downstream-change-tracking.md`):**
-  already identified and explicitly deferred by the repo's own maintainer as
-  "a deliberate call" pending Layers 1–2 landing (which have landed). This is
-  a legitimate next step but is a **judgment call about tradeoffs** (PR-per-
-  bump noise vs. attribution), not a chokepoint that blocks agent autonomy —
-  the existing floating-tag + promotion-gate design already lets an agent
-  verify safety before any promotion. Revisit once items 1–5 land.
+- **Base-image digest pinning:** no longer pending. The `Containerfile` default
+  `BASE_IMAGE` is pinned by digest, and `.github/workflows/base-bump.yml` (weekly,
+  plus dispatch) opens the bump PR, arming auto-merge only when its guard passes.
+  It replaces the Renovate variant sketched in Section 4 of
+  `docs/downstream-change-tracking.md`; `renovate.json` disables that package. The
+  pin does not decide every build: `base-refresh.yml` passes its own resolved
+  `BASE_IMAGE`. The owner reported that `base-bump.yml` fails with HTTP 403 on its
+  token (not verified here, not known to be fixed).
 - **Splitting `docs/RUNBOOK.md`'s hardware facts into a machine-readable
   ledger:** genuinely nice-to-have (a single grep-able source for "what CPU/
   NVMe/codec is this box" instead of scattered prose), but it's information
@@ -167,18 +191,11 @@ untracked `.omc/results/item9-proposal-2026-11-27.md`.
 
 ## Security note (as requested)
 
-`cosign.key` sits in the repo root but is **not committed** — verified via
-`git ls-files` (only `cosign.pub` is tracked) and `git log --all -- cosign.key`
-(empty; it has never been part of any commit). It's correctly listed in
-`.gitignore`. The actual signing secret CI uses is the `SIGNING_SECRET`
-repository secret (per `.github/workflows/build.yml` and `docs/RUNBOOK.md`'s
-rotation instructions), not this file. No rotation action is needed on that
-basis alone, but flag it for a human to confirm: this repo has not been
-verified to be a git repo with any remote push history reviewed here — if
-`cosign.key` was ever added and later removed with `git rm`, it could still
-exist in an older commit's tree even though `git log --all -- cosign.key`
-came back empty in this check (it didn't, but a human should independently
-run `git log --all --full-history -- cosign.key` and, if paranoid, `git grep`
-across all refs before treating this as fully settled). **Agents must never
-add, force-add, or otherwise stage `cosign.key`, and must never remove it
-from `.gitignore`.**
+`cosign.key` is not tracked (`git ls-files` shows only `cosign.pub`) and is listed
+in `.gitignore`. On 2026-11-28 `git log --all --full-history -- cosign.key`
+returned no commits. That covers local refs only (local branches and
+remote-tracking refs as last fetched), not other refs or objects on GitHub, and it
+searches by path, not by key content. The signing secret CI uses is the
+`SIGNING_SECRET` repository secret (see `docs/RUNBOOK.md`'s rotation
+instructions), not this file. **Agents must never add, force-add, or otherwise
+stage `cosign.key`, and must never remove it from `.gitignore`.**

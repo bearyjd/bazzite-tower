@@ -70,7 +70,7 @@ again on a future kernel bump.
 The base inherits `greenboot-0.16.4` and `greenboot-default-health-checks-0.16.4`;
 `greenboot-healthcheck.service` and `greenboot-set-rollback-trigger.service` are `enabled` (both unit names and
 their `[Install]` sections match
-[greenboot-rs v0.16.4](https://github.com/fedora-iot/greenboot-rs/tree/v0.16.4/usr/lib/systemd/system), and Bazzite
+[greenboot-rs v0.16.4](https://github.com/fedora-iot/greenboot-rs/tree/438eb9645f08dee53c3c766126f307d94847395a/usr/lib/systemd/system), and Bazzite
 enables both in
 [`12-finalize.sh`](https://github.com/ublue-os/bazzite/blob/b42cdec64f91b8218ff710724099cce6245805e0/build_files/bazzite/12-finalize.sh#L177-L178));
 `GREENBOOT_MAX_BOOT_ATTEMPTS=3`; the required checks are `02_watchdog.sh` and

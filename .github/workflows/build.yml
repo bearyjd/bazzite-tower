@@ -151,6 +151,7 @@ jobs:
           python3 tests/test-endpoint-events-packages.py
           python3 tests/test-agent-token-report.py
           tests/test-titanoboa-pin.sh
+          tests/test-just-format-scope.sh
           tests/test-container-templates.sh
           tests/test-docker-libvirt-forwarding.sh
           tests/test-libvirt-polkit-rule.sh

@@ -1,14 +1,14 @@
-<!-- Generated: 2026-08-08 | Files scanned: 6 | Token estimate: ~700 -->
+<!-- Generated: 2026-11-26 | Files scanned: 6 | Token estimate: ~700 -->
 <!-- Targeted update: 2026-10-05 | OpenSnitch/Snitchwatch release boundaries; not a full regeneration -->
 # Dependencies & External Surfaces
 
 ## Base image
 
-`ghcr.io/ublue-os/bazzite-nvidia-open`, **default pinned to the dated tag
-`44.20260825`** (kernel `7.2.0-ogc6.1`) — Bazzite KDE + NVIDIA open kernel
-modules, F44+ — not `:stable`, for reproducibility. Carries the i915 Meteor
-Lake s2idle-resume fix; proprietary `bazzite-nvidia` was used until
-2026-08-28 but forked onto a kernel track that won't get it (see
+`ghcr.io/ublue-os/bazzite-nvidia-open`, **default pinned by digest** (bump
+automation: `base-bump.yml`) — Bazzite KDE + NVIDIA open kernel modules, F44+ — not
+`:stable`, for reproducibility. The 2026-08-28 move to it picked up the i915
+Meteor Lake s2idle-resume fix; proprietary `bazzite-nvidia` was used until
+then but forked onto a kernel track that would not get it (see
 `docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-08-28.md`).
 `:stable` is still built as the opt-in `:latest-kernel` tag. Swap the
 Containerfile `FROM` → `bazzite-nvidia` for the proprietary driver. Base
@@ -26,8 +26,7 @@ rclone, restic, zsh), the hardware/health additions (**smartmontools**,
 plus owner-invoked **bpftool**, **sysstat**, **igt-gpu-tools** and **trace-cmd**
 (r16.1 recipe additions, not yet built/installed; automatic collection/tracing off),
 and the firewall selector (default **OpenSnitch** v1.8.0, pinned RPM extraction +
-Snitchwatch config; disabled **Portmaster** VM spike behind
-`FIREWALL_DAEMON=portmaster`, see `docs/research/portmaster-bootc-spike.md`).
+Snitchwatch config; no other daemon is supported).
 
 ## OpenSnitch and Snitchwatch
 
@@ -78,8 +77,9 @@ The r15 bridge candidate source is pinned at
 `b404c4c6316760fa7bc415509d3f8d747f7dc9cc`; r13/r14 used `bf15bb5`). Bridge
 packaging input hashes (15, adding upstream's `opensnitch.service` drop-in and
 daemon config) and the pins verifier are refreshed from that committed snapshot. Source and
-workflow review/runtime acceptance remain publication gates; the candidate pin
-confers no stable release authority. See [r13 publication](../r13-publication.md).
+workflow review remain publication gates (laptop runtime testing is not required
+before a policy repin, owner decision 2026-11-27); the candidate pin
+confers no stable release authority.
 
 ## KDE Plasma package-family pin
 
@@ -113,7 +113,7 @@ share the same major.minor, and the `exclude=` line is actually present in
 ## Registries / external services
 
 - **GHCR** — image publish + pull (the rebase target)
-- **download.docker.com** — build-time only (Docker CE + gpg key)
+- **download.docker.com** — build-time only (Docker CE + gpg key; key fingerprint-pinned in `30-docker-ce.sh` via `build_files/lib/verify-gpg-key.sh`, installed to `/etc/pki/rpm-gpg/RPM-GPG-KEY-docker-ce`, repos use `gpgkey=file://`)
 - **S3** (rclone, optional) — disk/ISO upload (`S3_*` secrets)
 - **ArtifactHub** — image metadata/labels
 

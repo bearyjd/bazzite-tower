@@ -248,7 +248,7 @@ Containerfile.cloison  (new)        ARG PARENT_IMAGE   # exact digest of the ima
 | Smoke | `tests/smoke.sh` | `just smoke-cloison` locally: `tests/smoke.sh` (every daily assertion), then `tests/smoke-cloison.sh` for the current milestone contract | same, as the CI gate |
 | Boot test | `boot-test.yml` → `tests/boot-check.sh` | local `podman run --systemd=always` with `tests/boot-check-cloison.sh` | the `boot-test.yml` harness |
 | VM-level | n/a | `tests/vm/*.sh` on the laptop | same (CI only if a KVM runner exists; *verify*) |
-| Publish | `release.yml` → cosign sign + SBOM | none | three separately authorised steps (§4.4): (a) `trust-test-*` images only, (b) bootstrap + tests on the laptop, (c) only then the real image: own candidate tag, cosign sign by digest with the same key, `release` environment. Each release records its digest; the laptop moves to it by a verified digest switch (§4.3 Operation 2), never by `bootc upgrade` |
+| Publish | a release workflow (the former `release.yml` is retired) → cosign sign + SBOM | none | three separately authorised steps (§4.4): (a) `trust-test-*` images only, (b) bootstrap + tests on the laptop, (c) only then the real image: own candidate tag, cosign sign by digest with the same key, `release` environment. Each release records its digest; the laptop moves to it by a verified digest switch (§4.3 Operation 2), never by `bootc upgrade` |
 
 The publish leg is added only in the M3 PR. Adding it changes a workflow, so it needs the owner's explicit release authorisation (`docs/release-playbook.md`).
 
@@ -607,7 +607,7 @@ backend = ["vfio", "host-netns"]                    # tried in order
 
 ### 5.9 Secrets
 
-- Wi-Fi PSKs and SSH keys for service VMs are `systemd-creds encrypt --with-key=tpm2` blobs in `/var/lib/cloison/credentials/`. TPM2 availability on this laptop is *UNVERIFIED*; the fallback is host-key-only.
+- Wi-Fi PSKs and SSH keys for service VMs are `systemd-creds encrypt --with-key=tpm2` blobs in `/var/lib/cloison/credentials/`. TPM2 availability on this laptop is *UNVERIFIED*; the fallback is host-key-only. (Note added 2026-11-28: that availability statement is superseded. `docs/RUNBOOK.md`, "Boot-chain baseline", records TPM2 present, `tpm0` and `/dev/tpmrm0`, on 2026-11-24. TPM unlock is recorded there as not yet verified, and this `systemd-creds` use is not recorded as tested.)
 - **PCR policy and recovery.** Default: bind to PCR 7 (Secure Boot state) only, never to PCRs that change with every OS upgrade. If unsealing fails after a firmware or Secure Boot change, `cloison creds reseal` re-imports from the owner, using `net import` or a prompt. A host-key-sealed recovery copy exists only if the owner opts in (D12).
 - **Key scope.** One credential per (domain, purpose). The helper's root-owned credential map (§5.11 B1) decides which domain may receive which credential. `cloisond` cannot name an arbitrary credential file.
 - **No leaks through diagnostics.** The helper and `cloisond` run with `LimitCORE=0` and `systemd-coredump` exclusion. Decrypted material lives only in `memfd`/locked memory and is never logged. The journal gets credential ids, never contents.
@@ -684,7 +684,7 @@ backend = ["vfio", "host-netns"]                    # tried in order
 
 ## 7. Hardware discovery (M0) and hardware acceptance (M9/M13)
 
-**Script:** `scripts/cloison-hw-report.sh` (merged with PR #200; read-only, no root needed, `sudo` adds the kernel log). The variant will also ship it as `/usr/libexec/bazzite-tower-iommu-report` with `ujust iommu-report`. Rev 0 embedded the script here; the repo copy is now the source of truth.
+**Script:** `scripts/cloison-hw-report.sh` (now in the private `bearyjd/cloison` repo; originally merged here with PR #200; read-only, no root needed, `sudo` adds the kernel log). The variant will also ship it as `/usr/libexec/bazzite-tower-iommu-report` with `ujust iommu-report`. Rev 0 embedded the script here; the repo copy is now the source of truth.
 
 **M0 is topology, not acceptance.** `docs/research/iommu-groups-p1g7-2026-11-16.md` is a **preliminary, non-root** snapshot. It covers groups, endpoints and `reset_method` strings. It cannot answer any step that needs the kernel log or a device test, so it decides neither D3 nor D4. Hardware acceptance happens per device inside M9 (H-net) and M13 (H-usb), and only after the owner approves touching device bindings.
 

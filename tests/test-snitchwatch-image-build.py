@@ -930,7 +930,7 @@ python3() {
         self.check()
 
     def test_profile_selectors(self):
-        for bridge, firewall, valid in [('legacy', 'opensnitch', True), ('legacy', 'portmaster', True), ('system', 'opensnitch', True), ('system', 'portmaster', False), ('wrong', 'opensnitch', False), ('legacy', 'wrong', False)]:
+        for bridge, firewall, valid in [('legacy', 'opensnitch', True), ('system', 'opensnitch', True), ('legacy', 'portmaster', False), ('system', 'portmaster', False), ('wrong', 'opensnitch', False), ('legacy', 'wrong', False)]:
             with self.subTest(bridge=bridge, firewall=firewall):
                 env = {**os.environ, 'SNITCHWATCH_BRIDGE': bridge, 'FIREWALL_DAEMON': firewall}
                 result = subprocess.run(['bash', str(FACTORY / 'snitchwatch-system-mode.sh')], env=env, capture_output=True)
@@ -952,6 +952,20 @@ class UnprivProcScan(unittest.TestCase):
 
     def test_children_survives_non_utf8_and_paren_names(self):
         helper = runpy.run_path(str(FACTORY / 'snitchwatch-system-unpriv.py'))
+        proc = self.proc({
+            100: b'100 (\xff\xfe) S 7 100 100 0',
+            101: b'101 (ok) S 9 101 101 0',
+            102: b'102 (a) b) S 7 102 102 0',
+            103: b'103 (\xc3\x28 \x80) Z 7 103 103 0',
+        })
+        self.assertEqual(sorted(helper['children'](7, proc)), [100, 102, 103])
+        self.assertEqual(helper['children'](9, proc), [101])
+        self.assertEqual(helper['children'](12345, proc), [])
+
+    def test_stage_children_survives_non_utf8_and_paren_names(self):
+        # stage.py reaps the bridge binary's descendants with its own copy; a non-UTF-8 comm
+        # must not raise out of its finally clause and mask the real error.
+        helper = runpy.run_path(str(FACTORY / 'snitchwatch-system-stage.py'))
         proc = self.proc({
             100: b'100 (\xff\xfe) S 7 100 100 0',
             101: b'101 (ok) S 9 101 101 0',

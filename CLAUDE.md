@@ -31,7 +31,7 @@ any of it.
 | `just run-vm-qcow2` | Boot the qcow2 in qemu; browser console at `localhost:8006` |
 | `just run-vm-ssh` | Boot a login/SSH-capable VM (e.g. the snitchwatch-system VM gate); prints the `ssh` command |
 | `just spawn-vm` | Boot via `systemd-vmspawn` instead (no browser console) |
-| `just build-iso-live` | Build the `installer/` payload + titanoboa live/installer ISO → `./output/` (VERIFIED: the live ISO booted to the KDE desktop under enforcing Secure Boot on 2026-06-04; see `.claude/PRPs/reports/titanoboa-iso-workflow-report.md` and `docs/CODEMAPS/iso-build.md`) |
+| `just build-iso-live` | Build the `installer/` payload + titanoboa live/installer ISO → `./output/` (VERIFIED for live boot only: the live ISO booted to the KDE desktop under enforcing Secure Boot on 2026-06-04, PR #15; installing to disk is not recorded as verified; see `docs/CODEMAPS/iso-build.md`) |
 | `just lint` | `shellcheck` every `*.sh` in the repo |
 | `just lint-containerfile [file]` | `hadolint` the `Containerfile` (or the given file) via a digest-pinned container — seconds, no image build. Run it after any `Containerfile` edit; it is **not** a CI gate |
 | `just format` | `shfmt --write` every `*.sh` — **not** a required gate; do not run it over existing files (see "Code style") |
@@ -106,9 +106,6 @@ verify.
 - `docs/research/i915-bug-report/` — a worked example of a hardware bug
   investigation (`REPORT.md`, `BISECT-RUNBOOK.md`, raw log captures). Use this
   as the template for any future hardware investigation.
-- `.claude/PRPs/` — prior planning/report artifacts from past feature work
-  (e.g. the titanoboa ISO workflow). Check here before starting related work —
-  it may already document what's verified vs. not.
 - `.agent_native/agent_roadmap.md` — a prioritized list of agent-readiness
   gaps in this repo (verification gaps, structural obstacles) with concrete,
   agent-startable acceptance criteria. Check it before assuming a gap you've

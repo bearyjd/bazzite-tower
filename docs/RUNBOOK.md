@@ -1593,5 +1593,6 @@ sudo bootc switch --enforce-container-sigpolicy ghcr.io/bearyjd/bazzite-tower@sh
 
 - `build-disk.yml` (dispatch) → qcow2 via bootc-image-builder → artifact or S3.
 - `build-iso.yml` (dispatch, Sun 08:00 UTC) → titanoboa live/installer ISO,
-  Secure-Boot-bootable → checksum + cosign sign-blob → artifact or S3. Build internals:
+  Secure-Boot-bootable (live boot verified 2026-06-04; install to disk not recorded
+  as verified) → checksum + cosign sign-blob → artifact or S3. Build internals:
   [docs/CODEMAPS/iso-build.md](./CODEMAPS/iso-build.md).

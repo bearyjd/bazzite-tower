@@ -127,7 +127,6 @@ Wayland/X11 sandbox authority or runtime/release acceptance.
 
 Any other `FIREWALL_DAEMON` value fails the build (the Portmaster spike was removed).
 
-
 ## ujust recipes (`/usr/share/ublue-os/just/60-custom.just`)
 
 - **Virtualization**: `vm-start`, `vm-stop`, `vm-list`, `vm-net-status`, `fix-vm-groups`
@@ -171,5 +170,5 @@ Any other `FIREWALL_DAEMON` value fails the build (the Portmaster spike was remo
 sysstat.service, sysstat-collect/summary/rotate.timer and trace-cmd.service for
 fresh-image preset processing (first matching preset wins; `/etc` owner policy
 can override). Build stage70 also explicitly disables these units and sets the
-packaged sysstat.sleep hook0644; vendor bytes remain intact but suspend annotations
+packaged sysstat.sleep hook 0644; vendor bytes remain intact but suspend annotations
 stay off even after a timer opt-in. No tracing or GPU tests are automatically run.

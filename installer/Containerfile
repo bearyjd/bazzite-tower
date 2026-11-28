@@ -15,7 +15,8 @@
 # to disk from it is not recorded as verified. Ported and trimmed from
 # github.com/ublue-os/titanoboa examples/bazzite (which is explicitly "not for
 # production"). Bazzite polish (branding, secureboot UX, bootloader-restore,
-# steam-deck, the vanilla-kernel swap) is intentionally omitted.
+# steam-deck) is intentionally omitted. The vanilla-kernel swap is kept:
+# src/build.sh runs src/titanoboa_hook_preinitramfs.sh for Secure Boot.
 ARG BASE_IMAGE=ghcr.io/bearyjd/bazzite-tower:latest
 FROM ${BASE_IMAGE}
 COPY ./src /src

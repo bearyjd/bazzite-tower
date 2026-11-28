@@ -4,11 +4,11 @@
 
 ## Base image
 
-`ghcr.io/ublue-os/bazzite-nvidia-open`, **default pinned to the dated tag
-`44.20260825`** (kernel `7.2.0-ogc6.1`) — Bazzite KDE + NVIDIA open kernel
-modules, F44+ — not `:stable`, for reproducibility. Carries the i915 Meteor
-Lake s2idle-resume fix; proprietary `bazzite-nvidia` was used until
-2026-08-28 but forked onto a kernel track that won't get it (see
+`ghcr.io/ublue-os/bazzite-nvidia-open`, **default pinned by digest** (bump
+automation: `base-bump.yml`) — Bazzite KDE + NVIDIA open kernel modules, F44+ — not
+`:stable`, for reproducibility. The 2026-08-28 move to it picked up the i915
+Meteor Lake s2idle-resume fix; proprietary `bazzite-nvidia` was used until
+then but forked onto a kernel track that would not get it (see
 `docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-08-28.md`).
 `:stable` is still built as the opt-in `:latest-kernel` tag. Swap the
 Containerfile `FROM` → `bazzite-nvidia` for the proprietary driver. Base

@@ -11,8 +11,9 @@ prior worked example of an agent-driven hardware-bug investigation
 
 Ranked by **Human-Attention-Saved per Unit of Effort** (highest first).
 
-**Status (2026-11-28): items 1–9 resolved. Item 9 (simplification) was closed on
-2026-11-28 with its leftover work moved to items 10–12, which are open.**
+**Status (2026-11-28): items 1–8 resolved. Item 9 (simplification) was closed on
+2026-11-28 with its leftover work moved to items 10–12, which are open. A
+base-refresh policy repin it left behind is still pending; see item 9.**
 
 Two lessons from the completed items still apply:
 
@@ -126,12 +127,12 @@ and it never ran: `OnBootSec=5min` had elapsed before the timer started, so
 
 ## 9. Simplify the image codebase while preserving ThinkPad capabilities — CLOSED (2026-11-28)
 
-**Status:** closed on 2026-11-28; what was left over is items 10–12. The ranked
-proposal (five read-only analyses plus a capability inventory) was delivered on
-2026-11-27 and executed in reviewed waves: safety-net tests first, then low-risk
-cuts, each as its own branch/PR with an independent review. Hardware-fact tuning is
-untouched. The proposal's full text is the local, untracked
-`.omc/results/item9-proposal-2026-11-27.md`.
+**Status:** closed on 2026-11-28; what was left over is items 10–12 and a pending
+policy repin (below). The ranked proposal (five read-only analyses plus a capability
+inventory) was delivered on 2026-11-27 and executed in reviewed waves: safety-net
+tests first, then low-risk cuts, each as its own branch/PR with an independent
+review. Hardware-fact tuning is untouched. The proposal's full text is the local,
+untracked `.omc/results/item9-proposal-2026-11-27.md`.
 
 **Done** (all merged 2026-11-28 UTC per `gh pr view`):
 
@@ -159,12 +160,40 @@ untouched. The proposal's full text is the local, untracked
   #259 and left as they are.
 - Hardware-fact tuning: not touched.
 - Removing Docker: it stays.
+- A local composite action for workflow boilerplate: #260 used YAML anchors inside
+  `build.yml` instead (`docs/CODEMAPS/ci-cd.md`, "Anchors, not a local composite
+  action").
 - Retiring the legacy profile and splitting the daemon patch: plans were written and
   reviewed as needing changes, and neither was implemented. They are items 10 and 11.
 
-**Left unfinished, carried forward:** the comparison of local code with what the
-pinned base provides (item 12) and the Docker-forwarding trigger cleanup (the note
-under item 12).
+**Left unfinished, carried forward:**
+
+- The comparison of local code with what the pinned base provides: item 12.
+- The Docker-forwarding trigger cleanup, not started: the note under item 12.
+- **A base-refresh policy repin, pending.** `.github/base-refresh-policy.json` still
+  accepts `f400b40f` (set by #257: `main` after the first ten item 9 PRs). The
+  scheduled refresh of 2026-11-28 16:14 UTC, run at the #257 merge, passed every
+  job, both publishers included. Later changes are not in the source `base-refresh`
+  builds and tests for `:stable`, `:latest` and `:snitchwatch-system`:
+  - #259's `snitchwatch-system-stage.py` fix, and #261's NVIDIA driver and greenboot
+    assertions, which do not gate refreshes because the workflow runs
+    `source/tests/smoke.sh`. Between `f400b40f` and `dd8a848` (the #261 merge),
+    those two files are the only differences under `build_files/`, `system_files/`,
+    `Containerfile` and `tests/smoke.sh`.
+  - Refreshes also run the old copies of `test-snitchwatch-image-build.py` (changed
+    by #259) and `test-snitchwatch-image-stages.py` (changed by #260).
+  - The `:latest-kernel*` tags are not affected: `build.yml` publishes them from
+    `main`.
+  - Done when: a reviewed PR moves `sourceCommit`, `sourceTree` and `sourceCreated`
+    to a `main` commit containing `dd8a848`, following step 5 of "Testing method" in
+    `docs/release-playbook.md` (including its `daemonSource`, patch hash and trust
+    file checks); it updates the hardcoded commit in `tests/test-base-refresh.py`
+    and the `f400b40f` mentions in `README.md`, `docs/release-playbook.md` and the
+    `image-build` and `ci-cd` codemaps; and the next refresh reports `REFRESH_PASS`
+    for each published profile with the new `accepted_source`.
+  - **Unverified:** whether #261's assertions pass on the system profile over
+    upstream `:stable`. PR CI builds that profile only on the pin.
+  - Needed from the owner: authorization to open and merge the repin PR.
 
 - **Scope (original spec):** inventory the image's capabilities and ThinkPad P1
   customizations (graphics, suspend/resume, hardware tuning, Snitchwatch, update and
@@ -244,6 +273,18 @@ them**. Nothing here is implemented.
   `sourceCommit`. `source()` does not check profiles, so control can drop legacy
   while the source still contains it. The reverse order fails the legacy leg, which
   blocks system publication too.
+- `base-refresh`'s `build` job also runs a hard-coded test list inside the accepted
+  source checkout (step `Validate accepted source safety contracts`,
+  `working-directory: source`). The list comes from `main`, the files from
+  `sourceCommit`, so at every `main` commit it may name only files that exist in the
+  source that commit's policy accepts; a missing one fails each profile's build leg.
+  It includes `tests/test-opensnitch-readiness.sh`,
+  `tests/test-snitchwatch-system.sh` (runs `test-snitchwatch-system.py`) and
+  `tests/test-snitchwatch-image-stages.py`, all in or behind the source inventory.
+  Drop the entry for a removed file no later than the repin. Add a renamed file's new
+  name only in the repin PR or later, dropping the old name no later than that PR.
+  `tests/test-base-refresh.py` asserts that the list contains
+  `test-snitchwatch-image-stages.py`, so change both together.
 - Changing `policy()` also requires editing the frozen policy copy
   `tests/fixtures/base-bump/.github/base-refresh-policy.json`, or `just test-ci`
   fails.
@@ -271,8 +312,11 @@ them**. Nothing here is implemented.
    updated; `tests/test-base-refresh.py` is moved to the system profile, which has
    extra native-manifest checks. That test also asserts the legacy workflow job names
    and reads `publish-legacy`'s steps, so name each changed assertion in the PR. Docs
-   state the frozen digest. `just test-ci`, `just lint`, `just check` and CI pass. Merge with
-   no `base-refresh` or `build.yml` writer run in flight
+   state the frozen digest, including `README.md`, `docs/RUNBOOK.md`, the affected
+   codemaps, and the two places that say legacy publishes `:stable`/`:latest`:
+   `docs/release-playbook.md` and the "Know which base a build uses" rule in
+   `CLAUDE.md`. `just test-ci`, `just lint`, `just check` and CI pass. Merge with no
+   `base-refresh` or `build.yml` writer run in flight
    (`bazzite-tower-stable-writers`).
 3. The next scheduled refresh runs only system jobs and reports
    `REFRESH_PASS profile=system`; the `:stable` and `:latest` digests are identical
@@ -282,12 +326,15 @@ them**. Nothing here is implemented.
    update `tests/test-build-workflow-job-names.py`.
 5. After the deprecation window: remove the inventoried source, make the profile
    default `system` or require it, keep the must-stay code, weaken no system
-   assertion and name each removed check. `just lint`, `just lint-containerfile`, a
-   system-profile build with `just smoke`, and CI pass.
+   assertion and name each removed check. Update the offline test list in
+   `AGENTS.md` (it names `test-snitchwatch-ebpf-legacy.py`) and `base-refresh`'s
+   source test list as the constraint above requires. `just lint`,
+   `just lint-containerfile`, a system-profile build with `just smoke`, and CI pass.
 6. Repin `sourceCommit`, `sourceTree` and `sourceCreated` (and the hardcoded commit
-   in `tests/test-base-refresh.py`) to a commit containing step 5; the next refresh
-   publishes `:snitchwatch-system`. Claim nothing about the laptop without the
-   owner's `bootc` output.
+   in `tests/test-base-refresh.py`) to a commit containing step 5, after checking
+   that every file on `base-refresh`'s source test list, as the repin PR leaves it,
+   exists in that commit; the next refresh publishes `:snitchwatch-system`. Claim
+   nothing about the laptop without the owner's `bootc` output.
 
 Rejected: one large PR (no deprecation window), and pointing `:stable`/`:latest` at
 the system digest (moves legacy hosts without `migrate apply`, which is untested).
@@ -378,7 +425,10 @@ mechanics; no split or build was run.
    copies both new files (`FACTORY_FILES`), applies the test patch after both
    `check-source --patched` calls, checks its file hashes, and builds its lists from
    both file sets. It reports the same netfilter PASS count as before, and
-   reintroducing the item 7 `nfq_handle_packet` bug still exits 1.
+   reintroducing the item 7 `nfq_handle_packet` bug still exits 1. Open PR #205
+   (2026-11-28) edits the same script to require a PASS line from each upstream `ui`
+   config test: take the baseline from the `main` the work starts on, and if #205 has
+   merged by then, keep that check.
 5. The system-profile CI build passes its double-build `cmp`, and the staged
    `opensnitchd` sha256 equals the current image's.
 6. `docs/RUNBOOK.md`, `docs/CODEMAPS/image-build.md`, item 7 and `AGENTS.md` are
@@ -432,10 +482,12 @@ records no such verification, so redundant build steps or files may remain.
 reference base (the pin, the latest accepted refresh base, or both), and whether this
 waits for item 10.
 
-### Note: unfinished Docker-forwarding trigger cleanup (carried from item 9)
+### Note: Docker-forwarding trigger cleanup, not started (carried from item 9)
 
-This cleanup was not finished. No tracked file records the exact change intended, so
-**confirm it with the owner before editing.** Docker stays.
+No commit on `main` dated 2026-11-27 or later touches these triggers. The cleanup
+waits on **journal evidence from a Docker-enabled host** showing which triggers
+actually act. No tracked file records the exact change intended, so **confirm it with
+the owner before editing.** Docker stays.
 
 - Current callers of `docker-libvirt-forwarding`, read from the code: the
   `docker.service` drop-in `libvirt-forwarding.conf`; the `.service` unit (which runs
@@ -450,8 +502,9 @@ This cleanup was not finished. No tracked file records the exact change intended
 - `tests/test-docker-libvirt-forwarding-hooks.sh` and `tests/smoke.sh` assert these
   hooks, and `tests/boot-check.sh` soft-checks the path and timer. Changing intent
   means updating assertions explicitly, never silently dropping them.
-- Done when the intended change is written down and either implemented, with updated
-  assertions and the `docs/RUNBOOK.md` manual check run on hardware, or declined.
+- Done when that journal evidence is recorded and the intended change is written
+  down and either implemented, with updated assertions and the `docs/RUNBOOK.md`
+  manual check run on hardware, or declined.
 
 ---
 

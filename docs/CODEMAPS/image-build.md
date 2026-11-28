@@ -7,11 +7,11 @@
 ## Accepted products and upstream base refresh
 
 `.github/base-refresh-policy.json` pins both accepted product profiles to
-`652cd53523417bf0a10e6bf8de2237d11e20042f`. Legacy publishes `:stable` and
+`f400b40fcba875bd6f69cd5f6d3c96205de81f91`. Legacy publishes `:stable` and
 compatibility `:latest` with `IMAGE_TAG=latest`; reviewed r16.1 system publishes
-only `:snitchwatch-system`. The policy transition follows successful protected
+only `:snitchwatch-system`. Historically, the r16.1 policy transition followed protected
 promotion and independent destination signature/SPDX checks. Host runtime
-acceptance remains unverified under the owner-authorized CI-based release path.
+acceptance was not established under the owner-authorized CI-based release path.
 
 `base-refresh.yml` resolves upstream `bazzite-nvidia-open:stable` once to an
 immutable digest and supplies `BASE_IMAGE` to that accepted checkout. Independent
@@ -20,8 +20,9 @@ floors `45.20261105` / `7.2.15-ogc1.1.fc45`, as well as source/profile/SPDX
 identity. Build, smoke/runtime-systemd, signature, SPDX, build provenance, GitHub
 attestation and host signature policy gates precede publication; a current-main
 policy hash recheck rejects stale policy before public pointers move. Daily and
-main-only dispatch refreshes need no per-base owner click. New features still
-need protected fixed-digest acceptance and a subsequent reviewed policy update.
+main-only dispatch refreshes need no per-base owner click. New features need a
+merged pin PR and a reviewed policy update; owner laptop testing is not
+required first (owner decision 2026-11-27).
 
 The exact system release baseline is
 `sha256:3f9a0d238e69917a33a23710a53963e70b64526cc8e44f9d24787944dcca1f27`.
@@ -151,9 +152,9 @@ carry, because line ranges drift and filenames do not.
 | `10-virt-packages.sh` | dnf: qemu-kvm, libvirt*, virt-install/manager/viewer, edk2-ovmf, guestfs-tools, spice-gtk3 |
 | `15-signature-policy.sh` | migrates the global policy default to `reject`, adds a Docker-only empty-scope compatibility fallback if absent, merges the repository-scoped cosign `sigstoreSigned` rule, and installs sigstore attachments without erasing unrelated explicit policy rules |
 | `20-dev-tooling.sh` | dnf: android-tools, ccache, flatpak-builder, podman-machine/tui, rclone, restic, zsh |
-| `30-docker-ce.sh` | fetch the Docker CE key over https, verify it with `build_files/lib/verify-gpg-key.sh` (exactly one key, full-fingerprint pin `DOCKER_GPG_FPR`; a mismatch fails the build) and install it to `/etc/pki/rpm-gpg/RPM-GPG-KEY-docker-ce`; write inert `docker-ce.repo` (every section enabled=0, local `gpgkey=file://`, gpgcheck=1); remove `podman-docker`; install via `--enablerepo=docker-ce-stable`, including explicit `iptables` for the Docker/libvirt forwarding helper |
+| `22-python-qt.sh` | dnf: python3-pyside6 (no weak deps) so the system `python3` can run Kirigami apps; fails the build if the transaction changes or removes any already-installed `qt6-*` package (Qt private-API skew guard) |
+| `30-docker-ce.sh` | fetch the Docker CE key over https, verify it with `build_files/lib/verify-gpg-key.sh` (exactly one key, full-fingerprint pin `DOCKER_GPG_FPR`; a mismatch fails the build) and install it to `/etc/pki/rpm-gpg/RPM-GPG-KEY-docker-ce`; write inert `docker-ce.repo` (only `[docker-ce-stable]`, enabled=0, local `gpgkey=file://`, gpgcheck=1); remove `podman-docker`; install via `--enablerepo=docker-ce-stable`, including explicit `iptables` for the Docker/libvirt forwarding helper |
 | `40-sysusers-fixup.sh` | **generic** orphan strip (keep only shadow/gshadow lines with a matching passwd/group) -> `systemd-sysusers` -> guarded `groupadd -r qemu` + `useradd qemu` + **`groupadd -r docker`**. Fixes virtqemud + docker.socket "Unknown group" boot failures. The most fragile piece; kept isolated on purpose |
-| `50-docker-networking.sh` | intentional no-op: `ujust enable-docker` creates the Docker-only `iptable_nat` modules-load file locally |
 | `60-libvirt-services.sh` | mask `libvirtd.service`; enable `virtqemud/virtnetworkd/virtnodedevd/virtnwfilterd/virtstoraged/virtproxyd.socket`; explicitly disable Docker service/socket; default NAT net autostart symlink (virsh can't run at build time); polkit rule moved to `system_files/usr/share/polkit-1/rules.d/49-bazzite-tower-libvirt-manage.rules` (manage = `AUTH_ADMIN_KEEP`, nothing written here); enable `bazzite-tower-firstboot.service` (kvm/libvirt only); enable `docker-libvirt-forwarding.path` / `.timer` |
 | `62-host-services.sh` | enable `tailscaled.service` (no baked node identity or auth key; the operator runs `tailscale up`); explicitly disable `waydroid-container.service` so Waydroid stays a per-host choice |
 | `64-endpoint-events-packages.sh` | dnf: rsyslog, rsyslog-mmjsonparse, rsyslog-gnutls for the opt-in Vigie endpoint-event feed; explicitly `systemctl disable` every unit those RPMs ship (no mask, no `|| true`), fails if `rsyslog.service` is absent or any unit is still enabled. Tested with PATH shims in `tests/test-endpoint-events-packages.py` |
@@ -161,8 +162,8 @@ carry, because line ranges drift and filenames do not.
 | `80-ras-microcode.sh` | dnf rasdaemon (enable); **mask `mcelog.service`**; dnf microcode_ctl (latest) |
 | `86-stall-detect.sh` | enable `bazzite-tower-stall-detect.service`: samples `CLOCK_MONOTONIC` and on a gap records which kernel workers sat in D state (the i915 GuC TLB-invalidation freeze leaves no watchdog trace) |
 | `90-power-thermal.sh` | dnf thermald (enable); enable `bazzite-tower-power-tuning.service` (balanced EPP + platform-profile). SOF audio: **no install** — bypassed via the `dsp_driver=1` karg |
-| `95-firewall.sh` | Firewall selector. Default `opensnitch`: pinned v1.8.0 RPM extraction, Snitchwatch config + enablement. `SNITCHWATCH_BRIDGE=system` opts into the pinned native bridge/system overlay; legacy remains default. `FIREWALL_DAEMON=portmaster` is a disabled VM spike, sourcing `../firewall/portmaster.sh`: source-build of the exact Portmaster v2.2.1 commit, direct core (no updater/bootstrapper), config pinned from `/usr` via `BindReadOnlyPaths=`, Go toolchain removed after build, OpenSnitch masked. Build with `just build-portmaster-spike`; never a default image |
-| `97-vm-gate-ssh.sh` | `VM_GATE_SSH=1` (off by default, `:latest` unaffected): enables `sshd.socket` so VM-gate testing (`just run-vm-ssh`) can SSH in instead of needing a GUI console. `build-portmaster-spike` already passes this build-arg |
+| `95-firewall.sh` | Firewall selector. Default `opensnitch`: pinned v1.8.0 RPM extraction, Snitchwatch config + enablement. `SNITCHWATCH_BRIDGE=system` opts into the pinned native bridge/system overlay; legacy remains default. Any other `FIREWALL_DAEMON` value fails the build (the Portmaster spike was removed) |
+| `97-vm-gate-ssh.sh` | `VM_GATE_SSH=1` (off by default, `:latest` unaffected): enables `sshd.socket` so VM-gate testing (`just run-vm-ssh`) can SSH in instead of needing a GUI console. `build-snitchwatch-system-vm` already passes this build-arg |
 | `98-rebrand-motd.sh` | overwrites the identity fields (`image-name`/`image-vendor`/`image-ref`/`image-tag`/`image-branch`) in `/usr/share/ublue-os/image-info.json` from the upstream base's own identity to `bazzite-tower`'s — the login MOTD template reads this file directly, so left unmodified it always claims the machine is running the upstream base image. `image-tag`/`image-branch` come from the `IMAGE_TAG` build-arg (Containerfile `ARG IMAGE_TAG=latest`, CI passes `latest`/`latest-kernel`/`snitchwatch-system` per matrix leg — a `:latest-kernel` machine's MOTD would otherwise wrongly claim `:latest`) |
 | `99-cleanup.sh` | `dnf clean all` |
 
@@ -220,21 +221,16 @@ toolchain NEVRAs, compile-stage RPM inventory sha256 (compile-stage-reported, in
 missing/nonregular/non-BPF object and, for system, unless the manifest kernel is
 the image's single `/usr/lib/modules/*` release, its config sha256 matches that
 kernel's `config`, and every on-disk object hash matches (legacy: also unless the manifest commit is the pinned v1.8.0
-commit and it records the pinned 1.8.0 daemon RPM (name, version, release, sha256) and the pinned tree sha; the helper does not verify the RPM itself, `check-rpm` at build time is the binding); smoke repeats these with `jq`/`sha256sum`. The portmaster VM spike has
-no OpenSnitch, so `95-firewall.sh` drops the staged modules and manifest there. This is not proof that probes load on the running
+commit and it records the pinned 1.8.0 daemon RPM (name, version, release, sha256) and the pinned tree sha; the helper does not verify the RPM itself, `check-rpm` at build time is the binding); smoke repeats these with `jq`/`sha256sum`. This is not proof that probes load on the running
 kernel; the daemon falls back to `/proc` silently, so `ProcMonitorMethod: ebpf` is judged by `bazzite-tower-opensnitch-ebpf-check --runtime` (in readiness and `tower-health`).
 Failure modes (deliberate, fail-closed; there is no degrade path): every legacy
 image (`:latest`, `:latest-kernel`, safe-pin) now FAILS the build when its base
 lacks a `kernel-devel` matching its `kernel-core` (the `ebpf-kernel` stage
 refuses), so the weekly `base-bump.yml` PRs are exposed to this and a base-bump
-build is expected to fail loudly there rather than ship stale objects. A
-`FIREWALL_DAEMON=portmaster` build still runs the `ebpf-legacy-*` stages (it needs
-that `kernel-devel` and a GitHub fetch of the pinned OpenSnitch commit) and then
-discards the modules, which the portmaster spike does not use.
-Offline tests: `tests/test-snitchwatch-ebpf.py` (guard fixtures, pins, tree hash,
+build is expected to fail loudly there rather than ship stale objects. Offline tests: `tests/test-snitchwatch-ebpf.py` (guard fixtures, pins, tree hash,
 header tar, handoff/compare, manifest, image check) and
 `tests/test-snitchwatch-ebpf-legacy.py` (legacy pins/pairing, RPM pin and query
-format, prep source-pin, assembly output shape, wiring), and
+format, the RPM pin's deliberate copies in 95-firewall.sh/ebpf.py/ebpf-check/smoke.sh agreeing with the pins, prep source-pin, assembly output shape, wiring), and
 `tests/test-snitchwatch-resources.py` (ELF fixtures, interval accounting).
 
 Only the system candidate changes the image-intent OpenSnitch address to
@@ -293,8 +289,9 @@ and refuses unsafe existing private state/database/sidecars. It does not run
 scans or repair host state. Smoke adds runtime linker/pkexec and legacy-exclusion
 assertions; the boot gate requires tmpfiles-provisioned root:root0700 state.
 `tests/test-snitchwatch-image-build.py` covers negative inventory, evidence,
-source-patch and environment-override cases. Actual root authorization, SELinux,
-AI export and owner scan behavior require later candidate runtime acceptance;
+source-patch and environment-override cases. These checks do not establish actual root authorization, SELinux,
+AI export or owner scan behavior (laptop testing is not a gate before a policy
+repin);
 upstream file-drift checking remains skipped. Base-refresh policy is unchanged;
 its tests model accepted source separately from newer control/product pins.
 The offline snapshot gate now includes the installed-branch metadata fixture
@@ -367,22 +364,12 @@ bridge pins record this identity and hashes of all 15 committed packaging inputs
 verifier authenticates the refreshed pins hash. Upstream installer bytes and
 signed Koji/toolchain/daemon pins remain unchanged. All 15 packaging-input
 digests, Flatpak finish arguments, native bridge and wire source remain unchanged
-from r15; this repin selects the GUI learning/naming work. This candidate pin does not
-establish independent review or runtime acceptance; authority remains held.
+from r15; this repin selects the GUI learning/naming work. That candidate
+pin did not by itself establish independent review or runtime acceptance.
 
-The system profile remains PR-tested; `build.yml` does not automatically publish it. Accepted-product base refresh uses the separate policy-pinned path described above. `r13-candidate.yml` builds/tests a reviewed source in a credential-free job, records actual installed binary/manifest/pins identities through `ci/r13-candidate-data.py`, and exports digest-preserving OCI data. The collector supplies `/usr/bin/true` when creating its never-started extraction container because bootc images may omit CMD/ENTRYPOINT; its separate RPM inventory run remains unchanged. Extraction containers are removed on success and failure. Full collector tests in `tests/test-r13-publication.py` cover commandless images, installed-binary/archive drift and cleanup, preserving the actual artifact validator. Separate checkout-free publishers and `ci/r13-publication.py` trusted control gates enforce fixed targets for the candidate. The publisher keeps legacy keyed signing for repository policy, adds a same-key Cosign bundle and attests/verifies SPDX and the original build predicate with `--new-bundle-format` (legacy `verify-attestation` trips on the certificate-based GitHub provenance on the same digest); its policy-gated local OCI export uses `--remove-signatures` only because OCI cannot store signatures. Promotion copies the one fixed digest, re-signs it and re-attests its SPDX predicate without an image rebuild. Base-image/toolchain pins and smoke/boot assertions are preserved. See [r13-publication.md](../r13-publication.md) for the trust bootstrap, immutable identity schemas and the promoter steps.
+The system profile remains PR-tested; `build.yml` does not automatically publish it. Accepted-product base refresh uses the separate policy-pinned path described above. The r13 candidate/promoter pipeline (`r13-candidate.yml`, `release.yml`, `ci/r13-candidate-data.py`) was retired on 2026-11-27; `ci/r13-publication.py` remains as the trusted-gate library for `ci/base-refresh.py`. Base-image/toolchain pins and smoke/boot assertions are preserved.
 
-`release.yml` is a minimal fixed-digest promoter for the image only; it
-acquires no GUI bytes. `tests/test-r13-publication.py` executes the
-`ci/r13-publication.py` candidate gates and the promoter's fake-tool
-steps; remote CI and runtime still require independent evidence.
-
-The candidate collector exports the current user's containers-storage image
-through `podman unshare skopeo copy --all --preserve-digests`. This uses the
-existing Podman user namespace and image store, without sudo or runner security
-changes. The full collector regression models direct Skopeo unshare refusal and
-checks namespace-export failure cleanup. Actual runner success requires fresh CI.
-See [Podman unshare](https://docs.podman.io/en/latest/markdown/podman-unshare.1.html).
+`tests/test-r13-publication.py` exercises the `ci/r13-publication.py` helpers; remote CI and runtime still require independent evidence.
 
 ## Diagnostic package defaults (r16.1 source preparation)
 

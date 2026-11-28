@@ -10,7 +10,9 @@
 #     --build-arg BASE_IMAGE=ghcr.io/bearyjd/bazzite-tower:latest \
 #     -t localhost/bazzite-tower-payload:latest installer/
 #
-# STATUS: minimal first cut, UNVERIFIED. Ported and trimmed from
+# STATUS: minimal first cut. The live ISO booted to the KDE desktop under
+# enforcing Secure Boot in a VM (verified 2026-06-04, PR #15); installing
+# to disk from it is not recorded as verified. Ported and trimmed from
 # github.com/ublue-os/titanoboa examples/bazzite (which is explicitly "not for
 # production"). Bazzite polish (branding, secureboot UX, bootloader-restore,
 # steam-deck, the vanilla-kernel swap) is intentionally omitted.

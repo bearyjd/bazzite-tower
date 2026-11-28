@@ -54,13 +54,22 @@ the nested `podman pull`'s literal `.wh.*` whiteouts with EINVAL (issues #47,
 
 ## Status
 
-Live ISO **verified booting to the KDE desktop under enforcing Secure Boot**
-(commit `1962fcd`). Ported/trimmed from `ublue-os/titanoboa` `examples/bazzite`
-(upstream marks it "not for production"); bazzite branding / bootloader-restore /
-steam-deck polish intentionally omitted.
+- **Verified:** on 2026-06-04 (PR #15) the live ISO booted in a VM to the KDE
+  desktop under enforcing Secure Boot (OVMF with Microsoft keys).
+- **Not recorded as verified:** installing to disk from the ISO, then a working
+  first boot (groups and SELinux included, where the BIB/Anaconda path failed).
+  CI does not boot-test the ISOs it builds.
+
+Ported/trimmed from `ublue-os/titanoboa` `examples/bazzite` (upstream marks it
+"not for production"); bazzite branding / bootloader-restore / steam-deck polish
+intentionally omitted.
+
+titanoboa's ISO contract, as noted from its README during planning (June 2026,
+not rechecked): `/usr/lib/bootc-image-builder/iso.yaml`, kernel +
+`initramfs.img` under `/usr/lib/modules/*`, UEFI binaries in
+`/boot/efi/EFI/$VENDOR`, grub modules in `/usr/lib/grub/i386-pc`. Bazzite's own
+ISO workflow then used the fork `Zeglius/titanoboa@revamp-pr`.
 
 ## Local mirror
 
-`just build-iso-live` builds the payload + ISO locally. (`just build-iso` is a
-different, bootc-image-builder anaconda path using `disk_config/iso-kde.toml` —
-the CI ISO uses titanoboa, not that.)
+`just build-iso-live` builds the payload + ISO locally.

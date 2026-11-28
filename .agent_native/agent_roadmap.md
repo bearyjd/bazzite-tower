@@ -133,8 +133,7 @@ tests first, then low-risk cuts, each as its own branch/PR with an independent
 review. Hardware-fact tuning is untouched. The proposal's full text is the local,
 untracked `.omc/results/item9-proposal-2026-11-27.md`.
 
-**Merged** on 2026-11-28 (UTC dates for #246–#260 per `gh pr view`; #261 was
-merging as this was written):
+**Merged** (all 2026-11-28 UTC per `gh pr view`):
 
 | PRs | Change |
 |---|---|

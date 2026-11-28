@@ -11,9 +11,9 @@ prior worked example of an agent-driven hardware-bug investigation
 
 Ranked by **Human-Attention-Saved per Unit of Effort** (highest first).
 
-**Status (2026-11-28): items 1–8 resolved. Item 9 (simplification) is in progress:
-#246–#255, #257
-and #258 are merged and more work remains; see item 9.**
+**Status (2026-11-28): items 1–8 resolved. Item 9 (simplification) is still open:
+#246–#255 and #257–#261 are merged, and its two remaining plans were reviewed as
+needing changes; see item 9.**
 
 Two lessons from the completed items still apply:
 
@@ -125,15 +125,16 @@ and it never ran: `OnBootSec=5min` had elapsed before the timer started, so
 
 ---
 
-## 9. Simplify the image codebase while preserving ThinkPad capabilities — IN PROGRESS (proposal delivered 2026-11-27)
+## 9. Simplify the image codebase while preserving ThinkPad capabilities — OPEN (proposal delivered 2026-11-27)
 
 **Status:** the ranked proposal (five read-only analyses plus a capability
-inventory) was delivered on 2026-11-27 and is executed in reviewed waves: safety-net
+inventory) was delivered on 2026-11-27 and executed in reviewed waves: safety-net
 tests first, then low-risk cuts, each as its own branch/PR with an independent
 review. Hardware-fact tuning is untouched. The proposal's full text is the local,
 untracked `.omc/results/item9-proposal-2026-11-27.md`.
 
-**Merged** (all 2026-11-28 UTC per `gh pr view`):
+**Merged** on 2026-11-28 (UTC dates for #246–#260 per `gh pr view`; #261 was
+merging as this was written):
 
 | PRs | Change |
 |---|---|
@@ -149,10 +150,15 @@ untracked `.omc/results/item9-proposal-2026-11-27.md`.
 | #255 | Portmaster spike removed |
 | #257 | policy `sourceCommit` repin |
 | #258 | follow-ups |
+| #259 | `/proc/PID/stat` parsing fix in `snitchwatch-system-stage.py` and an offline test tying the legacy daemon version in `tests/smoke.sh` to the RPM pin |
+| #260 | shared `build.yml` steps defined once with YAML anchors |
+| #261 | NVIDIA driver and greenboot checks in the smoke gate |
 
-**Remaining, in progress (not merged):** NVIDIA/greenboot smoke checks, helper
-dedupe, workflow cleanups, and plans for trimming the daemon patch and retiring
-the legacy profile. Docker itself stays.
+**Investigated and deliberately not done** (#259): deduplicating the helpers and
+single-sourcing the legacy RPM pin.
+
+**Remaining:** plans for retiring the legacy profile and splitting the daemon patch
+were written and reviewed as needing changes. Docker itself stays.
 
 - **Scope (original spec):** inventory the image's capabilities and ThinkPad P1
   customizations (graphics, suspend/resume, hardware tuning, Snitchwatch, update and

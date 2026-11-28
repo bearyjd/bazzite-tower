@@ -425,10 +425,10 @@ mechanics; no split or build was run.
    copies both new files (`FACTORY_FILES`), applies the test patch after both
    `check-source --patched` calls, checks its file hashes, and builds its lists from
    both file sets. It reports the same netfilter PASS count as before, and
-   reintroducing the item 7 `nfq_handle_packet` bug still exits 1. Open PR #205
-   (2026-11-28) edits the same script to require a PASS line from each upstream `ui`
-   config test: take the baseline from the `main` the work starts on, and if #205 has
-   merged by then, keep that check.
+   reintroducing the item 7 `nfq_handle_packet` bug still exits 1. PR #205, still
+   open on 2026-11-28, edits the same script to require a PASS line from each upstream
+   `ui` config test: take the baseline from the `main` the work starts on, and if #205
+   has merged by then, keep that check.
 5. The system-profile CI build passes its double-build `cmp`, and the staged
    `opensnitchd` sha256 equals the current image's.
 6. `docs/RUNBOOK.md`, `docs/CODEMAPS/image-build.md`, item 7 and `AGENTS.md` are

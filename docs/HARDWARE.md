@@ -181,7 +181,7 @@ date. Neither is resolved here.
 | Component | Fact | Status | Depends (file) | Source (file § heading) |
 |---|---|---|---|---|
 | firmware/bios | BIOS N48ET33W (1.20) | observed 2026-06-20 | none | docs/research/i915-bug-report/REPORT.md § Hardware |
-| firmware/bios | BIOS N48ET34W (1.21, dated 2026-05-11); later than the row above, no newer version recorded | observed 2026-08-29 | none | docs/research/i915-guc-tlb-2026-08-29.md § Executive Summary |
+| firmware/bios | BIOS N48ET34W (1.21, dated 2026-05-11) is named as not carrying the CSME fix; whether it is installed is not recorded (the only BIOS version recorded as running is N48ET33W 1.20) | claimed | none | docs/research/i915-guc-tlb-2026-08-29.md § Executive Summary; docs/RUNBOOK.md § Freezes with no kernel trace (i915 GuC / stall detector) |
 | firmware/csme | CSME/ME `18.0.5.2141`; no later re-check recorded | observed 2026-08-29 | none | docs/RUNBOOK.md § Freezes with no kernel trace (i915 GuC / stall detector) |
 | firmware/csme | `fwupd` offered no ME update, even with `lvfs-testing` | observed 2026-08-29 | none | docs/research/i915-guc-tlb-2026-08-29.md § Executive Summary |
 | firmware/csme | CSME `18.1.18.2644` or later is required for the GuC stall fix; `18.0.15.2515` insufficient (upstream reports) | claimed | none | docs/RUNBOOK.md § Intel CSME / ME firmware |
@@ -224,7 +224,7 @@ date. Neither is resolved here.
 | virt/kvmfr | Looking Glass `kvmfr` is blocked and its boot autoload overridden (owner decision 2026-11-23) | configured | modprobe.d/disable-kvmfr.conf | docs/RUNBOOK.md § kvmfr disabled |
 | virt/kvmfr | STALE-10: `kvmfr.static_size_mb=128` listed among live kargs (before the block) | observed 2026-11-16 | modprobe.d/disable-kvmfr.conf | docs/research/iommu-groups-p1g7-2026-11-16.md § Platform |
 | virt/kvmfr | STALE-10: that karg may still appear from the base or a local `rpm-ostree kargs` entry (unverified) | claimed | modprobe.d/disable-kvmfr.conf | docs/RUNBOOK.md § kvmfr disabled |
-| kernel/cmdline | Live arguments that no `kargs.d` fragment sets: `i915.enable_gsc_proxy=0`, `split_lock_detect=off`, `rd.driver.pre=vfio-pci` | observed 2026-06-20 | none | docs/research/i915-bug-report/raw-capture.txt § KERNEL CMDLINE (RAW - will be sanitized for posting); docs/research/i915-bug-report/REPORT.md § What I can provide |
+| kernel/cmdline | Live arguments that no current `kargs.d` fragment sets (boot, root and LUKS arguments aside): `bluetooth.disable_ertm=1`, `i915.enable_gsc_proxy=0`, `kvmfr.static_size_mb=128`, `split_lock_detect=off`, `rd.driver.pre=vfio-pci`; `mem_sleep_default=deep` differed from the fragment value (see DISAGREE-3) | observed 2026-06-20 | none | docs/research/i915-bug-report/raw-capture.txt § KERNEL CMDLINE (RAW - will be sanitized for posting); docs/research/i915-bug-report/REPORT.md § What I can provide |
 
 ## Input and USB devices
 

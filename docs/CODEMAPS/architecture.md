@@ -81,7 +81,6 @@ on supported KDE 6.11 / Qt 6.11.2 passed at reconciled source `5c2b44a`.
 Actual default KDE behavior and repaired-daemon shutdown/NFT behavior remain
 enforcing-SELinux VM gates. See [system bridge research](../research/snitchwatch-system-bridge.md).
 
-
 ## Codemap index
 
 - [image-build.md](image-build.md) — the `build.sh` pipeline (what the build does)

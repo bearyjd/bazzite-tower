@@ -100,8 +100,6 @@ fabricated signed base-refresh provenance.
 
 All stable OCI workflows share `bazzite-tower-stable-writers` with cancellation disabled. The r13 candidate/promoter pipeline (`r13-candidate.yml`, `release.yml`, `ci/r13-candidate-data.py`, `docs/r13-publication.md`) was retired on 2026-11-27; `ci/r13-publication.py` remains as the read-only gate library imported by `ci/base-refresh.py`.
 
-
-
 ## Test scripts (`tests/`)
 
 - `test-build-workflow-job-names.py` — the `notify` lookup matches the `release` job name, and the `release` job's aliased source-safety step has no `if` or `continue-on-error`.
@@ -159,8 +157,6 @@ SSH gate. Neither recipe publishes an image or installs a GUI.
 `just smoke` = the build.yml gate. Also `just build`, `just build-qcow2`,
 `just run-vm-qcow2`, `just spawn-vm`, `just build-iso-live` (payload + titanoboa
 ISO), `just check`/`lint`/`format`.
-
-
 
 ## OpenSnitch resource and eBPF packaging fixtures
 

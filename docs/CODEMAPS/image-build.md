@@ -158,7 +158,7 @@ carry, because line ranges drift and filenames do not.
 | `60-libvirt-services.sh` | mask `libvirtd.service`; enable `virtqemud/virtnetworkd/virtnodedevd/virtnwfilterd/virtstoraged/virtproxyd.socket`; explicitly disable Docker service/socket; default NAT net autostart symlink (virsh can't run at build time); polkit rule moved to `system_files/usr/share/polkit-1/rules.d/49-bazzite-tower-libvirt-manage.rules` (manage = `AUTH_ADMIN_KEEP`, nothing written here); enable `bazzite-tower-firstboot.service` (kvm/libvirt only); enable `docker-libvirt-forwarding.path` / `.timer` |
 | `62-host-services.sh` | enable `tailscaled.service` (no baked node identity or auth key; the operator runs `tailscale up`); explicitly disable `waydroid-container.service` so Waydroid stays a per-host choice |
 | `64-endpoint-events-packages.sh` | dnf: rsyslog, rsyslog-mmjsonparse, rsyslog-gnutls for the opt-in Vigie endpoint-event feed; explicitly `systemctl disable` every unit those RPMs ship (no mask, no `|| true`), fails if `rsyslog.service` is absent or any unit is still enabled. Tested with PATH shims in `tests/test-endpoint-events-packages.py` |
-| `70-guards-monitoring.sh` | Wi-Fi guard + SMART, opt-in Cockpit; install bpftool/sysstat/igt-gpu-tools/trace-cmd, explicitly disable sysstat.service + collect/summary/rotate timers and trace-cmd.service, retain sysstat.sleep bytes but force0644 to prevent unconditional suspend collection (intentional RPM mode override) |
+| `70-guards-monitoring.sh` | Wi-Fi guard + SMART, opt-in Cockpit; install bpftool/sysstat/igt-gpu-tools/trace-cmd, explicitly disable sysstat.service + collect/summary/rotate timers and trace-cmd.service, retain sysstat.sleep bytes but force 0644 to prevent unconditional suspend collection (intentional RPM mode override) |
 | `80-ras-microcode.sh` | dnf rasdaemon (enable); **mask `mcelog.service`**; dnf microcode_ctl (latest) |
 | `86-stall-detect.sh` | enable `bazzite-tower-stall-detect.service`: samples `CLOCK_MONOTONIC` and on a gap records which kernel workers sat in D state (the i915 GuC TLB-invalidation freeze leaves no watchdog trace) |
 | `90-power-thermal.sh` | dnf thermald (enable); enable `bazzite-tower-power-tuning.service` (balanced EPP + platform-profile). SOF audio: **no install** — bypassed via the `dsp_driver=1` karg |
@@ -275,8 +275,8 @@ The pristine bridge release/repro
 path and unchanged upstream dependency-list cmp remain independent.
 
 `snitchwatch-system-stage.py` invokes the pinned upstream scanner stage script
-for exactly two0755 executables, one session-bus activation file, the unchanged
-auth_admin polkit action and root0700 tmpfiles definition, then installs
+for exactly two 0755 executables, one session-bus activation file, the unchanged
+auth_admin polkit action and root 0700 tmpfiles definition, then installs
 scanner license/provenance receipts under `/usr/share`. The system verifier's
 exact 42-file inventory binds those inputs, patch/evidence and both ELF hashes;
 it refuses persistent scanner systemd service/timer/socket activation. Four more
@@ -287,7 +287,7 @@ hardens fixed external primitives (bounded/status-checked output, trusted PATH,
 stable locale, process-group cleanup coordinated with the540s root watchdog)
 and refuses unsafe existing private state/database/sidecars. It does not run
 scans or repair host state. Smoke adds runtime linker/pkexec and legacy-exclusion
-assertions; the boot gate requires tmpfiles-provisioned root:root0700 state.
+assertions; the boot gate requires tmpfiles-provisioned root:root 0700 state.
 `tests/test-snitchwatch-image-build.py` covers negative inventory, evidence,
 source-patch and environment-override cases. These checks do not establish actual root authorization, SELinux,
 AI export or owner scan behavior (laptop testing is not a gate before a policy
@@ -320,7 +320,6 @@ or daemon `snitchwatch-system-daemon-verify.py` and rerunning relevant tests.
 `just build-snitchwatch-system-vm` additionally opts into `VM_GATE_SSH=1` for a
 disposable VM. Fresh build/first-boot/SELinux evidence remains distinct from
 the [historical bridge tests](../research/snitchwatch-system-bridge.md).
-
 
 ## Verified by
 

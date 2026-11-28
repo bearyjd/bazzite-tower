@@ -57,7 +57,7 @@ Docker CE is installed from the upstream `download.docker.com` repo (not Fedora'
 - `docker-ce`, `docker-ce-cli`, `containerd.io`
 - `docker-buildx-plugin`, `docker-compose-plugin`
 
-The Docker repo file ships with **every section disabled**. Packages are pulled in via `--enablerepo=docker-ce-stable` only during the image-build transaction, so the repo never participates in runtime updates.
+The Docker repo file carries only the `[docker-ce-stable]` section, **disabled**. Packages are pulled in via `--enablerepo=docker-ce-stable` only during the image-build transaction, so the repo never participates in runtime updates.
 
 Docker is installed but its daemon/socket and group membership are **off by
 default**. Opt in per host with `ujust enable-docker`; it loads `iptable_nat`
@@ -155,10 +155,6 @@ and [system bridge evidence](docs/research/snitchwatch-system-bridge.md).
 The helper also publishes a read-only status snapshot at `/run/snitchwatch/deny-status.json` for the GUI (fields, staleness rules: `docs/RUNBOOK.md`).
 
 If a deny trial leaves a host unable to connect, wait for the automatic revert or reboot (the boot guard reverts an unconfirmed trial). Otherwise recover from a TTY with `sudo /usr/libexec/bazzite-tower-snitchwatch-deny off`, or by setting `DefaultAction` back to `allow` in `/etc/opensnitchd/default-config.json` and running `systemctl restart opensnitch.service`, or use `rpm-ostree rollback`.
-
-Existing r15 hosts with a locally edited deny config may retain it across the
-r15.1 upgrade through ostree's `/etc` merge. Explicitly adopt allow and restart
-OpenSnitch to use the shipped policy; see the [r15.1 transition](docs/RUNBOOK.md#r151-transition-from-an-existing-deny-deployment).
 
 The pristine image-intent copy lives at `/usr/share/bazzite-tower/opensnitchd-default-config.json`. Because `/etc` is 3-way merged across bootc upgrades, a locally edited `/etc/opensnitchd/default-config.json` stops tracking the image — `diff` the two to see exactly what drifted.
 
@@ -350,7 +346,7 @@ upgrades retain the policy in `/etc`.
 
 Three channels use the same `Containerfile`, with separate accepted product
 profiles. `.github/base-refresh-policy.json` freezes the product source at
-`dba334c2352f33d106faaa2499c2788b5890da29`.
+`f400b40fcba875bd6f69cd5f6d3c96205de81f91`.
 
 Historically, the r16.1 policy transition merged only after protected
 fixed-digest promotion and independent destination signature/SPDX checks. Host
@@ -471,7 +467,7 @@ This template provides a way to upload the disk images generated from the workfl
 
 The [build-disk.yml](./.github/workflows/build-disk.yml) GitHub Actions workflow creates a disk image from your OCI image using the [bootc-image-builder](https://osbuild.org/docs/bootc/). To use this workflow:
 
-1. **Two artifacts, two tools.** `build-disk.yml` builds a **qcow2** (rootfs=btrfs) for VM testing. The image's `/usr/lib/bootc/install/50-signature-policy.toml` asks unattended bootc disk installations to enforce its container policy; `disk_config/disk.toml` intentionally does not duplicate that image-owned setting. **Bootable ISOs** are built separately by [`build-iso.yml`](./.github/workflows/build-iso.yml) using [titanoboa](https://github.com/ublue-os/titanoboa) (ublue's live-ISO toolchain), **not** `bootc-image-builder`'s `anaconda-iso` — that path is upstream-broken ([BIB#1188](https://github.com/osbuild/bootc-image-builder/issues/1188), [bazzite#3418](https://github.com/ublue-os/bazzite/issues/3418)). The ISO is built from the [`installer/`](./installer) payload image (a live KDE session + Anaconda that installs bazzite-tower via `ostreecontainer`); it boots under **Secure Boot** (the payload swaps in a Fedora-signed kernel) and can be built locally with `just build-iso-live`. That ISO has a separate installer path: Secure Boot validates its boot chain, but does not by itself prove the OCI image's sigstore policy was enforced. For an existing bootc system, `bootc switch` (see [Installing](#installing)) is still the simplest path.
+1. **Two artifacts, two tools.** `build-disk.yml` builds a **qcow2** (rootfs=btrfs) for VM testing. The image's `/usr/lib/bootc/install/50-signature-policy.toml` asks unattended bootc disk installations to enforce its container policy; `disk_config/disk.toml` intentionally does not duplicate that image-owned setting. **Bootable ISOs** are built separately by [`build-iso.yml`](./.github/workflows/build-iso.yml) using [titanoboa](https://github.com/ublue-os/titanoboa) (ublue's live-ISO toolchain), **not** `bootc-image-builder`'s `anaconda-iso` — that path is upstream-broken ([BIB#1188](https://github.com/osbuild/bootc-image-builder/issues/1188), [bazzite#3418](https://github.com/ublue-os/bazzite/issues/3418)). The ISO is built from the [`installer/`](./installer) payload image (a live KDE session + Anaconda that installs bazzite-tower via `ostreecontainer`); it boots under **Secure Boot** (the payload swaps in a Fedora-signed kernel) and can be built locally with `just build-iso-live`. What is verified is the live boot (to the KDE desktop under enforcing Secure Boot, 2026-06-04); installing to disk from the ISO is not recorded as verified. That ISO has a separate installer path: Secure Boot validates its boot chain, but does not by itself prove the OCI image's sigstore policy was enforced. For an existing bootc system, `bootc switch` (see [Installing](#installing)) is still the simplest path.
 2. If you changed your image name from the default in `build.yml`, then in `build-disk.yml` edit the `IMAGE_REGISTRY`, `IMAGE_NAME`, and `DEFAULT_TAG` environment variables to match. If you didn't, skip this step.
 3. If you want to upload your disk images to S3, add the S3 configuration to the repository's Action secrets (Settings → Secrets and Variables → Actions):
    - `S3_PROVIDER` — must match one of the values from the [supported list](https://rclone.org/s3/)
@@ -507,32 +503,6 @@ just build $target_image $tag
 Arguments:
 - `$target_image` — the tag to apply to the image (default: `$image_name`)
 - `$tag` — the tag for the image (default: `$default_tag`)
-
-### `just build-portmaster-spike`
-
-Builds the opt-in Portmaster experiment with its service disabled. It is for a
-disposable VM only: it does not alter `:latest` and must not be switched onto
-the laptop. Follow [the VM spike runbook](docs/research/portmaster-bootc-spike.md)
-after building it.
-
-```bash
-just build-portmaster-spike
-just smoke image_name portmaster-spike
-```
-
-Boot it with `just run-vm-ssh` (see below) rather than `run-vm-qcow2`/`spawn-vm`
-— it prints a working `ssh` command instead of requiring a GUI console.
-Inside the VM, the verdict comes from `sudo tests/portmaster-vm-gate.sh`, which
-exits 0 only if every check passes. Do not judge the spike by watching
-`systemctl status`: the 2026-08-05 run was recorded as a pass because
-`is-active` was read before the daemon exited.
-
-Its config is deliberately not writable at runtime. The unit `BindReadOnlyPaths=`-mounts
-`/usr/share/bazzite-tower/portmaster-config.default.json` over
-`/var/lib/portmaster/config.json`, so the update pin lives in the image and
-reverts with a rollback. **Editing the file under `/var` has no effect** —
-change the `/usr` copy and rebuild. `core/automaticUpdates` defaults to `true`
-upstream, so a config the image cannot control means automatic updates are on.
 
 ### `just smoke`
 
@@ -582,10 +552,10 @@ just spawn-vm rebuild="0" type="qcow2" ram="6G"
 
 ### `just run-vm-ssh`
 
-Boots a login/SSH-capable VM for interactive testing (e.g. the Portmaster
-spike gate) — no GUI console, no clipboard needed. Requires the image to be
-built with `--build-arg VM_GATE_SSH=1` (`build-portmaster-spike` already
-does this); prints the `ssh` command to connect once it's up.
+Boots a login/SSH-capable VM for interactive testing (e.g. the
+snitchwatch-system VM gate) — no GUI console, no clipboard needed. Requires the
+image to be built with `--build-arg VM_GATE_SSH=1` (`build-snitchwatch-system-vm`
+already does this); prints the `ssh` command to connect once it's up.
 
 ```bash
 just run-vm-ssh $target_image $tag $ssh_port
@@ -593,14 +563,13 @@ just run-vm-ssh $target_image $tag $ssh_port
 
 Arguments:
 - `$target_image` — the tag to boot (default: `$image_name`)
-- `$tag` — the tag to boot (default: `portmaster-spike`)
+- `$tag` — the tag to boot (default: `snitchwatch-system-vm`)
 - `$ssh_port` — host port to forward to the guest's `22` (default: `2222`)
 
 Uses `disk_config/vm-test.toml`, not `disk.toml` (what ships, what the
 ThinkPad boots, and which has neither a user nor `sshd`), and generates a
 fresh ephemeral SSH keypair every run. See the Justfile recipe's own
-comment and [the VM spike runbook](docs/research/portmaster-bootc-spike.md)'s
-"VM-gate SSH" section for why it boots with plain `qemu-system-x86_64`
+comment for why it boots with plain `qemu-system-x86_64`
 instead of `run-vm-qcow2` or `spawn-vm`.
 
 ## File Management

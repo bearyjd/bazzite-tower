@@ -592,7 +592,7 @@ Runs shellcheck on all Bash scripts.
 
 ### `just format`
 
-Runs shfmt on all Bash scripts.
+Runs shfmt on the Bash scripts under `build_files/`, `scripts/` and `installer/` only. Not a required gate; do not run it over existing files (see [Code style](./docs/CONTRIBUTING.md#code-style)).
 
 ### `just test-ci`
 

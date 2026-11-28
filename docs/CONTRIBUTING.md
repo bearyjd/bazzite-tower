@@ -32,7 +32,7 @@ pieces fit together read [docs/CODEMAPS/](./CODEMAPS/architecture.md).
 | `just build-iso-live` | Build the `installer/` payload + titanoboa live/installer ISO → `./output/` |
 | `just lint` | `shellcheck` every `*.sh` |
 | `just lint-containerfile [file]` | `hadolint` the `Containerfile` (or the given file) in seconds, no image build — not a CI gate |
-| `just format` | `shfmt --write` every `*.sh` — **not** a required gate, see "Code style" |
+| `just format` | `shfmt --write` the `*.sh` files under `build_files/`, `scripts/` and `installer/` only — **not** a required gate; do not run it over existing files, see "Code style" |
 | `just check` / `just fix` | Check / auto-format Just syntax |
 | `just test-ci` | Fixture-based offline tests for `ci/base-diff.py`, `ci/base-bump.sh`, `ci/base-blast-diff.sh` and `ci/base-bump-guard.py` (no live upstream or registry needed) |
 | `just token-report [--since YYYY-MM-DD] [--project substring] [--json]` | Read-only Claude/Codex local usage aggregates; last seven days by default, text <=40 lines, JSON contains all groups, no message content |

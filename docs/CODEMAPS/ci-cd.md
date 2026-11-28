@@ -156,9 +156,9 @@ ISO), `just check`/`lint`/`format`.
 
 ## OpenSnitch resource and eBPF packaging fixtures
 
-The source-contract gates in `build.yml` (legacy and system candidate) and
-`base-refresh.yml` run `python3 tests/test-snitchwatch-resources.py` alongside
-the daemon/image fixtures. It checks interval CPU accounting using monotonic
+The source-contract gates in `build.yml` (the `verify` and `release` jobs) run
+`python3 tests/test-snitchwatch-resources.py` alongside the daemon/image
+fixtures; `base-refresh.yml` does not run it. It checks interval CPU accounting using monotonic
 elapsed time, RSS/thread series, identity changes, missing/permission/timeouts,
 and rejects absent/nonregular/wrong-format BPF object fixtures. It also executes
 the RUNBOOK backup/trap/editor sequence with recording command doubles,

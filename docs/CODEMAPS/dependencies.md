@@ -1,4 +1,4 @@
-<!-- Generated: 2026-08-08 | Files scanned: 6 | Token estimate: ~700 -->
+<!-- Generated: 2026-11-26 | Files scanned: 6 | Token estimate: ~700 -->
 <!-- Targeted update: 2026-10-05 | OpenSnitch/Snitchwatch release boundaries; not a full regeneration -->
 # Dependencies & External Surfaces
 
@@ -13,7 +13,7 @@ Lake s2idle-resume fix; proprietary `bazzite-nvidia` was used until
 `:stable` is still built as the opt-in `:latest-kernel` tag. Swap the
 Containerfile `FROM` → `bazzite-nvidia` for the proprietary driver. Base
 provides (relied on, not installed here): the
-`kvmfr` Looking Glass module (`kvmfr` + `kmod-kvmfr`, hikariknight COPR),
+`kmod-kvmfr` (present but blocked here by `modprobe.d/disable-kvmfr.conf`),
 tailscale, distrobox, most of Cockpit, the KDE Plasma desktop (`kwin`,
 `kscreenlocker`, `libplasma`, ...).
 
@@ -22,19 +22,18 @@ tailscale, distrobox, most of Cockpit, the KDE Plasma desktop (`kwin`,
 virt stack (qemu-kvm, libvirt*, virt-*, edk2-ovmf, guestfs-tools, spice-gtk3),
 Docker CE, dev tooling (android-tools, ccache, flatpak-builder, podman-machine/tui,
 rclone, restic, zsh), the hardware/health additions (**smartmontools**,
-**cockpit + cockpit-machines**, **rasdaemon**, **microcode_ctl**, **thermald**),
+**cockpit** (no cockpit-machines: it pulls in libvirt-dbus, see RUNBOOK), **rasdaemon**, **microcode_ctl**, **thermald**),
 plus owner-invoked **bpftool**, **sysstat**, **igt-gpu-tools** and **trace-cmd**
 (r16.1 recipe additions, not yet built/installed; automatic collection/tracing off),
 and the firewall selector (default **OpenSnitch** v1.8.0, pinned RPM extraction +
-Snitchwatch config; disabled **Portmaster** VM spike behind
-`FIREWALL_DAEMON=portmaster`, see `docs/research/portmaster-bootc-spike.md`).
+Snitchwatch config; no other daemon is supported).
 
 ## OpenSnitch and Snitchwatch
 
 `build_files/build.d/95-firewall.sh` pins and SHA-256 verifies the upstream
 OpenSnitch 1.8.0 RPM before extraction. It installs `libnetfilter_queue` and
 `nftables` explicitly; extraction neither resolves dependencies nor registers
-the daemon in the RPM database. The default user bridge and both GUI profiles remain per-user installs. The opt-in system candidate adds a pinned native bridge and immutable source/toolchain/license provenance. It separately compiles the reviewed upstream OpenSnitch a1353848 (1.9.0; legacy keeps the 1.8.0 RPM) plus a downstream queue-lifetime/NFT-ownership repair, retaining module locks, generated protocol hashes, Go/protoc/RPM inventory and license payloads. Default legacy builds retain the RPM binary and do not compile either native component.
+the daemon in the RPM database. The default user bridge and both GUI profiles remain per-user installs. The opt-in system candidate adds a pinned native bridge and immutable source/toolchain/license provenance. It separately compiles the reviewed upstream OpenSnitch a1353848 (1.9.0; legacy keeps the 1.8.0 RPM) plus a downstream queue-lifetime/NFT-ownership repair, retaining module locks, generated protocol hashes, Go/protoc/RPM inventory and license payloads. Default legacy builds retain the RPM binary and do not compile either native component; they do compile the per-kernel eBPF modules from OpenSnitch v1.8.0 (b404c4c6, the RPM release's commit).
 
 October 4 VM tests used Snitchwatch `1def745`. October 5 follow-up used base
 `2690109` plus reviewed uncommitted changes, source snapshot `851f3a`. Its clean
@@ -53,7 +52,7 @@ Snitchwatch daemon build toolchain: 7 Fedora 45 RPMs pinned by sha256 in
 `build_files/firewall/snitchwatch-system-daemon-pins.json` and fetched from Koji
 (signed copies, key sha256 pinned); see [image-build](image-build.md).
 Phase 2 separately pins three signed Koji bridge RPMs (rust, cargo,
-rust-std-static 1.99.1-2.fc45) in `build_files/firewall/snitchwatch-system-pins.json`.
+rust-std-static 1.100.0-1.fc45) in `build_files/firewall/snitchwatch-system-pins.json`.
 The shared toolchain helper runs after the byte-identical upstream installer
 and before the Rust gate; the daemon retains its seven pins. Remaining live
 toolchain and transitive dependencies, including LLVM, are not fully hermetic
@@ -62,14 +61,25 @@ Re-pin `EXPECTED_PINS_SHA256` in the respective bridge
 `snitchwatch-system-verify.py` or daemon `snitchwatch-system-daemon-verify.py`
 whenever its pins manifest changes, and rerun relevant tests.
 
+eBPF module toolchain (Track A, system and legacy profiles; legacy also fetches the one pinned OpenSnitch v1.8.0 commit from GitHub in `ebpf-legacy-prep`): six signed Koji RPMs from srpm
+`llvm21` 21.1.8-10.fc45 (clang21, clang21-libs, clang21-resource-filesystem,
+llvm21, llvm21-libs, llvm21-filesystem) plus the per-profile OpenSnitch commit
+and `ebpf_prog` tree sha256 in `build_files/firewall/snitchwatch-system-ebpf-pins.json`;
+`make` and the remaining libraries are live. Headers are BASE_IMAGE's own
+`kernel-devel` (digest-pinned base), never Fedora's. Move
+`EXPECTED_EBPF_PINS_SHA256` in `snitchwatch-system-ebpf.py` with that file; the
+system commit must equal the daemon `sourceCommit` and the bridge `submoduleCommit`
+(`tests/test-snitchwatch-ebpf.py`, `tests/test-snitchwatch-ebpf-legacy.py`).
+
 The r15 bridge candidate source is pinned at
 `bfc76e6607574b354e1d3b1494798e7ea78d1685` (tree
 `be719d27d61f9a1a02567b8673d02dcd53548085`, unchanged OpenSnitch gitlink
 `b404c4c6316760fa7bc415509d3f8d747f7dc9cc`; r13/r14 used `bf15bb5`). Bridge
 packaging input hashes (15, adding upstream's `opensnitch.service` drop-in and
 daemon config) and the pins verifier are refreshed from that committed snapshot. Source and
-workflow review/runtime acceptance remain publication gates; the candidate pin
-confers no stable release authority. See [r13 publication](../r13-publication.md).
+workflow review remain publication gates (laptop runtime testing is not required
+before a policy repin, owner decision 2026-11-27); the candidate pin
+confers no stable release authority.
 
 ## KDE Plasma package-family pin
 
@@ -99,12 +109,11 @@ share the same major.minor, and the `exclude=` line is actually present in
 |---|---|---|
 | Fedora + ublue/bazzite COPRs (base) | enabled | virt stack, dev tooling, health pkgs |
 | `docker-ce` (download.docker.com) | `enabled=0` on disk | build-time only via `--enablerepo`; inert at runtime |
-| `pgaskin/looking-glass-client` (COPR) | **runtime only** | enabled inside a distrobox by `ujust install-looking-glass-client`; never touches the host image |
 
 ## Registries / external services
 
 - **GHCR** — image publish + pull (the rebase target)
-- **download.docker.com** — build-time only (Docker CE + gpg key)
+- **download.docker.com** — build-time only (Docker CE + gpg key; key fingerprint-pinned in `30-docker-ce.sh` via `build_files/lib/verify-gpg-key.sh`, installed to `/etc/pki/rpm-gpg/RPM-GPG-KEY-docker-ce`, repos use `gpgkey=file://`)
 - **S3** (rclone, optional) — disk/ISO upload (`S3_*` secrets)
 - **ArtifactHub** — image metadata/labels
 

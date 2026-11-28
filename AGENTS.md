@@ -15,7 +15,7 @@ Full detail lives in `CLAUDE.md` (same rules, longer), `README.md`, `docs/RUNBOO
 - `just token-report [--since YYYY-MM-DD] [--project substring] [--json]` (read-only Claude/Codex local usage aggregates; last seven days by default, text <=40 lines, no message content)
 - `just smoke` (asserts a BUILT image; the CI gate) — needs `just build` first
 - `just test-snitchwatch-daemon-patch` (patch + Go/C tests in throwaway containers, minutes, needs network)
-- Offline tests: `bash tests/test-snitchwatch-toolchain.sh`, `python3 tests/test-snitchwatch-image-build-daemon.py`, `python3 tests/test-snitchwatch-image-stages.py`, `python3 tests/test-snitchwatch-image-build.py`, `tests/test-snitchwatch-system.sh`, `tests/check-supply-chain.sh`
+- Offline tests: `bash tests/test-snitchwatch-toolchain.sh`, `python3 tests/test-snitchwatch-image-build-daemon.py`, `python3 tests/test-snitchwatch-image-stages.py`, `python3 tests/test-snitchwatch-ebpf.py`, `python3 tests/test-snitchwatch-ebpf-legacy.py`, `python3 tests/test-opensnitch-ebpf-runtime.py`, `python3 tests/test-snitchwatch-image-build.py`, `tests/test-snitchwatch-system.sh`, `tests/check-supply-chain.sh`
 - Do NOT run `just build*`, `podman build`, or VM/ISO builds unless the task truly requires them. Prefer static checks, then CI.
 
 ## Hard rules
@@ -29,11 +29,11 @@ Full detail lives in `CLAUDE.md` (same rules, longer), `README.md`, `docs/RUNBOO
 - Update the relevant `docs/CODEMAPS/*` in the same change as the code. Conventional-commit subjects (`feat:`, `fix:`, `ci:`, `chore:`, `docs:`).
 
 ## Releases (snitchwatch-system image)
-Follow `docs/release-playbook.md` (proven on r14). Applies only when the owner has authorized release work. In short:
+Follow `docs/release-playbook.md`. Applies only when the owner has authorized release work. In short:
 - Every change: own worktree + PR; local offline gates; green CI on the exact PR head; independent read-only review (`VERDICT: PASS`, no CRITICAL/HIGH) by an agent that did not write it; then `gh pr merge --merge --match-head-commit <sha>`.
-- Recompute every pin/identity hash from git bytes and run the real gate (`ci/r13-publication.py approval`) locally before any remote effect; confirm a wrong head is refused.
-- Control data is generated with `canonical()` by script, reviewed independently, and only then are variables set — variables BEFORE pushing a trigger ref.
-- Agents never boot/reboot the host, never use sudo, never approve the `release` environment. The owner does runtime acceptance (cosign verify, `bootc switch` by digest, checks, rollback) and the approval click.
+- Recompute every pin/identity hash from git bytes before any remote effect.
+- A release is a merged pin PR followed by a reviewed `.github/base-refresh-policy.json` repin. Laptop runtime testing is not required before the repin (owner decision 2026-11-27).
+- Agents never boot/reboot the host and never use sudo.
 
 ## Token discipline (measured: cost = context size x turns)
 - One task per thread. Stop near ~300 turns or ~250k context; write a new `.omc/STATE.md` and start fresh.

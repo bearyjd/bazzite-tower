@@ -32,7 +32,11 @@ sudo bootc upgrade
 sudo systemctl reboot
 ```
 
-`:latest` rebuilds weekly (Sun 06:00 UTC) and on every push to `main`.
+`:latest` (alias `:stable`) is refreshed daily (07:17 UTC) by `.github/workflows/base-refresh.yml`,
+which resolves upstream `bazzite-nvidia-open:stable` to an immutable digest and builds the
+accepted source on it (also publishing `:snitchwatch-system` for the system profile), rejecting bases below the floor in `.github/base-refresh-policy.json`.
+The `Containerfile` `BASE_IMAGE` pin does not decide this base. `build.yml` (weekly Sun 06:00 UTC
+and on push to `main`) publishes only the opt-in `:latest-kernel` channel.
 
 ## Rollback (do this first when a boot goes bad)
 
@@ -60,6 +64,75 @@ chain of reasoning. `:latest-kernel` is still worth checking against that doc
 before switching, since it floats independently and could in principle regress
 again on a future kernel bump.
 
+## Health-gated rollback (greenboot) and pinning the known-good deployment
+
+**What is verified (from an offline `podman run --rm --network=none` check of image `bazzite-tower` 45.20261117.1 on 2026-11-19; not re-run on the laptop).**
+The base inherits `greenboot-0.16.4` and `greenboot-default-health-checks-0.16.4`;
+`greenboot-healthcheck.service` and `greenboot-set-rollback-trigger.service` are `enabled` (both unit names and
+their `[Install]` sections match
+[greenboot-rs v0.16.4](https://github.com/fedora-iot/greenboot-rs/tree/438eb9645f08dee53c3c766126f307d94847395a/usr/lib/systemd/system), and Bazzite
+enables both in
+[`12-finalize.sh`](https://github.com/ublue-os/bazzite/blob/b42cdec64f91b8218ff710724099cce6245805e0/build_files/bazzite/12-finalize.sh#L177-L178));
+`GREENBOOT_MAX_BOOT_ATTEMPTS=3`; the required checks are `02_watchdog.sh` and
+`01_repository_dns_check.sh`, and Bazzite disables the DNS check in `/etc/greenboot/greenboot.conf`;
+`/usr/lib/bootupd/grub2-static/configs.d/08_greenboot.cfg` implements the `boot_counter` fallback to
+deployment 1. This repo adds no greenboot units or checks of its own. `tests/smoke.sh` asserts on disk
+that both packages are installed, both units are enabled and linked into every `WantedBy=`/`RequiredBy=`
+target their own `[Install]` sections name, and the health check is wanted by `multi-user.target`;
+it does not prove a rollback works, and `tests/boot-check.sh` asserts nothing about greenboot.
+`docs/research/kwin-screenlocker-abi-2026-07-26/REPORT.md` reports greenboot rolling this laptop
+back twice after a black-screen boot; that is a past owner observation, not re-verified here.
+
+**Unverified.** Whether the laptop's installed grub uses bootupd's
+static configs (an Anaconda-installed Bazzite may have an older `grub.cfg`; bootc does not run `bootupctl update` after installation, per
+[bootc bootloaders](https://bootc.dev/bootc/bootc-bootloaders.7.html): "bootloader updates must be handled separately"); whether `boot_counter` is currently set on each upgrade; how
+greenboot 0.16 performs the rollback on a bootc host; whether any health-check script beyond the
+base defaults is installed or meaningful. `bazzite-tower-health` always exits 0
+(`system_files/usr/libexec/bazzite-tower-health`), so it is a report, not a gate.
+
+**What it can and cannot catch.** By design (judgment, not verified on this host), greenboot gates *boot success*. It does **not** catch an s2idle
+resume regression, the main kernel risk on this machine
+([i915 resume](research/i915-mtl-resume-2026-06-20.md)); that only shows after a suspend. After a
+new deployment boots, test resume by hand (see "Testing suspend/resume" under Health checks).
+
+**Check it yourself (read-only; changes nothing).**
+
+```bash
+sudo grub2-editenv list                                   # boot_counter / boot_success
+systemctl status greenboot-healthcheck.service greenboot-set-rollback-trigger.service
+journalctl -b -u greenboot-healthcheck.service --no-pager | tail -20
+ls /etc/greenboot/check/required.d /usr/lib/greenboot/check 2>/dev/null
+sudo bootupctl status
+bootc status
+```
+
+Healthy: units `enabled` and the journal shows the checks ran and passed on this boot, with
+`boot_success=1` and no leftover `boot_counter`. Unknown: `grub2-editenv list` shows neither key,
+the journal is empty, or a unit is not found; that means health-gated rollback is unproven on
+this laptop. Do not infer it works from the unit being enabled.
+
+**Not added yet, on purpose.** A log-only health check (`wanted.d`) is deliberately not shipped
+until the evidence above shows the counter is live; a required check that false-positives costs
+three reboots and a rollback (a required check that false-positives costs three reboots and a rollback). Send the output of the commands above.
+
+**Pin the known-good deployment.** Pinning exempts a deployment from being garbage-collected, so
+it survives later upgrades. Pin the *known-good, booted* deployment, not a pending one. Do it after you have accepted the current boot (including a suspend
+test) and before `bootc upgrade` or `bootc switch`:
+
+```bash
+ostree admin status                  # note the index of the known-good deployment
+sudo ostree admin pin booted         # pin the known-good (currently booted) deployment
+sudo ostree admin pin --unpin <index>   # use the index from ostree admin status; release it when it is no longer needed
+```
+
+`pin` also accepts an index (index 0 is the first entry in `ostree admin status`, which is the *pending* deployment when one is staged), `booted`, `pending` or `rollback`
+([man page](https://ostreedev.github.io/ostree/man/ostree-admin-pin.html)). Indexes shift as deployments come and go, so prefer `booted` and confirm with `ostree admin status`. `bootc rollback`
+swaps to the *previous* deployment, which after two upgrades is not the one you pinned (Cloison §4.3 makes the same point). `ostree admin pin` is documented upstream
+([ostree-admin-pin](https://ostreedev.github.io/ostree/man/ostree-admin-pin.html)) and is the
+step planned in [Cloison §4.3, Operation 0](prp/cloison-kvm-compartments.md); it is
+**documented upstream, not yet run on this host by the repo** (the kwin report notes no deployment
+was pinned).
+
 ## Health checks
 
 | Check | Command |
@@ -69,17 +142,19 @@ again on a future kernel bump.
 | Audio: SOF bypass active | `journalctl -k -b 0 \| grep -i dsp_driver` and `grep -c "FW reported error: 9"` should be 0; `cat /proc/asound/cards` shows the HDA card |
 | CPU MCE / RAS summary | `sudo ras-mc-ctl --summary` · `sudo ras-mc-ctl --errors` |
 | Running CPU microcode revision | `grep -m1 microcode /proc/cpuinfo` (and `journalctl -k \| grep -i microcode`) |
-| Tracked kernel args applied (no dupes) | `cat /proc/cmdline` — expect each tracked karg exactly once (IOMMU, `kvmfr.static_size_mb=128`, `vfio_pci.disable_vga=1`, `kvm.ignore_msrs=1`, `nvme_core.default_ps_max_latency_us=0`) |
+| Tracked kernel args applied (no dupes) | `cat /proc/cmdline` — expect each tracked karg exactly once (IOMMU, `vfio_pci.disable_vga=1`, `kvm.ignore_msrs=1`, `nvme_core.default_ps_max_latency_us=0`). A base-added `kvmfr.static_size_mb=128` may also appear (see "kvmfr disabled") |
 | NVMe SMART health / self-tests | `sudo smartctl -H /dev/nvme0` · `/dev/nvme1`; smartd warnings + scheduled tests: `journalctl -u smartd` |
 | Swappiness in effect | `sysctl vm.swappiness` (expect `10`) |
 | Indexer excludes applied | `balooctl6 config show excludeFilters` (expect `.gradle`, build/cache dirs) |
 | CPU power baseline | `cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference` (expect `balance_performance`); `cat /sys/firmware/acpi/platform_profile` (expect `balanced`); `systemctl is-active thermald` |
 | Virt stack up | `systemctl is-active virtqemud.socket` · `virsh -c qemu:///system list --all` |
 | Read-only image/host summary | `ujust tower-health` — booted/staged identity, running versions, failed services, RAS evidence and SELinux labels; `ujust tower-health --diagnostics` adds bounded current-boot/resume excerpts |
+| User services crash-looping unseen | `sudo ujust tower-health` "User services" lists the invoking user's failed units, `activating/auto-restart` loops (never `failed`) and `NRestarts` > 20 (name + count only); `UNKNOWN (user manager unreachable)` is not healthy; as root it uses `--user --machine=<user>@.host` (UNVERIFIED on a real host) and lists beyond 300 units report UNKNOWN. Manual: `systemctl --user list-units --all --type=service`, `systemctl --user show -p NRestarts <unit>` |
+| OpenSnitch is really using eBPF (not the silent `/proc` fallback) | `sudo /usr/libexec/bazzite-tower-opensnitch-ebpf-check --runtime [--detail]` — last line `RESULT: PASS\|WARN\|FAIL`; WARN `proc` = documented fallback; also shown by `sudo ujust tower-health` and both readiness helpers; see "Runtime check" below |
 | OpenSnitch legacy bridge readiness | `ujust opensnitch-readiness` — read-only check of the active daemon, fail-open config and verified user bridge at `127.0.0.1:50051`; see the OpenSnitch section below |
 | Cockpit web management (opt-in) | `ujust enable-cockpit`; it binds only to loopback. Review Tailnet ACLs, then separately run `tailscale serve --https=443 http://127.0.0.1:9090`; do not expose :9090 directly without explicit firewall policy. |
 | Docker/libvirt NAT forwarding (opt-in Docker) | `just test-docker-libvirt-forwarding` (from a repository checkout) — restarts Docker, checks its `DOCKER-USER` NAT-bridge/uplink pair rules, then probes Docker bridge networking. Rules are only for active libvirt XML `forward mode='nat'` bridges; no broad source-RFC1918 or bridge-wildcard policy is added. A post-start reconciliation failure is non-fatal to Docker and later libvirt/NetworkManager events retry it. |
-| Looking Glass client | kvmfr host module is baked (`ls /dev/kvmfr0`); install the version-coupled client on demand with `ujust install-looking-glass-client`, then `looking-glass-client` (match its B-version to the Windows host app) |
+| kvmfr blocked | `lsmod` shows no `kvmfr`; `sudo modprobe kvmfr` fails (`install kvmfr /bin/false`, `modprobe.d/disable-kvmfr.conf`). Re-enable: see "kvmfr disabled" below |
 | Default NAT network | `ujust vm-net-status` |
 | Wi-Fi diagnostics (offline) | `ujust wifi-debug` |
 
@@ -202,9 +277,10 @@ Known-good: `18.1.18.2644` and above.
 
 The default image selects the legacy TCP user bridge at `127.0.0.1:50051`.
 `SNITCHWATCH_BRIDGE=system` is an explicit image build opt-in and requires
-`FIREWALL_DAEMON=opensnitch`. Both profiles retain `ProcMonitorMethod: proc`
-(the tested baseline; historical eBPF load errors do not establish kernel
-incompatibility). Both profiles permanently
+`FIREWALL_DAEMON=opensnitch`. Both profiles ship `ProcMonitorMethod: ebpf` with
+`Ebpf.ModulesPath` pinned to the image's per-kernel modules; `proc` is the
+documented one-key fallback (see "OpenSnitch eBPF default, the `proc` fallback"
+below). Both profiles permanently
 ship `DefaultAction: allow`; deny enforcement always requires explicit operator
 opt-in. Unanswered unruled connections use allow, while explicit rules still
 apply. `DropWhileAsking` remains absent (default false); opting into it can drop
@@ -302,7 +378,7 @@ build uid can still edit other crates' unpacked sources in its cargo home.
 The daemon build toolchain (Go, protoc, libnetfilter_queue) is installed from
 pinned, Fedora-signed Koji RPMs (`toolchainRpms` in
 `build_files/firewall/snitchwatch-system-daemon-pins.json`), not live repos, so
-Fedora repo updates cannot change the Go, protoc and libnetfilter_queue RPMs (7 pinned, signed). Phase 2 also pins the bridge's rust, cargo and rust-std-static 1.99.1-2.fc45 as three signed Koji RPMs in `build_files/firewall/snitchwatch-system-pins.json`. The shared `snitchwatch-system-toolchain.sh` helper runs after the byte-identical upstream `install-deps.sh` and before the Rust version gate. Remaining live toolchain and transitive dependencies, including LLVM, gcc, binutils, libnfnetlink-devel, pkgconf, git and python3, are not fully hermetic. On the Fedora 45 builder the pinned `protobuf` 33.5 RPM is an empty metapackage: libprotobuf/libprotoc come from live `protobuf-cpp` (held to the exact `6.33.5-7.fc45` by its `Requires`, file not hashed) and live `abseil-cpp`. `just test-snitchwatch-daemon-patch` uses the same daemon RPMs (helper `fetch` mode). Koji is therefore a build-time
+Fedora repo updates cannot change the Go, protoc and libnetfilter_queue RPMs (7 pinned, signed). Phase 2 also pins the bridge's rust, cargo and rust-std-static 1.100.0-1.fc45 as three signed Koji RPMs in `build_files/firewall/snitchwatch-system-pins.json`. The shared `snitchwatch-system-toolchain.sh` helper runs after the byte-identical upstream `install-deps.sh` and before the Rust version gate. Remaining live toolchain and transitive dependencies, including LLVM, gcc, binutils, libnfnetlink-devel, pkgconf, git and python3, are not fully hermetic. On the Fedora 45 builder the pinned `protobuf` 33.5 RPM is an empty metapackage: libprotobuf/libprotoc come from live `protobuf-cpp` (held to the exact `6.33.5-7.fc45` by its `Requires`, file not hashed) and live `abseil-cpp`. `just test-snitchwatch-daemon-patch` uses the same daemon RPMs (helper `fetch` mode). Koji is therefore a build-time
 dependency: if `kojipkgs.fedoraproject.org` is unreachable the build fails
 closed. To re-pin: download each RPM from
 `https://kojipkgs.fedoraproject.org/packages/<name>/<ver>/<rel>/data/signed/f577861e/<arch>/`
@@ -334,8 +410,11 @@ System readiness requires an explicit privileged read for cross-account
 process inspection: run `sudo ujust snitchwatch-system-readiness`.
 It verifies immutable provenance, service/socket ownership,
 permissions, token access, resolved service hardening and the shipped
-`allow`/`proc` policy. An explicit local deny override fails this readiness
-contract as policy drift; readiness does not enable enforcement.
+`allow` policy with `ProcMonitorMethod` `ebpf` (and the pinned `Ebpf.ModulesPath`)
+or the documented `proc` fallback, then runs the read-only eBPF runtime check
+(`FAIL` refuses, `WARN` is reported). An explicit local deny override, any other
+method or an unpinned `ebpf` config fails this readiness contract as policy drift;
+readiness does not enable enforcement.
 Readiness runs its helpers (`flatpak`, `systemctl`, `ss`, `busctl`, `getent`, `python3`, `systemd-run`) by fixed `/usr/bin` path with a minimal environment, ignoring the caller's `PATH`; the root entry scripts run `python3 -I` so `PYTHONPATH`/user site are ignored. A missing helper, or unparseable, non-regular, symlinked, FIFO or over-64-KiB user-store Flatpak metadata, metadata with any line outside the canonical `key=value`/`[section]`/`#comment` grammar (indentation, `\r`, `\f` and other control characters make Python's configparser and Flatpak's GKeyFile read the file differently), a section outside Application/Build/Context/Environment/Session Bus Policy/System Bus Policy/the Debug extension, or a `[Context]` key outside `shared`/`sockets`/`devices`/`filesystems`/`persistent` (extend `CONTEXT_KEYS`/`METADATA_SECTIONS` in the same change that adds a Flatpak permission), prints `NOT READY: ...` and exits 1.
 The installed GUI's `filesystems=` must hold `/run/snitchwatch:ro`, `/run/snitchwatch-auth:ro` and `xdg-config/snitchwatch:create` and may add only `xdg-config/kdeglobals:ro` plus exact `--filesystem=` entries of the image's pinned `flatpakFinishArgs` (the four read-only icon exports); anything else, including a `:rw`/`:create` variant or `home`/`host-os`, prints `NOT READY: same-ID Flatpak filesystem profile mismatch`. Compare with `grep ^filesystems= ~/.local/share/flatpak/app/org.snitchwatch.Snitchwatch/x86_64/*/active/metadata` (every installed branch is checked).
 It is read-only and cannot prove a GUI answers prompts. Migration and rollback
@@ -360,7 +439,7 @@ recovery. Helper: `/usr/libexec/bazzite-tower-snitchwatch-deny` (root).
 
 1. `ujust snitchwatch-deny status` - confirms preconditions (`opensnitch.service`
    active, root-only bridge socket present, root-owned config with
-   `allow`/`proc`). Machine-readable:
+   `allow` and `ebpf` or `proc`). Machine-readable:
    `sudo /usr/libexec/bazzite-tower-snitchwatch-deny status --json` returns
    `{"schema":1,"profile","defaultAction","optIn","pending","expiresAt","canEnable","blockers","expired"}`.
    `expired` is an additive field (schema stays 1): true when a trial is still
@@ -466,10 +545,24 @@ Current upstream scans kernel arguments, loaded modules, Secure Boot/lockdown
 and optional chkrootkit signatures. **File-drift checking is explicitly skipped**
 pending upstream baseline-cache integration. Missing optional tools are shown
 as skipped checks. A scan is diagnostic evidence, not a complete integrity
-assessment. On the eventual candidate the owner must verify activation,
+assessment. CI does not establish activation,
 authentication, cancellation/denial, repeat requests, visible skipped checks,
-root-private state and unchanged allow/proc settings. Native build/reproducibility,
-image/SELinux behavior and those runtime checks remain separate release gates.
+root-private state or unchanged allow policy and eBPF/proc monitor settings on
+the laptop. Those laptop checks are not a gate before a policy repin (owner
+decision 2026-11-27); the owner can run them on a deployed image. That decision
+does not cover native build/reproducibility or image/SELinux evidence.
+
+**Owner acceptance of the Deep Scan on the booted image (2026-11-24):** GUI Flatpak
+`org.snitchwatch.Snitchwatch` branch `r16.1-candidate` (GUI 0.1.1), `opensnitchd` 1.9.0.
+Verified: the **Run Deep Scan** action exists and runs after a polkit prompt; scan #12
+finished in about 10 seconds or less (journal and GUI timestamps) with 0 new anomalies, 0 outstanding, 2 informational
+(Secure Boot enabled; kernel lockdown `none`) and 2 skipped checks (`file_drift`,
+delegated to the shared baseline cache; `rootkit_signature`, `chkrootkit` not
+installed); `/var/lib/snitchwatch-scanner` stays `root:root` mode `0700`; the
+OpenSnitch `default-config.json` hash was identical before and after (policy and
+eBPF/proc settings untouched). **Not verified:** denial and cancellation of the prompt,
+a repeat scan prompting again, and the scanner's own CPU and peak memory (a 2 s
+`pidstat` sample missed the short-lived process; no figure is claimed).
 
 ### Endpoint events for Vigie (opt-in, everything off by default)
 
@@ -541,30 +634,73 @@ Not verified: the package/unit names against the real Fedora 44 repository, the
 packages' install-time preset behavior in the real base image, a real image
 build, SELinux behavior of TCP 514 on this host, and any live flow to Vigie.
 
-### OpenSnitch resource baseline and owner eBPF experiment
+### OpenSnitch eBPF default, the `proc` fallback and the resource baseline
 
-> **INVALID for the system profile (OpenSnitch 1.9.0 daemon, a1353848).** The
-> BPF objects below come from the v1.8.0 RPM and do not match the source-built
-> 1.9.0 daemon, so an eBPF result there proves nothing and must not be run.
-> The system profile stays `allow`/`proc` (no `ModulesPath`, no kernel-devel or
-> clang in the builder) until matched daemon+module pairs ship from one commit.
-> The procedure below applies only to the legacy profile (RPM daemon 1.8.0).
+Both profiles ship `ProcMonitorMethod: ebpf` with `Ebpf.ModulesPath` pinned to
+`/usr/lib/opensnitchd/ebpf` (without the pin the daemon searches
+`/usr/local/lib/opensnitchd/ebpf` first, where a stale object could shadow the
+image's). That directory holds the per-kernel objects built at image build from
+the same OpenSnitch commit as the daemon that loads them (system a1353848;
+legacy v1.8.0 = b404c4c6); `/usr/share/bazzite-tower/ebpf-manifest.json` records
+kernel, commit and hashes and `bazzite-tower-opensnitch-ebpf-check` binds it to
+the image kernel. The daemon falls back to `/proc` **silently** when the modules
+fail to load, so the configured method is not evidence: the runtime check below
+decides, and it is wired into `ujust snitchwatch-system-readiness` (system
+profile, root), `ujust opensnitch-readiness` (legacy profile; skipped with a
+`needs root` note when unprivileged) and `ujust tower-health` (one line,
+`UNKNOWN` when unprivileged). A runtime `FAIL` makes readiness exit non-zero; a
+`WARN` (including the documented `proc` fallback) does not.
 
-This is an optional **owner-operated** test on the candidate, after its initial
-`allow`/`proc` boot passes `sudo ujust snitchwatch-system-readiness` and the full
-`tests/boot-check.sh` gate. Agents do not edit host configuration, invoke sudo,
-restart services or reboot. No kernel, security or probe workarounds belong in
-this experiment. A past `unable to load eBPF module` message does not identify
-its cause. The RPM supplies `/usr/lib/opensnitchd/ebpf/opensnitch.o`,
-`opensnitch-procs.o` and `opensnitch-dns.o`; build/smoke verifies their ELF BPF
-headers, while the native daemon executable itself does not embed them.
+> Not yet verified on the laptop: that the matched modules actually load and
+> attribute connections (the fd link name and the system fd floor are
+> calibrated; the daemon log strings and the legacy fd floor are not, see "Runtime check" below).
 
-Use the exact same candidate digest, workload, GUI, power state and observation
-lengths in each mode. Record digest, kernel, daemon identity and backend startup
-evidence with the measurements; measurements on r16.1 cannot establish r16.2
-behavior. Keep all other configuration fixed.
-Allow two minutes of warmup, sample ten minutes idle, then ten minutes of a
-repeatable normal workload. The reporting-only sampler needs only Python's
+Build failure mode: legacy images (`:latest`, `:latest-kernel`, safe-pin) FAIL
+the build when the base image lacks a `kernel-devel` matching its `kernel-core`
+(deliberate, fail-closed; no degrade path). The weekly `base-bump.yml` PRs are
+exposed to this, so expect base-bump to fail loudly there; do not merge a red
+one.
+
+#### `proc` fallback (one key, owner-operated)
+
+If eBPF misbehaves (runtime check `FAIL`, high CPU, missed connections), switch
+to the `/proc` monitor. Exactly one key changes; every other key is preserved.
+Agents do not edit host configuration, invoke sudo or restart services.
+
+```bash
+sudo sh -c 'umask 077; exec flock -n /run/lock/bazzite-tower-snitchwatch-migration.lock sh -c "$1"' sh 'f=/etc/opensnitchd/default-config.json; trap "rm -f -- \$f.new" EXIT; jq ".ProcMonitorMethod=\"proc\"" "$f" >"$f.new" && chmod 0644 "$f.new" && mv "$f.new" "$f" && if command -v restorecon >/dev/null; then restorecon -- "$f"; fi' && sudo systemctl restart opensnitch.service
+sudo /usr/libexec/bazzite-tower-opensnitch-ebpf-check --runtime   # expect RESULT: WARN: ... proc fallback
+```
+
+The migration lock (`/run/lock/bazzite-tower-snitchwatch-migration.lock`, held
+by the migration helper; `flock -n` refuses instead of waiting) serializes this
+edit against the helper: Linux filesystem exchange cannot conditionally replace
+a file against arbitrary uncoordinated root writers. `umask 077` makes a lock
+created here root-owned mode 0600, which is what the helpers demand of it; the
+inner shell removes a half-written `.new` file if `jq` fails and restores the
+SELinux label after the move. To go back to eBPF, set the
+key to `"ebpf"` the same way, restart, and run the runtime check. The pinned
+`Ebpf.ModulesPath` is part of the contract for both methods (never remove it);
+with `proc` the readiness contract and `migrate` still pass and readiness
+reports a `WARN`: that is by design, not drift. A locally modified
+`/etc/opensnitchd/default-config.json` stops tracking the image through the
+bootc `/etc` 3-way merge, so a config kept at `proc` stays at `proc` after an
+upgrade (readiness `WARN` until you switch it back). Compare with
+`diff /usr/share/bazzite-tower/opensnitchd-default-config.json /etc/opensnitchd/default-config.json`
+(system profile reference: `opensnitchd-system-bridge-config.json`). An
+un-upgraded `/etc` holding the previous `proc` config (no `Ebpf.ModulesPath`)
+still migrates with `bazzite-tower-snitchwatch-migrate`.
+
+Any other `ProcMonitorMethod` (for example `audit`) is refused by readiness and
+by `ujust snitchwatch-deny`.
+
+#### Resource baseline (reporting only)
+
+To compare the two methods use the same candidate digest, workload, GUI, power
+state and observation lengths in each mode, with all other configuration fixed;
+record digest, kernel, daemon identity and the runtime-check result with the
+measurements. Allow two minutes of warmup, sample ten minutes idle, then ten
+minutes of a repeatable normal workload. The sampler needs only Python's
 standard library and reads MainPID and `/proc/PID/stat`; it collects no network
 payloads, connection details, command lines, environment or tokens. Optional
 `--pid gui=PID` includes a GUI process selected by the owner (reacquire after a
@@ -572,188 +708,31 @@ GUI restart). Run each window with the GUI/bridge mode held constant:
 
 ```bash
 # Run as the owner. sudo permits reading cross-account proc entries only.
-sudo /usr/libexec/bazzite-tower-snitchwatch-resources --duration 600 --interval 5 > proc-idle.json
-sudo /usr/libexec/bazzite-tower-snitchwatch-resources --duration 600 --interval 5 > proc-workload.json
+sudo /usr/libexec/bazzite-tower-snitchwatch-resources --duration 600 --interval 5 > ebpf-idle.json
+sudo /usr/libexec/bazzite-tower-snitchwatch-resources --duration 600 --interval 5 > ebpf-workload.json
 ```
 
-Repeat as `ebpf-idle.json` and `ebpf-workload.json` only after the eBPF startup
-checks below succeed. JSON includes each PID/start tick, monotonic sample time,
-interval CPU percentage (100% = one fully busy core; can exceed 100%), RSS and
-threads, plus CPU median/p95, RSS initial/final/peak and observed restart count.
-CPU is the change in utime+stime divided by actual elapsed monotonic time and
-clock ticks, never lifetime CPU. Compare matching windows and retain raw series;
+Repeat as `proc-idle.json` and `proc-workload.json` after the fallback above.
+JSON includes each PID/start tick, monotonic sample time, interval CPU
+percentage (100% = one fully busy core; can exceed 100%), RSS and threads, plus
+CPU median/p95, RSS initial/final/peak and observed restart count. CPU is the
+change in utime+stime divided by actual elapsed monotonic time and clock ticks,
+never lifetime CPU. Compare matching windows and retain raw series;
 unavailable/permission-denied samples and PID reuse/restarts invalidate an
-unbroken comparison. Samples spanning a missing process or identity change
-have no CPU percentage. Short-lived restarts between observations may be missed;
+unbroken comparison. Samples spanning a missing process or identity change have
+no CPU percentage. Short-lived restarts between observations may be missed;
 extra child processes are outside the sampled PID's accounting. No automatic
 resource thresholds or performance claims follow from the report. During each
 matching window also collect full-host CPU/memory (`vmstat -w 5 121`) and
 per-process CPU/RSS (`pidstat -u -r -h -p ALL 5 120`) in parallel, keeping
 GUI/bridge/scanner activity attributable. Sum-of-process RSS double-counts
 shared mappings; retain the host memory figures as well. Compare DNS lookups,
-new connections, reconnects and owner-operated suspend/resume, and inspect the
-same log interval for probe failures, fallback, restarts and instability. A
-performance improvement alone does not establish correctness. Default eBPF
-requires owner evidence and a later explicit decision; the complete restoration
-block below remains mandatory for experiments.
-
-Before editing, stop other policy writers. Run the complete block below from
-an owner terminal. A root shell holds the migration-lock descriptor while
-waiting for the owner subprocess to finish recovery. Its signal handlers preserve that lock
-through terminal interrupts. The editor and experiment shell run as
-the owner; `sudoedit` retains the selected owner editor. Every failure before
-editing aborts. After the verified private backup exists, EXIT/HUP/INT/TERM
-restore proc automatically, including editor failure and Ctrl-C. The trap is
-registered **before** the first edit. Do not run individual lines separately.
-The owner edit sets `ProcMonitorMethod` to `ebpf` and `LogLevel` to `1` (see below).
-
-```bash
-sudo bash -c '
-set -euo pipefail
-exec 9>/run/lock/bazzite-tower-snitchwatch-migration.lock
-flock -n 9
-trap ":" HUP INT TERM
-sudo -H -u "$1" -- env SUDO_EDITOR="$2" bash -s
-' -- "$USER" "${SUDO_EDITOR:-${VISUAL:-${EDITOR:-vi}}}" <<'EBPF_EXPERIMENT'
-set -Eeuo pipefail
-umask 077
-config=/etc/opensnitchd/default-config.json
-log=/var/log/opensnitchd.log
-sudo jq -e '.ProcMonitorMethod == "proc" and .DefaultAction == "allow" and .Server.Address == "unix:opensnitchd.sock"' "$config" >/dev/null
-sudo mkdir -p -m 0755 -- /var/lib/bazzite-tower
-backup_dir="$(sudo mktemp -d /var/lib/bazzite-tower/snitchwatch-ebpf.XXXXXX)"
-[ "$(sudo stat -c '%u:%g:%a' "$backup_dir")" = 0:0:700 ]
-sudo cp --preserve=all -- "$config" "$backup_dir/proc.json"
-sudo cmp -- "$config" "$backup_dir/proc.json"
-original_metadata="$(sudo stat -c '%u:%g:%a:%C' "$config")"
-[ "$(sudo stat -c '%u:%g:%a:%C' "$backup_dir/proc.json")" = "$original_metadata" ]
-printf 'Protected restore directory: %s\n' "$backup_dir"
-
-restore_proc() {
-    # Explicit guards: never restart after a failed copy or failed validation.
-    sudo cp --preserve=all -- "$backup_dir/proc.json" "$config" || return 1
-    sudo cmp -- "$backup_dir/proc.json" "$config" || return 1
-    local restored_metadata
-    restored_metadata="$(sudo stat -c '%u:%g:%a:%C' "$config")" || return 1
-    [ "$restored_metadata" = "$original_metadata" ] || return 1
-    sudo jq -e '.ProcMonitorMethod == "proc" and .DefaultAction == "allow" and .Server.Address == "unix:opensnitchd.sock"' "$config" >/dev/null || return 1
-    sudo systemctl restart opensnitch.service || return 1
-    # Readiness is a report, not a gate: an unrelated readiness failure must not
-    # keep this loop (and the migration lock) retrying forever. Retry briefly so a
-    # daemon still coming up after the restart is not reported as a failure.
-    for attempt in 1 2 3; do
-        if sudo ujust snitchwatch-system-readiness; then
-            printf 'Restored exact proc config, metadata and service readiness.\n'
-            return 0
-        fi
-        [ "$attempt" = 3 ] || sleep 2
-    done
-    printf 'WARNING: readiness did not pass after restore; READINESS NOT CONFIRMED. Run it and repair before resuming normal operations.\n' >&2
-}
-recover() {
-    local experiment_status=$?
-    trap - EXIT
-    trap '' HUP INT TERM
-    set +e
-    until restore_proc; do
-        printf 'RECOVERY FAILED; migration lock retained. Backup: %s/proc.json\n' "$backup_dir" >&2
-        printf 'Repair the failure in another terminal; press Enter to retry. Do not kill this session.\n' >&2
-        read -r _ </dev/tty || sleep 60
-    done
-    exit "$experiment_status"
-}
-trap recover EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
-
-# Change exactly two keys and preserve every other one: ProcMonitorMethod from
-# proc to ebpf, and LogLevel from 2 to 1. The daemon logs the eBPF success lines
-# at INFO (level 1), so at the shipped LogLevel 2 the greps below could never
-# match. LogLevel 1 is experiment-only; restore_proc copies the backup back.
-sudoedit "$config" </dev/tty
-sudo python3 -I - "$backup_dir/proc.json" "$config" <<'CHECK_CONFIG'
-import json, sys
-before, after = [json.load(open(path)) for path in sys.argv[1:]]
-before['ProcMonitorMethod'] = 'ebpf'
-before['LogLevel'] = 1
-# Compare serialized forms: Python == equates 150 with 150.0 and 0 with False.
-if json.dumps(after, sort_keys=True) != json.dumps(before, sort_keys=True) or type(after['LogLevel']) is not int:
-    sys.exit('Only ProcMonitorMethod (ebpf) and LogLevel (1) may change')
-CHECK_CONFIG
-log_inode="$(sudo stat -c %i "$log")"
-log_bytes="$(sudo stat -c %s "$log")"
-ebpf_log="$(mktemp ./ebpf-experiment.XXXXXX.log)"
-printf 'New restart log interval: %s\n' "$ebpf_log"
-sudo systemctl restart opensnitch.service
-sudo systemctl is-active --quiet opensnitch.service
-
-check_interval() {
-    [ "$(sudo stat -c %i "$log")" = "$log_inode" ] || return 1
-    [ "$(sudo stat -c %s "$log")" -ge "$log_bytes" ] || return 1
-    sudo tail -c "+$((log_bytes + 1))" "$log" > "$ebpf_log" || return 1
-    grep -Fq '[eBPF] module loaded: /usr/lib/opensnitchd/ebpf/opensnitch.o' "$ebpf_log" || return 1
-    grep -Fq '[eBPF] module loaded: /usr/lib/opensnitchd/ebpf/opensnitch-procs.o' "$ebpf_log" || return 1
-    grep -Fq 'Process monitor method ebpf' "$ebpf_log" || return 1
-    if grep -Ei 'unable to load eBPF module|opensnitch-procs.o not available|error starting ebpf monitor method|module collection.*error|opening kprobe|opening kretprobe|tracepoint.*(fail|error|missing|not found)|(fail|error|missing).*tracepoint|Process monitor method (/?proc|audit|ftrace)' "$ebpf_log"; then
-        return 1
-    fi
-}
-sleep 120  # Same two-minute warmup as proc, then validate both loaded modules.
-check_interval
-cat "$ebpf_log"
-printf 'Inspect the new interval for any other fallback/probe errors. Type validated to sample: '
-read -r answer </dev/tty
-[ "$answer" = validated ]
-sudo /usr/libexec/bazzite-tower-snitchwatch-resources --duration 600 --interval 5 > ebpf-idle.json
-printf 'Prepare the same workload used for proc; type ready to start: '
-read -r answer </dev/tty
-[ "$answer" = ready ]
-sudo /usr/libexec/bazzite-tower-snitchwatch-resources --duration 600 --interval 5 > ebpf-workload.json
-check_interval  # Includes late workload errors, rotation and truncation.
-cat "$ebpf_log"
-# End of block triggers the EXIT trap and restores proc before the root parent releases its lock.
-EBPF_EXPERIMENT
-```
-
-The experiment edit sets exactly two keys: `ProcMonitorMethod` to `ebpf` and
-`LogLevel` to `1`. OpenSnitch v1.8.0 logs `[eBPF] module loaded: ...` and
-`Process monitor method ebpf` at INFO (level 1), while the shipped configs use
-`LogLevel` 2 (levels: DEBUG 0, INFO 1, IMPORTANT 2, WARNING 3, ERROR 4,
-FATAL 5), so leaving it at 2 hides every success line and the check always
-fails. `LogLevel` 1 is experiment-only: the restore path copies the private
-backup back, so the final restored config must be the shipped
-`proc`/`allow`/`LogLevel` 2. Any other key change aborts and restores.
-
-Missing logs, log rotation/truncation, absent successes, fallback, module load
-errors, relevant kprobe/kretprobe warnings or missing syscall/scheduler
-tracepoints abort and trigger restoration. Inspect the complete interval for
-other diagnostic wording; the pattern check cannot recognize every error.
-An active service or just the `opensnitch.o` success is insufficient. The DNS
-object's packaging check does not replace the two required module successes.
-Full system readiness **must refuse** the local eBPF override: its contract is
-the shipped allow/proc policy. Do not loosen readiness for this experiment.
-
-The recovery trap retries only after owner acknowledgement (or every 60 seconds
-if its terminal vanished) and keeps the lock held until copy, byte comparison,
-metadata/policy checks and service restart all succeed; readiness then runs and
-prints a warning if it fails, but does not hold the lock. A failed
-copy/validation never proceeds to restart. Do not close/kill a recovery session;
-repair its reported failure from another owner terminal and retry. SIGKILL,
-power loss and a reboot cannot be trapped: use the printed protected backup
-path to restore with `sudo cp --preserve=all -- BACKUP/proc.json
-/etc/opensnitchd/default-config.json`, compare bytes/metadata, validate proc/allow,
-restart OpenSnitch and run readiness **before** resuming normal operations.
-After successful proc recovery and block completion, run the same full `tests/boot-check.sh` gate used
-before the experiment. Preserve its result alongside the resource/log reports.
-
-Retain the protected backup and reports. `cp --preserve=all` restores original
-ownership, permissions and security context; do not relax DAC to make backup
-files readable. The full boot gate's existing whole-boot eBPF error assertion
-remains strict. If an experiment failed and left a boot-journal error, report
-that exact experiment interval separately alongside restored-proc checks;
-do not call the full gate clean or erase the evidence. A subsequent clean
-proc boot is an owner action, never an agent action.
+new connections, reconnects and owner-operated suspend/resume. A performance
+improvement alone does not establish correctness. The full
+`tests/boot-check.sh` gate's whole-boot `unable to load eBPF module` assertion
+stays strict: a failed eBPF interval leaves boot-journal evidence even after
+switching to `proc`; report that interval separately, do not call the gate
+clean or erase the evidence.
 
 Policy writers must serialize edits with the migration helper using
 `/run/lock/bazzite-tower-snitchwatch-migration.lock`. Linux filesystem exchange
@@ -802,76 +781,97 @@ Operating the system candidate:
   profiles; deny requires explicit operator opt-in). To block, open the row and
   Deny with "Until quit" or "Forever" (verified on the r5 VM).
 
-### r15.1 transition from an existing deny deployment
+### Runtime check: is the daemon really using eBPF?
 
-r15.1 restores the permanent allow default for both profiles. An existing locally
-edited `/etc/opensnitchd/default-config.json` can retain `DefaultAction: deny`
-through ostree's three-way `/etc` merge. An image upgrade alone therefore does
-not guarantee this host uses allow. Inspect the live config after upgrading:
+The daemon falls back to `/proc` silently when the eBPF modules fail to load,
+and the packaging check cannot see that. Read-only runtime check (root, to read
+`/proc/<pid>/fd`; writes nothing, never signals the daemon):
 
 ```bash
-jq .Server.Address,.DefaultAction /etc/opensnitchd/default-config.json
+sudo /usr/libexec/bazzite-tower-opensnitch-ebpf-check --runtime [--detail]
 ```
 
-To adopt the shipped policy, explicitly set `DefaultAction` to `allow` in that
-file and restart `opensnitch.service`. Preserve any other intended local edits.
-Then run `sudo ujust snitchwatch-system-readiness`; the system transport must
-remain `unix:opensnitchd.sock`. Keeping deny is an explicit local enforcement
-opt-in and fails the shipped allow readiness/migration contract as policy drift.
-If a migration journal exists, changing the live policy also makes rollback
-refuse to overwrite it; inspect the recorded baseline before recovery.
+It reads `ProcMonitorMethod` from `/etc/opensnitchd/default-config.json`,
+counts `anon_inode:bpf_link` fds of the `opensnitch.service` MainPID and scans
+`/var/log/opensnitchd.log` from the unit's start (taken from systemd as an epoch,
+so timezone-independent; log stamps are read as UTC when the config says
+`"LogUTC": true`, else as local time). The last line is
+`RESULT: PASS|WARN|FAIL: <reason>`; exit 0 for PASS/WARN, 1 for FAIL, 2 usage.
+Every exit path of `--runtime` ends in such a line (an unexpected error is
+`RESULT: FAIL: internal error (<type>)`). Wrappers must parse ONLY the final
+anchored line `^RESULT: `; `--detail` lines (escaped, but still log-derived) are
+for humans.
 
-### Historical r15 system image: fail-closed upgrade and recovery
+- PASS: method `ebpf`, at least the floor of bpf_link fds, no fallback warning,
+  the log reaches back to the unit start. The floor is per bridge profile: 17
+  for `system` (calibrated); the `legacy` profile, and an unreadable or unknown
+  profile file, keep the uncalibrated placeholder 1 and the reason says
+  `(fd floor UNCALIBRATED: gate A pending)`: one bpf_link fd is not proof of
+  full eBPF. `bpftool` program names of the daemon
+  pid (when bpftool exists) are listed in the reason; not required yet.
+- WARN: method `proc` (the documented fallback, shipped today); or
+  `opensnitch-procs.o not available` (partial eBPF, no exec events); or fds
+  below the floor; or the log is unreadable (not a regular file, a symlink, or
+  missing); or `log does not cover the unit start (rotated?)` (the first stamp
+  in the readable 8 MiB log tail is later than the unit start, or the tail has
+  no parseable stamp at all (empty log, rotated or truncated, or a changed
+  stamp format such as `LogMicro`): a fallback warning could be missing, so it
+  never counts as PASS; re-run after the daemon logged again or inspect
+  `journalctl -u opensnitch.service`).
+- FAIL: `silent /proc fallback` (method `ebpf` but zero bpf_link fds, or
+  `error starting ebpf monitor method` logged since start); daemon not running;
+  method not `ebpf`/`proc`; config or `/proc/<pid>/fd` unreadable; the MainPID
+  is not `opensnitchd` or changed during the check. When the unit start time is
+  unknown, every fallback line in the log counts and the FAIL says `(start time
+  unknown: log not time-bounded, may be stale; restart the daemon and re-run)`:
+  fail-closed, restart `opensnitch.service` and re-run.
 
-This section records the r15 deny default. Current images permanently ship
-allow in both profiles; deny is an explicit local opt-in. On current images,
-use the current migration/readiness contract above. The r15 instructions below
-apply only to an existing r15 deployment.
+Deny opt-in (`bazzite-tower-snitchwatch-deny on`) under `ebpf` requires a clean
+runtime `PASS`: every WARN (partial eBPF, log not covering the unit start,
+unreadable log, below the fd floor) and every FAIL or timeout refuses it, since
+each leaves a silent fallback unruled out. A below-floor WARN (fewer than 17
+on the system profile) therefore also blocks it. The `proc` fallback may still opt in.
+After a restart, a settled good verdict (one that followed a startup "no bpf_link
+fd" FAIL) is confirmed by a second run 2 s later; a worse confirming run wins.
 
-**Before rebooting into an r15 `:snitchwatch-system` deployment** (ostree's `/etc`
-3-way merge keeps a locally edited config, which would leave the old policy or
-address in place):
+The check reads the on-disk config, not what the daemon loaded: after editing
+`/etc/opensnitchd/default-config.json` restart the daemon before trusting the
+result. The test-only flags `--config/--log/--proc-root/--systemctl/--bpftool`
+are refused as root unless `BAZZITE_TOWER_EBPF_CHECK_TESTING=1`.
 
-```
-sudo ostree admin config-diff | grep opensnitchd
-jq .Server.Address /etc/opensnitchd/default-config.json
-```
+`--detail` prints the raw calibration data (fd count by link type, `bpftool`
+program names for the daemon pid when bpftool exists, config value, MainPID,
+unit start time, matching log lines) for owner gate A to paste back.
 
-If `config-diff` lists `M etc/opensnitchd/default-config.json`, run
-`sudo cp /usr/etc/opensnitchd/default-config.json /etc/opensnitchd/` so the merge
-takes the new image's file. After the reboot `jq .Server.Address,.DefaultAction
-/etc/opensnitchd/default-config.json` must print `"unix:opensnitchd.sock"` and
-`"deny"` (otherwise repeat the `cp` and `sudo systemctl restart
-opensnitch.service`).
+The link name is verified on the real kernel (7.3.4-ogc8.1, opensnitchCommit
+a1353848): a healthy eBPF daemon holds 17 `anon_inode:bpf_link`, 17
+`anon_inode:[perf_event]` and 10 `anon_inode:bpf-map` fds and zero
+`anon_inode:bpf-prog` (the Go loader closes program fds after attaching), so
+`bpf_link` is the signal; the `bpftool prog show` pids field is empty in that
+state and is not used for the verdict. The system-profile fd floor is 17 (owner gate A, observed
+2026-11-23; `bpftool link show` for the daemon pid: 9 kprobes (tcp_v4_connect x2,
+tcp_v6_connect x2, inet_dgram_connect x2, iptunnel_xmit, udp_sendmsg,
+udpv6_sendmsg), 3 uprobes on libc.so.6 (DNS module), 5 tracepoints
+(sys_enter/exit_execve, sys_enter/exit_execveat, sched_process_exit); the optional
+udp_tunnel6_xmit_skb kprobe is not attached, so 18 is also healthy). Upstream logs a
+lost kprobe attach only at Warning, so a partial load leaves no fallback line and
+the floor is the only guard. If the bridge profile file is unreadable or names an
+unknown profile, the check uses the conservative floor 1 and reports `WARN` (the
+per-profile floor was not applied), never a silent `PASS`; a readable `legacy`
+profile keeps floor 1 with the UNCALIBRATED note and `PASS`. Verified at source
+level only: the log strings (daemon commit a1353848,
+`daemon/procmon/monitor/init.go` lines 116 and 106), NOT observed in a live
+failing run. Not verified: the legacy floor (still the uncalibrated 1: no
+evidence for v1.8.0). Wired into: system
+readiness (after the config contract; `FAIL` refuses, `WARN` is reported),
+`ujust opensnitch-readiness` (legacy, root only, otherwise skipped with a note),
+`ujust tower-health` (final `RESULT` line, `UNKNOWN` unprivileged) and, as a
+soft check only, `tests/boot-check.sh` (whether kprobes can load inside the podman
+systemd container is unverified).
 
-After boot: `sudo ss -xlp | grep /run/snitchwatch/opensnitchd.sock` shows the
-root-only (0600) gRPC listener held by systemd, `ss -tln | grep 127.0.0.1:50051`
-prints nothing, and `sudo grep 'Error compiling list rule' /var/log/opensnitchd.log`
-is empty.
+### Reserved tower rules (system profile): OS updates and DNS
 
-**Recovery with fail-closed.** Keep a console (TTY) login handy. If the bridge
-socket fails, `opensnitch.service` still starts (the drop-in only `Wants=` the
-socket and its working directory may be missing) and, with no UI to ask, denies
-every unruled outbound connection. Check `systemctl status
-snitchwatch-system-bridge-grpc.socket snitchwatch-system-bridge.service`, then
-`sudo systemctl restart snitchwatch-system-bridge-grpc.socket opensnitch.service`.
-The bridge service has no start limit (`StartLimitIntervalSec=0`), so a crash
-loop keeps retrying every 2 s instead of staying failed. If networking is still
-blocked, back out in this order:
-
-1. `ujust snitchwatch-system-migrate rollback` — if this host was moved to the
-   system bridge with the migrate helper, it restores the journaled pre-migration
-   config and unit state.
-2. `sudo bootc rollback && sudo reboot` — boots the previous deployment.
-3. Only then, as a last-resort local override, set `DefaultAction` to `allow` in
-   `/etc/opensnitchd/default-config.json` from the TTY and restart
-   `opensnitch.service`. This is local `/etc` drift that the readiness helper
-   reports, and it makes `snitchwatch-system-migrate rollback` refuse ("live
-   config changed after migration; rollback refuses to overwrite operator
-   policy"), so try steps 1–2 first and restore the image copy
-   (`/usr/share/bazzite-tower/opensnitchd-system-bridge-config.json`) afterwards.
-
-**OS updates under fail-closed.** Owner decision 2026-10-17: OS image updates
+**OS updates.** Owner decision 2026-10-17: OS image updates
 must always work, GUI or not. The system profile therefore ships a second
 reserved rule, `/etc/opensnitchd/rules/000-snitchwatch-tower-os-update.json` (allow,
 `always`, `precedence: false`, so any matching deny or blocklist rule still
@@ -920,6 +920,95 @@ and that matches the same connection (for example a blocklist containing
 `ghcr.io` or `pkg-containers.githubusercontent.com`, or a deny for
 systemd-resolved) still wins and can block updates. That is by design: deny
 always beats these allows.
+
+## Docker without silent root
+
+Two groups give your everyday account root without a password prompt: `docker`
+and (until the polkit change in `49-bazzite-tower-libvirt-manage.rules`)
+`libvirt`/`wheel` for read-write `qemu:///system`. The image now makes libvirt
+manage ask for a password. This section covers the Docker half. Everything here
+is run by the owner on the laptop; nothing is automated.
+
+**1. Why.** Docker's post-install page states: "The `docker` group grants
+root-level privileges to the user." (docs.docker.com/engine/install/linux-postinstall,
+section "Manage Docker as a non-root user"). A member can ask the daemon to
+mount `/` or start a privileged container.
+
+**2. Move everyday use to rootless podman (host steps, in order).**
+1. `docker context ls`, then `docker context use podman`. The `podman` context
+   points at the rootless socket `unix:///run/user/1000/podman/podman.sock`
+   (owner-verified 2026-11-19).
+2. Verify with a harmless container, for example `docker run --rm hello-world`.
+3. Before going further, try every compose project you rely on, especially the
+   GPU ones (`gpus:` / nvidia device reservations) and any `network_mode: host`.
+   UNVERIFIED: whether nvidia compose files work through podman's Docker-compatible
+   API (podman prefers CDI, e.g. `--device nvidia.com/gpu=all`). Do not remove
+   yourself from `docker` until these work or you have accepted `sudo docker`.
+4. Only then: `sudo gpasswd -d $USER docker`, log out and in. Keep `sudo docker`
+   for the rare rootful need.
+
+**3. The trap.** `ujust enable-docker` re-adds you to `docker` every time it runs
+(`system_files/usr/share/ublue-os/just/60-custom.just:110-112`, the
+`usermod -aG docker` branch). Do not rerun it. If you do, remove yourself
+again with `sudo gpasswd -d $USER docker`. (Splitting that recipe is deliberately
+deferred.)
+
+**4. Honest ceiling.** With both paths closed the result is "root at your next
+`sudo`", not "no root": code running as your user can still wrap `sudo` and
+capture the password you type next. The Cloison plan already accepts this: its
+section 2 lists "KWin and the whole Plasma session" in the host TCB ("This is a
+desktop host, not a Qubes dom0") and "a malicious owner" as out of scope
+(`docs/prp/cloison-kvm-compartments.md`).
+
+**5. Verify the libvirt change on the laptop** (after booting an image with the
+rule; from a normal terminal in your session):
+
+```
+pkcheck --action-id org.libvirt.unix.manage  --process $$ ; echo $?   # expect 2 (challenge)
+pkcheck --action-id org.libvirt.unix.monitor --process $$ ; echo $?   # expect 0 (allowed)
+```
+
+Before the change both print 0. An exit 0 for manage within about 5 minutes of
+typing a password is the cached grant, not a failure of the rule. `ujust vm-list`
+and `ujust vm-net-status` are read-only and stay prompt-free; `virt-manager` and
+read-write `virsh` ask once, then are cached for about 5 minutes.
+
+**libvirt-dbus is no longer installed.** `cockpit-machines` pulled it in, and it
+let any `libvirt`-group process do read-write `qemu:///system` over the system
+bus with no prompt: `/usr/share/dbus-1/system.d/org.libvirt.conf:15-16` allows
+group `libvirt` to send to `org.libvirt`, and the daemon (user `libvirtdbus`) is
+granted manage = YES by `libvirt-dbus.rules`, without a polkit check on the real
+caller. So `cockpit-machines` was removed (`70-guards-monitoring.sh`) and the
+Cockpit "Virtual Machines" page is gone; `virt-manager` and `virsh` are
+unaffected. `ujust fix-vm-groups` adds you to `libvirt`; that is fine now, since
+`libvirt`-group manage needs a password through the 49- rule. Rollback: revert
+the change and rebuild, or `sudo bootc rollback` and reboot.
+
+## Docker CE repo key pin and rotation
+
+`build_files/build.d/30-docker-ce.sh` downloads Docker's repo signing key over https
+and passes it to `verify_gpg_key` (`build_files/lib/verify-gpg-key.sh`), which
+requires **exactly one** key whose full primary fingerprint equals `DOCKER_GPG_FPR`
+(set at the top of `30-docker-ce.sh`). Only that verified key is installed, to
+`/etc/pki/rpm-gpg/RPM-GPG-KEY-docker-ce`; the single `[docker-ce-stable]` section of `docker-ce.repo` uses
+`gpgkey=file://` with `gpgcheck=1`. `tests/smoke.sh` asserts the key file exists and
+that no docker repo file points at a remote key.
+
+If Docker rotates its key, or the downloaded file ever carries a second key, the build
+fails (every PR build and the daily refresh) with `Docker CE GPG key fingerprint
+mismatch: got <x>, want <y>`. Recovery is a reviewed PR:
+
+1. Take the new fingerprint from Docker's own documentation
+   (https://docs.docker.com/engine/install/fedora/), **not** from the failing log: the
+   log shows only what was downloaded.
+2. Update `DOCKER_GPG_FPR` and anything in `tests/test-docker-ce-gpg-pin.sh` that
+   repeats the value (`grep -rn <old fingerprint> .`).
+3. Merge, then repin the policy `sourceCommit` so the next refresh builds it (the
+   refresh builds the policy's commit, not main).
+
+Status: the pinned value is Docker's documented release-key fingerprint as recalled by
+the author; it was never fetched live from a sandbox, but CI built all three image
+variants with it (PR #240).
 
 ## Common issues
 
@@ -1008,14 +1097,84 @@ Microcode: `microcode_ctl` is layered at the latest Fedora revision in `build.sh
 Early-load takes effect once the initramfs is regenerated (on a base bump); confirm
 the running revision with `grep -m1 microcode /proc/cpuinfo`.
 
-## SELinux labels: boot.log and kvmfr
+## Boot-chain baseline
+
+`ujust tower-health` ends its report with a "Boot-chain baseline" block that
+records what the boot chain actually is on this laptop. The probes only observe:
+no enrollment, no `mokutil --import`, no key or kernel-argument change, no
+sudo prompt. The compartment design (`docs/prp/cloison-kvm-compartments.md`)
+assumes disk encryption and a trusted boot chain, so this makes that assumption
+visible. Run `sudo ujust tower-health` for full output; unprivileged runs report
+`UNKNOWN (needs root)` for the keyslot probe.
+
+| Probe | Source | Meaning |
+|---|---|---|
+| Secure Boot | `mokutil --sb-state`, else the `SecureBoot-*` EFI variable | `PASS` enforced; `WARN` disabled, shim validation off, or a non-EFI boot |
+| Kernel lockdown | `/sys/kernel/security/lockdown` | `PASS` `integrity` or `confidentiality`; `WARN` `none` |
+| Root encryption | `findmnt` + `lsblk -s` to a `crypt` device, `cryptsetup status` | `PASS` LUKS2 (with cipher); `WARN` LUKS1, plain dm-crypt or unencrypted |
+| TPM | `/sys/class/tpm/tpm0`, `/dev/tpmrm0` | `PASS` TPM2 with resource manager; `WARN` absent, no resource manager or TPM 1.2 |
+| TPM2 LUKS keyslot | `cryptsetup luksDump` tokens (root only) | `PASS` a `systemd-tpm2` token exists; `WARN` none |
+
+`WARN` means "not enabled", not a fault: nothing in this repo requires any of
+these. `UNKNOWN` means the state could not be determined (needs root, tool
+missing, unreadable) and is never a pass. A healthy result for the compartment
+assumptions is Secure Boot `PASS`, lockdown `PASS`, root `PASS LUKS2`; a TPM2
+keyslot is optional (it is only needed for unattended unlock). The real values
+for this laptop are recorded below.
+
+**Recorded baseline (owner-run `sudo ujust tower-health`, 2026-11-24; booted
+45.20261117.1, kernel 7.3.4-ogc8.1.fc45):**
+
+| Probe | Result |
+|---|---|
+| Secure Boot | `PASS` enabled |
+| Kernel lockdown | `WARN` none (not enforced); the Deep Scan reports the same as informational. Owner decision pending: not changed |
+| Root encryption | `PASS` LUKS2, `aes-xts-plain64`. Two LUKS2 volumes (one per NVMe) form one btrfs filesystem and are both unlocked at boot by two `rd.luks.uuid=` arguments, so any unattended unlock must cover both |
+| TPM | `PASS` TPM2 (`tpm0`, `/dev/tpmrm0`) |
+| TPM2 LUKS keyslot | `WARN` at the time of the run. Afterwards (owner-reported) a `systemd-tpm2` token bound to PCR 7 only was enrolled in keyslot 2 of both volumes, next to a passphrase (slot 0) and a recovery key (slot 1) |
+
+TPM unlock is **not yet verified**: it needs `rd.luks.options=<uuid>=tpm2-device=auto`
+for both volumes (tried first as a one-off boot-menu edit, not made permanent). The
+initramfs already carries `systemd-cryptsetup`, the `systemd-tpm2` token plugin and
+`tpm2-tss`, so no image change is expected. PCR 7 tracks only the Secure Boot state;
+`/boot` is unencrypted and the initramfs and kernel command line are not covered, so
+this protects against drive theft but not against a determined attacker with the
+machine (a TPM PIN or a GRUB password narrows that). A change to Secure Boot keys or MOK
+enrollment changes PCR 7 and falls back to the passphrase; re-enroll with
+`systemd-cryptenroll --wipe-slot=tpm2` and the same enroll command.
+
+Offline tests: `tests/test-tower-health-boot-chain.py` (fixtures for every
+state above, including the root and non-root paths).
+
+### Known kernel log noise (observed, not faults)
+
+Seen on this laptop in `journalctl -k`, 2026-11-24. None was investigated and none
+justifies a configuration change (hardware-tuning rule: evidence for this machine
+first):
+
+- `NVRM: GPU0 nvAssertFailedNoLog: Assertion failed: PRH failed to update thermal limit!`
+  (NVIDIA 620.70.06). Present in every one of the three most recent boots (147, 1175
+  and 453 lines), including a boot with no suspends, so it is not suspend-related.
+- `spd5118 18-0050: Failed to write b = 0: -6` with `spd5118_resume returns -6`: the
+  temperature sensor on the memory module's SPD hub does not answer after an s2idle
+  resume. Intermittent (5 of 9 suspends in one boot, 1 of 1 on kernel 7.3.4). The system
+  resumed normally and `rasdaemon` shows no memory errors; it is the sensor, not memory
+  data.
+
+**Suspend/resume check on kernel 7.3.4 (owner-run, 2026-11-24):** one
+`rtcwake -m freeze -s 5` (5 s s2idle): suspend entry to exit took 7 s, GuC
+firmware reloaded on both GPU tiles (HuC shown on GT1), no `cx0`/`pll` or other i915 error. The i915 MTL
+resume regression (`docs/research/i915-mtl-resume-2026-06-20.md`) did not recur in this
+short test. **Not verified:** a longer or real lid/power-button suspend, and Wi-Fi,
+Bluetooth, audio and GPU behavior after wake.
+
+## SELinux labels: boot.log
 
 `ujust tower-health` shows the current and installed-policy expected labels for
-`/var/log/boot.log` and `/dev/kvmfr0`, failed services, and whether an exact
-`/dev/kvmfr0` mapping exists in the targeted policy's `file_contexts.local`. It
-prints no file contents or other local mappings. Broader matching local patterns
-are not enumerated; `matchpathcon` is the effective policy expectation. Missing
-tools/permissions are **unknown**. The report does not change either label.
+`/var/log/boot.log`, failed services, and whether the logrotate drop-in path is
+present. It prints no file contents. `matchpathcon` is the effective policy
+expectation. Missing tools/permissions are **unknown**. The report does not change
+the label.
 
 On this machine the owner observed `boot.log` as `var_t` while the installed
 policy expected `plymouthd_var_log_t`, causing normal logrotate to fail. The
@@ -1039,12 +1198,33 @@ sudo systemctl start logrotate.service
 systemctl status logrotate.service --no-pager
 ```
 
-`/dev/kvmfr0` is a separate owner-maintained SELinux override issue. A local exact
-mapping to `svirt_tmpfs_t` was observed in `file_contexts.local`; do not infer that
-the image udev ownership rule caused the denial. Inspect with
-`sudo semanage fcontext -l -C` and `matchpathcon /dev/kvmfr0`, then review any
-mapping change with the owner. The image does not remove local mappings, relabel
-kvmfr, relax enforcement or install an allow-all policy.
+## kvmfr disabled
+
+The Looking Glass `kvmfr` module (base-provided `kmod-kvmfr`) is blocked by
+`/usr/lib/modprobe.d/disable-kvmfr.conf` (`install kvmfr /bin/false` +
+`blacklist`); owner decision 2026-11-23. The base's boot-time autoload
+(`/usr/lib/modules-load.d/kvmfr.conf`) is overridden by a comment-only copy in this
+repo, otherwise `systemd-modules-load` would hit the `install` line and fail. The module files stay on disk, and the
+`kvmfr.static_size_mb=128` karg, `70-kvmfr.rules` and `ujust install-looking-glass-client`
+were removed. Manual load (UNVERIFIED on the host):
+
+```bash
+sudo modprobe --ignore-install kvmfr static_size_mb=128
+sudo chgrp qemu /dev/kvmfr0; sudo chmod 0660 /dev/kvmfr0   # the udev rule is gone
+```
+
+Permanent re-enable: `git revert` the disabling commit.
+
+`kvmfr.static_size_mb=128` may also come from the base's `kargs.d` or from a local
+`rpm-ostree kargs` entry (kernel arguments live in /boot, not in /usr; local ones
+persist across updates), so it may still appear
+on the kernel command line after this repo's karg was dropped. A local one is removed on the
+host with `sudo rpm-ostree kargs --delete=kvmfr.static_size_mb=128` (UNVERIFIED). It is harmless (a
+parameter of a module that never loads) but UNVERIFIED: after the first boot check
+`cat /proc/cmdline` / `rpm-ostree kargs`. `/etc/udev/rules.d/70-kvmfr.rules` and the
+base-shipped comment-only `/etc/modprobe.d/kvmfr.conf` are inert once kvmfr is
+blocked; do not remove them on this account. The local SELinux mapping for
+`/dev/kvmfr0` is owner/base-managed and not touched by the image.
 
 ## Wi-Fi: BE200 firmware asserts (desktop freezes)
 
@@ -1272,8 +1452,8 @@ secrets and must never be baked into the image.**
 
 ### Device rules — triaged 2026-08-29
 
-Promoted to `system_files/usr/lib/udev/rules.d/`: `70-kvmfr.rules` (Looking
-Glass needs `/dev/kvmfr0` group-owned by qemu), `99-smartcard.rules` (rewritten
+Promoted to `system_files/usr/lib/udev/rules.d/`: `70-kvmfr.rules` (later removed,
+see "kvmfr disabled"), `99-smartcard.rules` (rewritten
 from `MODE="0666"` to `TAG+="uaccess"` — the old rule was world read/write),
 `99-i2c-designware.rules`, `70-xreal-xr.rules`, `70-viture-xr.rules`,
 `70-plustek-scanner.rules`. Plus `btusb-no-autosuspend.conf` to `modprobe.d/`.
@@ -1284,7 +1464,7 @@ from `MODE="0666"` to `TAG+="uaccess"` — the old rule was world read/write),
 |------|-----|
 | `72-usbhp.rules` | **Fails `udevadm verify`** (missing comma after `ACTION=="add"`), so it has never worked. Even corrected it would tag *every* USB device with uaccess. Whatever printer problem it was for is still unsolved |
 | `70-rokid-xr.rules`, `70-rayneo-xr.rules`, `70-uinput-xr.rules` | Empty — comments only, zero directives |
-| `modprobe.d/kvmfr.conf` | Empty — 290 bytes of comments, zero directives |
+| `modprobe.d/kvmfr.conf` | Empty — comments only, zero directives (base-shipped, inert; kvmfr is now blocked, see "kvmfr disabled") |
 | `modprobe.d/i915-sleep.conf` | Redundant: all three options are already kernel args from `kargs.d/10-i915-display.toml` |
 | `modprobe.d/kvm.conf` | Likely redundant with `kvm.ignore_msrs=1` in `kargs.d/30-vfio-kvm.toml` — verify before deleting |
 | `firewalld/zones/FedoraWorkstation.xml` | Diff vs the base file is *attribute reordering only* (`port protocol= port=` vs `port port= protocol=`). Semantically identical; firewalld rewrote it on load. `.xml.old` is cruft |
@@ -1348,6 +1528,7 @@ Each guard workflow opens — and later auto-closes — a labelled tracking issu
 |---|---|---|
 | `GITHUB_TOKEN` | auto | GHCR push; open/close tracking issues (provided by Actions) |
 | `SIGNING_SECRET` | required for default-branch image release | cosign private key — signs image digests and SBOM attestations in `build.yml`; image publication fails if absent. ISO sign-blob remains optional. |
+| `BUMP_TOKEN` | optional | fine-grained PAT or app token (contents + pull requests write) so `base-bump.yml` can open the weekly base-bump PR with CI running; without it the workflow does nothing (PRs from `GITHUB_TOKEN` do not trigger `build.yml`) |
 | `S3_PROVIDER`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_ENDPOINT`, `S3_BUCKET_NAME` | optional | rclone upload of disk/ISO artifacts (`build-disk.yml`, `build-iso.yml`). Unset → artifact-only |
 <!-- END AUTO-GENERATED:secrets -->
 
@@ -1412,5 +1593,6 @@ sudo bootc switch --enforce-container-sigpolicy ghcr.io/bearyjd/bazzite-tower@sh
 
 - `build-disk.yml` (dispatch) → qcow2 via bootc-image-builder → artifact or S3.
 - `build-iso.yml` (dispatch, Sun 08:00 UTC) → titanoboa live/installer ISO,
-  Secure-Boot-bootable → checksum + cosign sign-blob → artifact or S3. Build internals:
+  Secure-Boot-bootable (live boot verified 2026-06-04; install to disk not recorded
+  as verified) → checksum + cosign sign-blob → artifact or S3. Build internals:
   [docs/CODEMAPS/iso-build.md](./CODEMAPS/iso-build.md).

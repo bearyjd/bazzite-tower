@@ -32,5 +32,15 @@ class ReleaseJobNames(unittest.TestCase):
             self.assertNotIn('Verify original r13 immutable candidate', text, name)
 
 
+class SourceSafetyStep(unittest.TestCase):
+    def test_release_validation_step_cannot_be_skipped_or_ignored(self):
+        # `release` reuses the step through a YAML alias; safe_load resolves it.
+        # A condition or continue-on-error would let publishing pass a failure.
+        [step] = [s for s in DOC['jobs']['release']['steps']
+                  if s.get('name') == 'Validate source safety contracts']
+        self.assertNotIn('if', step)
+        self.assertNotIn('continue-on-error', step)
+
+
 if __name__ == '__main__':
     unittest.main()

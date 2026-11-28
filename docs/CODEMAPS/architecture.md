@@ -11,11 +11,14 @@ modules, F44+). The published `:latest`/`:stable` base is **chosen by
 `.github/workflows/base-refresh.yml`** (daily): it resolves upstream `:stable` to an
 immutable digest, overrides `BASE_IMAGE` in the accepted source checkout, and rejects bases
 below the floor in `.github/base-refresh-policy.json` (see README, the `stable` channel section).
-The `Containerfile` `BASE_IMAGE` digest pin (source tag was `44.20260825`, kernel
-`7.2.0-ogc6.1`) is the default only for builds that bypass base-refresh: local `just build`
-and PR CI's `safe-pin` leg. This carries the i915 Meteor Lake s2idle-resume
-fix (kernel 7.2) — proprietary `bazzite-nvidia` was used until 2026-08-28 but
-forked onto a kernel track (`ogc-lts`, 6.18.x) that won't receive it; see
+The `Containerfile` `BASE_IMAGE` digest pin is the default only for builds that bypass
+base-refresh: local `just build` and PR CI's `safe-pin` and `snitchwatch-system` verify
+legs. `base-bump.yml` is the automation that proposes new digests. As of 2026-11-28 the
+last change (2026-11-04) was Renovate's, made before Renovate was disabled for this image;
+this map does not track the pinned tag or kernel. The 2026-08-28 move to
+`bazzite-nvidia-open` (then tag `44.20260825`, kernel `7.2.0-ogc6.1`) picked up the i915
+Meteor Lake s2idle-resume fix (kernel 7.2): the proprietary `bazzite-nvidia` had forked
+onto a kernel track (`ogc-lts`, 6.18.x) that would not receive it; see
 `docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-08-28.md`. Pinned
 rather than `:stable` for reproducibility in those builds.
 `bazzite-nvidia-open:stable` is also built by `build.yml` as the opt-in `:latest-kernel` tag
@@ -78,7 +81,6 @@ image validation. Fresh native 0.1.1 reproducibility and the clean GUI build
 on supported KDE 6.11 / Qt 6.11.2 passed at reconciled source `5c2b44a`.
 Actual default KDE behavior and repaired-daemon shutdown/NFT behavior remain
 enforcing-SELinux VM gates. See [system bridge research](../research/snitchwatch-system-bridge.md).
-
 
 ## Codemap index
 

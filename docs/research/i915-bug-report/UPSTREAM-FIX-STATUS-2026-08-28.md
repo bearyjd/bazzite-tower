@@ -66,6 +66,10 @@
 
 ## Verdict
 
+> **Superseded (note added 2026-11-28).** The base moved to `bazzite-nvidia-open`
+> (`44.20260825`, kernel `7.2.0-ogc6.1`) on 2026-08-28 (commit `bc7ba80`), so
+> "stay pinned" no longer applies. The verdict below is kept as written.
+
 **Unchanged: stay pinned to `44.20260429` (`6.19.11-ogc1`).** Trigger #1 from the 2026-08-08 doc
 fired (7.2 final + stable branch, both containing the fix), but trigger #2 has not, and may now
 never fire the way it was originally framed — `bazzite-nvidia:stable`, the proprietary-driver

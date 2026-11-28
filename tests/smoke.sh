@@ -321,13 +321,21 @@ check "nvidia-smi on PATH with its ldd-listed libraries resolved" \
 # nvidia-smi dlopens NVML, so ldd above never lists it. Presence only: not loaded.
 check "libnvidia-ml.so.1 in /usr/lib64 resolves to a file" test -f /usr/lib64/libnvidia-ml.so.1
 
-# check_install_links <unit> — every WantedBy=/RequiredBy= target in the shipped
-# unit's [Install] section must have its link. Targets differ between releases.
+# check_unit_link <description> <link> <unit> — <link> must be a symlink to the
+# shipped unit file. -ef compares the files reached, so a relative link or one
+# through another path to the same file also passes.
+check_unit_link() {
+    # shellcheck disable=SC2016 # The inner shell expands its positional arguments.
+    check "$1" bash -c '[[ -L "$1" && "$1" -ef "$2" ]]' _ "$2" "/usr/lib/systemd/system/$3"
+}
+
+# check_install_links <unit> — every unit named by WantedBy=/RequiredBy= in the
+# shipped unit's [Install] section must have its link. They differ between releases.
 check_install_links() {
     local unit="$1" dir target found=0
     while read -r dir target; do
         found=1
-        check "${unit} linked into ${target}.${dir}" test -L "/etc/systemd/system/${target}.${dir}/${unit}"
+        check_unit_link "${unit} linked into ${target}.${dir}" "/etc/systemd/system/${target}.${dir}/${unit}" "${unit}"
     done < <(awk '
         /^[[:space:]]*\[/ { install = /^[[:space:]]*\[Install\][[:space:]]*$/; next }
         install && match($0, /^[[:space:]]*(WantedBy|RequiredBy)[[:space:]]*=/) {
@@ -335,7 +343,7 @@ check_install_links() {
             n = split(substr($0, RLENGTH + 1), targets)
             for (i = 1; i <= n; i++) print dir, targets[i]
         }' "/usr/lib/systemd/system/${unit}")
-    [[ ${found} -eq 1 ]] || bad "${unit} has no [Install] WantedBy=/RequiredBy= targets"
+    [[ ${found} -eq 1 ]] || bad "${unit} has no [Install] WantedBy=/RequiredBy= units"
 }
 
 echo "== Greenboot (health-gated boot rollback, from the base image) =="
@@ -349,8 +357,8 @@ check_enabled "greenboot-set-rollback-trigger.service"
 check_install_links "greenboot-healthcheck.service"
 check_install_links "greenboot-set-rollback-trigger.service"
 # A floor independent of [Install]: the health check must run on a normal boot.
-check "greenboot healthcheck wanted by multi-user.target" \
-    test -L /etc/systemd/system/multi-user.target.wants/greenboot-healthcheck.service
+check_unit_link "greenboot healthcheck wanted by multi-user.target" \
+    /etc/systemd/system/multi-user.target.wants/greenboot-healthcheck.service greenboot-healthcheck.service
 
 echo "== Device rules (promoted from /etc drift) =="
 # All previously local-only in /etc, so a rebase lost them. Deliberately NOT

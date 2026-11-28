@@ -32,7 +32,8 @@ storage to fuse-overlayfs, which EINVALs the nested `podman pull`'s literal
 contracts` are defined once in `verify` (YAML anchors) and aliased in `release`;
 edit the test list there only. Anchors, not a local composite action: nothing new
 is read from the checkout in the signing job. They cannot cross files, so
-`lint.yml` and `base-refresh.yml` keep their own copies.
+`lint.yml` keeps its own `Install just`; `base-refresh.yml` runs its own,
+smaller accepted-source list.
 
 **Gate ordering** in `build.yml`: both jobs build and run smoke/runtime-systemd
 checks against their own exact local candidates. Before any candidate push, the

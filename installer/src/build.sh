@@ -1,7 +1,8 @@
 #!/usr/bin/bash
 # Live-ISO payload build. Runs INSIDE the payload image build (privileged).
 # Minimal first cut ported from github.com/ublue-os/titanoboa examples/bazzite,
-# trimmed to: live session (KDE) + Anaconda installing bazzite-tower. UNVERIFIED.
+# trimmed to: live session (KDE) + Anaconda installing bazzite-tower. Live boot
+# verified under Secure Boot (2026-06-04); the install step is not recorded as verified.
 set -exo pipefail
 { export PS4='+( ${BASH_SOURCE}:${LINENO} ): '; } 2>/dev/null
 

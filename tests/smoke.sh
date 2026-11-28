@@ -104,10 +104,10 @@ check "no other /etc polkit rule grants libvirt manage YES" \
 check "qemu-system-x86_64 present" command -v qemu-system-x86_64
 check "virsh present"              command -v virsh
 check "virt-install present"       command -v virt-install
-# Looking Glass: kvmfr host module is base-provided; the version-coupled client is
-# installed on demand via this ujust recipe (not baked). Assert the recipe shipped.
-check "looking-glass-client ujust recipe present" \
-    grep -q 'install-looking-glass-client' /usr/share/ublue-os/just/60-custom.just
+# Looking Glass kvmfr is disabled (owner decision 2026-11-23): module blocked, the
+# recipe, udev rule and karg removed. Assert none of them came back.
+check "looking-glass-client ujust recipe absent" \
+    bash -c '! grep -q "install-looking-glass-client" /usr/share/ublue-os/just/60-custom.just'
 
 echo "== Wi-Fi backend guard =="
 check_enabled "bazzite-tower-wifi-backend-guard.service"
@@ -140,6 +140,18 @@ check "i915 display kargs.d fragment present" test -f /usr/lib/bootc/kargs.d/10-
 check "suspend kargs.d fragment present" test -f /usr/lib/bootc/kargs.d/20-suspend.toml
 check "vfio/kvm kargs.d fragment present" test -f /usr/lib/bootc/kargs.d/30-vfio-kvm.toml
 check "nvme kargs.d fragment present" test -f /usr/lib/bootc/kargs.d/40-nvme.toml
+# Value assertions: match the whole uncommented `kargs = [...]` line (-x), since
+# the header comments in these fragments quote the same tokens.
+check "IOMMU kargs value (intel_iommu=on, iommu=pt)" \
+    grep -qxF 'kargs = ["intel_iommu=on", "iommu=pt"]' /usr/lib/bootc/kargs.d/00-iommu.toml
+check "i915 display kargs value (dc/psr/psr2_sel_fetch off)" \
+    grep -qxF 'kargs = ["i915.enable_dc=0", "i915.enable_psr=0", "i915.enable_psr2_sel_fetch=0"]' /usr/lib/bootc/kargs.d/10-i915-display.toml
+check "suspend kargs value (mem_sleep_default=s2idle)" \
+    grep -qxF 'kargs = ["mem_sleep_default=s2idle"]' /usr/lib/bootc/kargs.d/20-suspend.toml
+check "vfio/kvm kargs value (disable_vga, ignore_msrs, report_ignored_msrs=0)" \
+    grep -qxF 'kargs = ["vfio_pci.disable_vga=1", "kvm.ignore_msrs=1", "kvm.report_ignored_msrs=0"]' /usr/lib/bootc/kargs.d/30-vfio-kvm.toml
+check "nvme kargs value (APST off: default_ps_max_latency_us=0)" \
+    grep -qxF 'kargs = ["nvme_core.default_ps_max_latency_us=0"]' /usr/lib/bootc/kargs.d/40-nvme.toml
 check_enabled "bazzite-tower-firstboot.service"
 check "firstboot helper is executable" test -x /usr/libexec/bazzite-tower-firstboot
 
@@ -257,6 +269,13 @@ fi
 check "KDE Plasma dnf exclude present in dnf.conf" \
     grep -q '^exclude=.*kwin' /etc/dnf/dnf.conf
 
+echo "== Python Qt (PySide6 for the system python3) =="
+# build.d/22-python-qt.sh. An rpm -q alone would pass with a broken ABI match,
+# so import the bindings with the system interpreter as well.
+check "python3-pyside6 package" rpm -q python3-pyside6
+check "PySide6 QML/Quick import" /usr/bin/python3 -c 'import PySide6.QtQml, PySide6.QtQuick, PySide6.QtWidgets'
+check "Kirigami QML module present" test -d /usr/lib64/qt6/qml/org/kde/kirigami
+
 echo "== Audio (SOF bypass) =="
 # SOF/DSP is bypassed via snd_intel_dspcfg.dsp_driver=1 (legacy HDA): the kernel's
 # SOF ABI (3.23) can't load stock firmware's ABI-3.29 topology, and no ABI-≤3.23
@@ -283,12 +302,72 @@ echo "== GPU module blacklist =="
 check "unused-GPU blacklist present" test -f /usr/lib/modprobe.d/blacklist-unused-gpu.conf
 check "amdgpu blacklisted" grep -qx 'blacklist amdgpu' /usr/lib/modprobe.d/blacklist-unused-gpu.conf
 
+echo "== NVIDIA driver (from the base image) =="
+# The kernel is the image's own (/usr/lib/modules), never `uname -r`, which in
+# this container is the build host's. No driver version is pinned: it moves with
+# the base. nvidia-smi is not executed, since it fails with no driver loaded.
+shopt -s nullglob
+nvidia_kernels=(/usr/lib/modules/*/)
+shopt -u nullglob
+nvidia_kernel=""
+[[ ${#nvidia_kernels[@]} -eq 1 ]] && nvidia_kernel="$(basename "${nvidia_kernels[0]}")"
+check "exactly one kernel to check the NVIDIA module against" test "${#nvidia_kernels[@]}" -eq 1
+# shellcheck disable=SC2016 # The inner shell expands its positional argument.
+check "nvidia module built for the image kernel (vermagic)" \
+    bash -c '[[ -n "$1" && "$(modinfo -k "$1" -F vermagic nvidia)" == "$1 "* ]]' _ "${nvidia_kernel}"
+# shellcheck disable=SC2016 # The inner shell expands its own substitution.
+check "nvidia-smi on PATH with its ldd-listed libraries resolved" \
+    bash -c 'f="$(command -v nvidia-smi)" && ldd "$f" >/dev/null 2>&1 && ! ldd "$f" 2>&1 | grep -q "not found"'
+# nvidia-smi dlopens NVML, so ldd above never lists it. Presence only: not loaded.
+check "libnvidia-ml.so.1 in /usr/lib64 resolves to a file" test -f /usr/lib64/libnvidia-ml.so.1
+
+# check_unit_link <description> <link> <unit> — <link> must be a symlink to the
+# shipped unit file. -ef compares the files reached, so a relative link or one
+# through another path to the same file also passes.
+check_unit_link() {
+    # shellcheck disable=SC2016 # The inner shell expands its positional arguments.
+    check "$1" bash -c '[[ -L "$1" && "$1" -ef "$2" ]]' _ "$2" "/usr/lib/systemd/system/$3"
+}
+
+# check_install_links <unit> — every unit named by WantedBy=/RequiredBy= in the
+# shipped unit's [Install] section must have its link. They differ between releases.
+check_install_links() {
+    local unit="$1" dir target found=0
+    while read -r dir target; do
+        found=1
+        check_unit_link "${unit} linked into ${target}.${dir}" "/etc/systemd/system/${target}.${dir}/${unit}" "${unit}"
+    done < <(awk '
+        /^[[:space:]]*\[/ { install = /^[[:space:]]*\[Install\][[:space:]]*$/; next }
+        install && match($0, /^[[:space:]]*(WantedBy|RequiredBy)[[:space:]]*=/) {
+            dir = /^[[:space:]]*WantedBy/ ? "wants" : "requires"
+            n = split(substr($0, RLENGTH + 1), targets)
+            for (i = 1; i <= n; i++) print dir, targets[i]
+        }' "/usr/lib/systemd/system/${unit}")
+    [[ ${found} -eq 1 ]] || bad "${unit} has no [Install] WantedBy=/RequiredBy= units"
+}
+
+echo "== Greenboot (health-gated boot rollback, from the base image) =="
+# The mitigation for a kernel regression that breaks boot (docs/RUNBOOK.md); the
+# base installs and enables it, this repo does not. check_enabled also accepts
+# `static`, so assert the symlinks that actually pull each unit in as well.
+check "greenboot packages installed" rpm -q greenboot greenboot-default-health-checks
+check "greenboot executable present" test -x /usr/libexec/greenboot/greenboot
+check_enabled "greenboot-healthcheck.service"
+check_enabled "greenboot-set-rollback-trigger.service"
+check_install_links "greenboot-healthcheck.service"
+check_install_links "greenboot-set-rollback-trigger.service"
+# A floor independent of [Install]: the health check must run on a normal boot.
+check_unit_link "greenboot healthcheck wanted by multi-user.target" \
+    /etc/systemd/system/multi-user.target.wants/greenboot-healthcheck.service greenboot-healthcheck.service
+
 echo "== Device rules (promoted from /etc drift) =="
 # All previously local-only in /etc, so a rebase lost them. Deliberately NOT
 # promoted: 72-usbhp.rules (fails udevadm verify, and tags every USB device),
 # and four empty files. See docs/RUNBOOK.md "/etc drift vs the image".
-check "kvmfr device rule present"      test -f /usr/lib/udev/rules.d/70-kvmfr.rules
-check "kvmfr grants qemu group"        grep -q 'GROUP="qemu"' /usr/lib/udev/rules.d/70-kvmfr.rules
+check "kvmfr blocked from loading"     grep -qx 'install kvmfr /bin/false' /usr/lib/modprobe.d/disable-kvmfr.conf
+check "kvmfr boot autoload emptied"    bash -c 'test -f /usr/lib/modules-load.d/kvmfr.conf && ! grep -qE "^[[:space:]]*[^#[:space:]]" /usr/lib/modules-load.d/kvmfr.conf'
+check "kvmfr device rule absent"       test ! -e /usr/lib/udev/rules.d/70-kvmfr.rules
+check "no kvmfr.static_size_mb karg"   bash -c '! grep -rq "kvmfr.static_size_mb" /usr/lib/bootc/kargs.d'
 check "smartcard rule is uaccess, not 0666" grep -qxF 'SUBSYSTEM=="usb", ATTR{idVendor}=="058f", ATTR{idProduct}=="9540", TAG+="uaccess"' /usr/lib/udev/rules.d/99-smartcard.rules
 check "i2c-designware power rule"      test -f /usr/lib/udev/rules.d/99-i2c-designware.rules
 check "XR glasses rules (xreal)"       test -f /usr/lib/udev/rules.d/70-xreal-xr.rules
@@ -315,6 +394,15 @@ echo "== Docker CE =="
 check "docker present"     command -v docker
 check "containerd present" command -v containerd
 check "iptables explicitly present" command -v iptables
+# The Docker signing key is fingerprint-pinned at build time (30-docker-ce.sh)
+# and repos reference the local copy, never a remote gpgkey URL.
+check "Docker CE pinned GPG key installed" test -s /etc/pki/rpm-gpg/RPM-GPG-KEY-docker-ce
+check "docker repo files have no remote gpgkey (gpgkey=http)" \
+    bash -c '! grep -qE "^gpgkey=http" /etc/yum.repos.d/docker*.repo'
+check "docker repo files use the local gpgkey and gpgcheck=1" \
+    bash -c 'grep -q "^gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-docker-ce$" /etc/yum.repos.d/docker-ce.repo && grep -qx "gpgcheck=1" /etc/yum.repos.d/docker-ce.repo && ! grep -q "^gpgcheck=0" /etc/yum.repos.d/docker-ce.repo'
+check "docker repo has only the [docker-ce-stable] section, disabled" \
+    bash -c '[[ "$(grep -c "^\[" /etc/yum.repos.d/docker-ce.repo)" == 1 ]] && grep -qx "\[docker-ce-stable\]" /etc/yum.repos.d/docker-ce.repo && grep -qx "enabled=0" /etc/yum.repos.d/docker-ce.repo'
 check "flock present for Docker/libvirt reconciliation" command -v flock
 # The 'docker' group must be baked into the image: docker.socket resolves it at
 # early boot, and if it's only created late at runtime the socket fails every boot.
@@ -603,68 +691,6 @@ check "opensnitch readiness helper is executable" \
     test -x /usr/libexec/bazzite-tower-opensnitch-readiness
 check "opensnitch readiness ujust recipe present" \
     grep -q '^opensnitch-readiness:' /usr/share/ublue-os/just/60-custom.just
-check_masked "portmaster.service"
-;;
-portmaster)
-echo "== Portmaster (disabled VM spike) =="
- # shellcheck disable=SC2016 # Expanded by the inner shell.
-check "Portmaster selects legacy bridge profile" \
-    bash -c '[[ "$(< /usr/share/bazzite-tower/snitchwatch-bridge-profile)" == legacy ]]'
-check "Portmaster has no native system bridge" test ! -e /usr/bin/snitchwatch-bridge-cli
-check "portmaster binary present" test -x /usr/libexec/portmaster/portmaster-core
-check "portmaster reports pinned version 2.2.1" \
-    bash -c '/usr/libexec/portmaster/portmaster-core version 2>/dev/null | grep -q "Portmaster 2.2.1"'
-# Static validation of the whole unit. The ExecStart *flag* contract is asserted
-# in tests/boot-check.sh against systemd's resolved value instead of this file's
-# text, because a text grep matches comments and breaks on reformatting. This
-# keeps the offline gate from losing unit validation entirely.
-check "portmaster unit parses" \
-    systemd-analyze verify --man=no --recursive-errors=no \
-    /usr/lib/systemd/system/portmaster.service
-# The pin cannot live in /var: that survives rpm-ostree rollback, and
-# core/automaticUpdates defaults to *true*, so an absent or edited config there
-# means updates are ON with no way for the image to say otherwise.
-check "portmaster config is bind-mounted from /usr" \
-    grep -q '^BindReadOnlyPaths=/usr/share/bazzite-tower/portmaster-config.default.json:/var/lib/portmaster/config.json$' \
-    /usr/lib/systemd/system/portmaster.service
-# RestartSec=10 never trips systemd's default 5-starts-in-10s limit, so without
-# an explicit limit a daemon failing at construction restarts forever, and each
-# attempt can install netfilter rules before dying.
-check "portmaster restarts are rate-limited" \
-    grep -q '^StartLimitBurst=' /usr/lib/systemd/system/portmaster.service
-check "portmaster stop path is time-bounded" \
-    grep -q '^TimeoutStopSec=' /usr/lib/systemd/system/portmaster.service
-# Without this a crashed daemon leaves netfilter rules behind and networking
-# stays broken.  Upstream's own unit carries the equivalent hook.
-check "portmaster unit recovers netfilter rules on stop" \
-    grep -q 'ExecStopPost=.*recover-iptables' /usr/lib/systemd/system/portmaster.service
-# recover-iptables shells out to this binary via coreos/go-iptables.
-check "iptables present for portmaster rule recovery" \
-    bash -c 'command -v iptables >/dev/null'
-# The updater chmods this directory unless it already matches 0755 exactly --
-# and that chmod would fail on read-only /usr just as the mkdir does.
-# shellcheck disable=SC2016 # The inner shell, not this script, expands $().
-check "portmaster install dir is exactly 0755" \
-    bash -c '[[ "$(stat -c %a /usr/libexec/portmaster)" == "755" ]]'
-# A compiler on a firewall image is avoidable attack surface. rpm -q, not
-# `command -v`: the latter passes as "absent" whenever PATH merely misses it.
-check "go toolchain removed after the source build" \
-    bash -c '! rpm -q golang > /dev/null 2>&1'
-# This file IS the live config the daemon reads, via the bind mount above --
-# not a template that gets copied somewhere else first.
-check "portmaster config valid JSON" jq -e . /usr/share/bazzite-tower/portmaster-config.default.json
-check "portmaster automatic binary updates disabled" \
-    jq -e '.core.automaticUpdates == false' /usr/share/bazzite-tower/portmaster-config.default.json
-check "portmaster automatic intel updates disabled" \
-    jq -e '.core.automaticIntelUpdates == false' /usr/share/bazzite-tower/portmaster-config.default.json
-# shellcheck disable=SC2016 # The inner shell, not this script, expands $().
-check "portmaster is disabled by default" \
-    bash -c '[[ "$(systemctl is-enabled portmaster.service 2>/dev/null)" == "disabled" ]]'
-check_masked "opensnitch.service"
-check "opensnitch binary absent from portmaster spike" bash -c '! test -e /usr/bin/opensnitchd'
-# The legacy overlay stages OpenSnitch eBPF modules; 95-firewall.sh drops them for this variant.
-check "no OpenSnitch eBPF manifest or staged objects in portmaster spike" \
-    bash -c '! test -e /usr/share/bazzite-tower/ebpf-manifest.json && ! test -e /usr/share/bazzite-tower/opensnitch-ebpf'
 ;;
 *)
 bad "known firewall selector (got '${firewall_daemon:-missing}')"

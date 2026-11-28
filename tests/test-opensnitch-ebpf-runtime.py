@@ -3,7 +3,7 @@
 
 Fakes only: a procfs tree of dangling symlinks, a config, a log and `systemctl`/`bpftool`
 scripts passed through the test-only --systemctl/--bpftool flags. No daemon, kernel, root, container or network. The fd link
-name and log strings are UNVERIFIED on the real kernel/daemon; the constants are
+name is verified on the real kernel; the log strings are verified at source level only (daemon a1353848), not in a live failing run; the constants are
 asserted by name so a calibration edit is a visible, deliberate test change.
 """
 import contextlib
@@ -14,6 +14,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -26,7 +27,7 @@ _spec = importlib.util.spec_from_file_location('ebpf_tests', Path(__file__).with
 base = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(base)
 
-BPF = 'anon_inode:bpf-prog'
+BPF = 'anon_inode:bpf_link'
 FALLBACK = 'error starting ebpf monitor method'
 PARTIAL = 'opensnitch-procs.o not available'
 EPOCH = 1794909600  # 2026-11-17 10:00:00 UTC
@@ -80,6 +81,11 @@ class Runtime(unittest.TestCase):
         self.proc = self.dir / 'proc'
         self.config = self.dir / 'default-config.json'
         self.log = self.dir / 'opensnitchd.log'
+        self.profile_file = self.dir / 'bridge-profile'
+        self.profile_file.write_text('legacy\n')  # readable legacy by default: floor 1, UNCALIBRATED note, PASS
+
+    def set_profile(self, profile):
+        self.profile_file.write_text(f'{profile}\n')
 
     def setup_fds(self, bpf=2, other=('/dev/null', 'socket:[123]', 'socket:[456]', 'pipe:[9]'), pid=PID, exe='/usr/bin/opensnitchd'):
         fd = self.proc / str(pid) / 'fd'
@@ -92,7 +98,7 @@ class Runtime(unittest.TestCase):
 
     def argv(self, *extra, log=None, bpftool=False):
         return ['--runtime', '--config', str(self.config), '--log', str(log or self.log), '--proc-root', str(self.proc),
-                '--systemctl', str(self.bin / 'systemctl'), '--bpftool', str(self.bin / 'bpftool' if bpftool else self.dir / 'no-bpftool'),
+                '--profile-file', str(self.profile_file), '--systemctl', str(self.bin / 'systemctl'), '--bpftool', str(self.bin / 'bpftool' if bpftool else self.dir / 'no-bpftool'),
                 *extra]
 
     def run_check(self, method='ebpf', pid=PID, log=COVERING_LOG, start=START, mainpid_fail=False, args=(), config=True, env=None,
@@ -124,7 +130,7 @@ class Runtime(unittest.TestCase):
         for needle in needles:
             self.assertIn(needle, line)
 
-    def test_ebpf_with_bpf_prog_fds_passes_and_prints_the_count(self):
+    def test_ebpf_with_bpf_link_fds_passes_and_prints_the_count(self):
         self.setup_fds(bpf=3)
         self.assertVerdict(self.run_check(), 'PASS', 0, '3 ' + BPF)
 
@@ -132,8 +138,24 @@ class Runtime(unittest.TestCase):
         self.setup_fds(bpf=1)
         self.assertVerdict(self.run_check(), 'PASS', 0, '(fd floor UNCALIBRATED: gate A pending)')
 
-    def test_ebpf_with_zero_bpf_prog_fds_is_a_silent_fallback(self):
+    def test_ebpf_with_zero_bpf_link_fds_is_a_silent_fallback(self):
         self.setup_fds(bpf=0)
+        self.assertVerdict(self.run_check(), 'FAIL', 1, 'silent /proc fallback')
+
+    def test_live_kernel_fd_set_with_closed_prog_fds_passes(self):
+        # Observed live (7.3.4-ogc8.1, opensnitchCommit a1353848): the Go loader closes the program fds after
+        # attaching, so a healthy eBPF load holds bpf_link/perf_event/bpf-map fds and zero bpf-prog fds.
+        live = ['anon_inode:[perf_event]'] * 17 + ['anon_inode:bpf-map'] * 10 + ['/dev/null', 'socket:[123]']
+        self.setup_fds(bpf=17, other=live)
+        self.assertVerdict(self.run_check(), 'PASS', 0, '17 ' + BPF, 'no fallback warning since start')
+
+    def test_no_bpf_link_fds_is_a_silent_fallback_even_with_maps_and_perf_events(self):
+        other = ['anon_inode:[perf_event]'] * 17 + ['anon_inode:bpf-map'] * 10 + ['/dev/null']
+        self.setup_fds(bpf=0, other=other)
+        self.assertVerdict(self.run_check(), 'FAIL', 1, 'silent /proc fallback', 'holds no ' + BPF + ' fd')
+
+    def test_bpf_prog_fds_alone_are_not_counted(self):
+        self.setup_fds(bpf=0, other=['anon_inode:bpf-prog'] * 3 + ['/dev/null'])
         self.assertVerdict(self.run_check(), 'FAIL', 1, 'silent /proc fallback')
 
     def test_fallback_warning_after_unit_start_fails_even_with_fds(self):
@@ -180,21 +202,67 @@ class Runtime(unittest.TestCase):
         log = f'{stamp(EPOCH + 5)}  WRN  {PARTIAL}\n{stamp(EPOCH + 6)}  ERR  {FALLBACK}\n'
         self.assertVerdict(self.run_check(log=log), 'FAIL', 1)
 
-    def test_count_below_the_calibrated_floor_warns(self):
-        # EBPF_PROG_FD_FLOOR is 1 until owner gate A calibrates it, so patch the constant in a copy.
-        floor_copy = self.dir / 'check'
-        floor_copy.write_text(CHECK.read_text().replace('EBPF_PROG_FD_FLOOR = 1', 'EBPF_PROG_FD_FLOOR = 5'))
-        self.setup_fds(bpf=2)
-        self.config.write_text('{"ProcMonitorMethod": "ebpf", "LogUTC": true}')
-        self.log.write_text(COVERING_LOG)
-        (self.bin / 'mainpid').write_text(f'{PID}\n')
-        (self.bin / 'start').write_text(f'{START}\n')
-        run = subprocess.run(['python3', '-B', str(floor_copy), *self.argv()], capture_output=True, text=True)
-        self.assertVerdict(run, 'WARN', 0, 'below the calibrated floor 5')
+    def test_system_profile_floor_is_17_and_clean_pass_has_no_uncalibrated_note(self):
+        self.set_profile('system')
+        self.setup_fds(bpf=17)
+        run = self.run_check()
+        self.assertVerdict(run, 'PASS', 0, '17 ' + BPF)
+        self.assertNotIn('UNCALIBRATED', run.stdout)
 
-    def test_floor_constant_is_one_until_calibrated(self):
-        self.assertEqual(base.load(CHECK)['EBPF_PROG_FD_FLOOR'], 1)
-        self.assertEqual(base.load(CHECK)['BPF_PROG_LINK'], BPF)
+    def test_system_profile_below_17_warns(self):
+        self.set_profile('system')
+        self.setup_fds(bpf=16)
+        self.assertVerdict(self.run_check(), 'WARN', 0, 'only 16 ' + BPF, 'below the calibrated floor 17')
+
+    def test_system_profile_above_17_passes(self):
+        self.set_profile('system')
+        self.setup_fds(bpf=18)
+        run = self.run_check()
+        self.assertVerdict(run, 'PASS', 0, '18 ' + BPF)
+        self.assertNotIn('UNCALIBRATED', run.stdout)
+
+    def test_legacy_profile_keeps_the_uncalibrated_floor_of_one(self):
+        self.set_profile('legacy')
+        for count in (1, 17):
+            with self.subTest(count=count):
+                shutil.rmtree(self.proc, ignore_errors=True)
+                self.setup_fds(bpf=count)
+                self.assertVerdict(self.run_check(), 'PASS', 0, f'{count} ' + BPF, '(fd floor UNCALIBRATED: gate A pending)')
+
+    WARN_PROFILE = 'was not applied'
+
+    def test_unknown_profile_warns_that_the_floor_was_not_applied(self):
+        self.set_profile('bogus')
+        self.setup_fds(bpf=1)
+        run = self.run_check()
+        self.assertVerdict(run, 'WARN', 0, 'unknown profile', "'bogus'", self.WARN_PROFILE)
+
+    def test_missing_profile_file_warns_that_the_floor_was_not_applied(self):
+        self.profile_file.unlink()
+        self.setup_fds(bpf=1)
+        self.assertVerdict(self.run_check(), 'WARN', 0, 'could not be read', self.WARN_PROFILE)
+
+    def test_garbage_profile_file_warns_not_fails(self):
+        for blob in (b'\xff\xfe\x80system', b'\x00' * 100):
+            with self.subTest(blob=blob):
+                shutil.rmtree(self.proc, ignore_errors=True)
+                self.profile_file.write_bytes(blob)
+                self.setup_fds(bpf=1)
+                run = self.run_check()
+                self.assertVerdict(run, 'WARN', 0, self.WARN_PROFILE)
+                self.assertNotIn('UNCALIBRATED', run.stdout)
+
+    def test_unreadable_profile_does_not_hide_a_fallback_fail(self):
+        self.setup_fds(bpf=0)
+        self.assertVerdict(self.run_check(), 'FAIL', 1, 'holds no')
+
+    def test_floor_constants_are_pinned(self):
+        loaded = base.load(CHECK)
+        self.assertEqual(loaded['EBPF_PROG_FD_FLOORS']['system'], 17)
+        self.assertEqual(loaded['EBPF_PROG_FD_FLOORS']['legacy'], 1)
+        self.assertEqual(loaded['EBPF_PROG_FD_FLOOR'], 1)
+        self.assertEqual(loaded['EBPF_UNKNOWN_FD_FLOOR'], 1)
+        self.assertEqual(loaded['BPF_PROG_LINK'], BPF)
 
     def test_proc_method_warns_without_reading_fds(self):
         self.assertVerdict(self.run_check(method='proc'), 'WARN', 0, 'documented /proc fallback')
@@ -435,7 +503,7 @@ class InProcess(unittest.TestCase):
 
     def decide(self, **over):
         facts = dict(method='ebpf', config='/c', log='/l', pid=7, problem=None, count=3, fallback=0, partial=0, log_readable=True,
-                     covered=True, started_label='2026-11-17 10:00:00 UTC', programs=(), floor=1)
+                     covered=True, started_label='2026-11-17 10:00:00 UTC', programs=(), floor=1, calibrated=False)
         return self.m.decide(**{**facts, **over})
 
     # fd race
@@ -473,6 +541,7 @@ class InProcess(unittest.TestCase):
         for name in '012':
             os.symlink(BPF, fd / name)
         os.symlink('/usr/bin/opensnitchd', self.dir / 'proc' / '4242' / 'exe')
+        (self.dir / 'profile').write_text('legacy\n')
         (self.dir / 'systemctl').write_text(FAKE_SYSTEMCTL)
         (self.dir / 'systemctl').chmod(0o755)
         (self.dir / 'mainpid').write_text('4242\n')
@@ -489,7 +558,7 @@ class InProcess(unittest.TestCase):
         with mock.patch.object(os, 'readlink', flaky), contextlib.redirect_stdout(out):
             code = self.m.main(['--runtime', '--config', str(self.dir / 'c.json'), '--log', str(self.dir / 'l.log'),
                                 '--proc-root', str(self.dir / 'proc'), '--systemctl', str(self.dir / 'systemctl'),
-                                '--bpftool', str(self.dir / 'none')])
+                                '--bpftool', str(self.dir / 'none'), '--profile-file', str(self.dir / 'profile')])
         self.assertEqual(code, 0, out.getvalue())
         self.assertIn('RESULT: PASS', out.getvalue())
         self.assertIn('2 ' + BPF, out.getvalue())
@@ -513,7 +582,10 @@ class InProcess(unittest.TestCase):
             (dict(log_readable=False), 'WARN', 'unreadable'),
             (dict(), 'PASS', '3 ' + BPF + ' fds'),
             (dict(floor=1), 'PASS', '(fd floor UNCALIBRATED: gate A pending)'),
-            (dict(count=6, floor=5), 'PASS', 'no fallback warning'),
+            (dict(count=6, floor=5, calibrated=True), 'PASS', 'no fallback warning'),
+            (dict(profile_problem='bridge profile /p could not be read (OSError)'), 'WARN', 'could not be read'),
+            (dict(profile_problem='x', count=0), 'FAIL', 'holds no'),
+            (dict(profile_problem='x', partial=1), 'WARN', 'partial eBPF'),
             (dict(programs=('a', 'b')), 'PASS', 'a, b'),
             (dict(programs=('a',), partial=1), 'WARN', 'a'),
         ]
@@ -523,8 +595,32 @@ class InProcess(unittest.TestCase):
                 self.assertEqual(got[0], level, got)
                 self.assertIn(needle, got[1])
 
+    def test_system_floor_drops_the_placeholder_note(self):
+        self.assertNotIn('UNCALIBRATED', self.decide(count=17, floor=self.m.EBPF_PROG_FD_FLOORS['system'], calibrated=True)[1])
+
     def test_calibrated_floor_drops_the_placeholder_note(self):
-        self.assertNotIn('UNCALIBRATED', self.decide(count=6, floor=5)[1])
+        self.assertNotIn('UNCALIBRATED', self.decide(count=6, floor=5, calibrated=True)[1])
+
+    def test_uncalibrated_note_follows_the_calibrated_fact_not_the_floor_value(self):
+        self.assertNotIn('UNCALIBRATED', self.decide(floor=1, calibrated=True)[1])  # a calibrated floor of 1
+        self.assertIn('UNCALIBRATED', self.decide(count=9, floor=9, calibrated=False)[1])  # an uncalibrated floor of 9
+
+    def test_profile_problem_is_warn_not_pass_and_not_fail(self):
+        level, reason = self.decide(profile_problem='bridge profile /p could not be read (OSError)')
+        self.assertEqual(level, 'WARN')
+        self.assertIn('was not applied', reason)
+
+    def test_runtime_floor_classifies_profiles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'profile'
+            for text, expected in (('system\n', (17, True, None)), ('legacy\n', (1, False, None))):
+                path.write_text(text)
+                self.assertEqual(self.m.runtime_floor(str(path)), expected)
+            path.write_text('bogus\n')
+            floor, calibrated, problem = self.m.runtime_floor(str(path))
+            self.assertEqual((floor, calibrated), (1, False))
+            self.assertIn('unknown profile', problem)
+            self.assertEqual(self.m.runtime_floor(str(Path(tmp) / 'missing'))[:2], (1, False))
 
     def test_stale_start_reason(self):
         level, reason = self.decide(fallback=2, started_label=None)
@@ -593,7 +689,7 @@ class InProcess(unittest.TestCase):
 
     # test-only flags
     def test_test_only_flags_are_refused_for_root_without_the_testing_variable(self):
-        for flag in ('--config', '--log', '--proc-root', '--systemctl', '--bpftool'):
+        for flag in ('--config', '--log', '--proc-root', '--systemctl', '--bpftool', '--profile-file'):
             with self.subTest(flag=flag), mock.patch.object(os, 'geteuid', return_value=0), \
                     mock.patch.dict(os.environ, {}, clear=False), contextlib.redirect_stderr(io.StringIO()) as err:
                 os.environ.pop(ENV_FLAG, None)
@@ -638,8 +734,11 @@ class PackagingModeUnchanged(base.ImageCheck):
 
 class Wiring(unittest.TestCase):
     def test_this_file_runs_in_both_build_workflow_blocks_and_is_listed_for_agents(self):
-        build = (ROOT / '.github/workflows/build.yml').read_text()
-        self.assertEqual(build.count('python3 tests/test-opensnitch-ebpf-runtime.py'), 2)
+        import yaml
+        jobs = yaml.safe_load((ROOT / '.github/workflows/build.yml').read_text())['jobs']
+        for job in ('verify', 'release'):
+            [step] = [s for s in jobs[job]['steps'] if s.get('name') == 'Validate source safety contracts']
+            self.assertEqual(step['run'].splitlines().count('python3 tests/test-opensnitch-ebpf-runtime.py'), 1, job)
         self.assertIn('python3 tests/test-opensnitch-ebpf-runtime.py', (ROOT / 'AGENTS.md').read_text())
 
 

@@ -13,8 +13,9 @@ immutable digest, overrides `BASE_IMAGE` in the accepted source checkout, and re
 below the floor in `.github/base-refresh-policy.json` (see README, the `stable` channel section).
 The `Containerfile` `BASE_IMAGE` digest pin is the default only for builds that bypass
 base-refresh: local `just build` and PR CI's `safe-pin` and `snitchwatch-system` verify
-legs. `base-bump.yml` proposes new digests (as of 2026-11-28 the last change was
-2026-11-04); this map does not track the pinned tag or kernel. The 2026-08-28 move to
+legs. `base-bump.yml` is the automation that proposes new digests. As of 2026-11-28 the
+last change (2026-11-04) was Renovate's, made before Renovate was disabled for this image;
+this map does not track the pinned tag or kernel. The 2026-08-28 move to
 `bazzite-nvidia-open` (then tag `44.20260825`, kernel `7.2.0-ogc6.1`) picked up the i915
 Meteor Lake s2idle-resume fix (kernel 7.2): the proprietary `bazzite-nvidia` had forked
 onto a kernel track (`ogc-lts`, 6.18.x) that would not receive it; see

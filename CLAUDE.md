@@ -26,11 +26,10 @@ any of it.
 |---|---|
 | `just build` | Build the container image locally with podman (adds `SHA_HEAD_SHORT` build-arg when the git tree is clean) |
 | `just smoke` | Offline-assert the built image — **this is the exact CI gate** run in `build.yml` before push (`tests/smoke.sh`) |
-| `just build-portmaster-spike` | Build the disabled Portmaster VM-spike image; never a default/host image |
 | `just build-qcow2` | Turn the image into a bootable qcow2 via bootc-image-builder (needs sudo + KVM + tens of GB free) |
 | `just rebuild-qcow2` | `just build` first, then the qcow2 (needs sudo + KVM + disk space, like `build-qcow2`) |
 | `just run-vm-qcow2` | Boot the qcow2 in qemu; browser console at `localhost:8006` |
-| `just run-vm-ssh` | Boot a login/SSH-capable VM (e.g. the Portmaster spike gate); prints the `ssh` command |
+| `just run-vm-ssh` | Boot a login/SSH-capable VM (e.g. the snitchwatch-system VM gate); prints the `ssh` command |
 | `just spawn-vm` | Boot via `systemd-vmspawn` instead (no browser console) |
 | `just build-iso-live` | Build the `installer/` payload + titanoboa live/installer ISO → `./output/` (VERIFIED: the live ISO booted to the KDE desktop under enforcing Secure Boot on 2026-06-04; see `.claude/PRPs/reports/titanoboa-iso-workflow-report.md` and `docs/CODEMAPS/iso-build.md`) |
 | `just lint` | `shellcheck` every `*.sh` in the repo |
@@ -68,9 +67,6 @@ verify.
   load-bearing: `40-sysusers-fixup.sh` must run after `30-docker-ce.sh` and
   before `60-libvirt-services.sh`. Edit the script that owns the concern; add a
   new one at the number that places it correctly rather than appending.
-- `build_files/firewall/portmaster.sh` — sourced by `95-firewall.sh` only when
-  `FIREWALL_DAEMON=portmaster`. Not in `build.d/` because it is conditional, not
-  part of the unconditional glob.
 - `system_files/` — static content `COPY`ed verbatim to `/`: systemd units,
   `kargs.d/*.toml` fragments, libexec helpers, ujust recipes, sysctl/modprobe/
   journald drop-ins. **One concern per file** here — e.g. i915 display and

@@ -77,8 +77,9 @@ enables both in
 `01_repository_dns_check.sh`, and Bazzite disables the DNS check in `/etc/greenboot/greenboot.conf`;
 `/usr/lib/bootupd/grub2-static/configs.d/08_greenboot.cfg` implements the `boot_counter` fallback to
 deployment 1. This repo adds no greenboot units or checks of its own. `tests/smoke.sh` asserts on disk
-that both packages are installed, both units are enabled and linked into every `WantedBy=`/`RequiredBy=`
-target their own `[Install]` sections name, and the health check is wanted by `multi-user.target`;
+that both packages are installed, both units are enabled and linked into every unit that their own
+`[Install]` sections name in `WantedBy=`/`RequiredBy=`, the health check is wanted by
+`multi-user.target`, and each of those links resolves to the shipped unit file;
 it does not prove a rollback works, and `tests/boot-check.sh` asserts nothing about greenboot.
 `docs/research/kwin-screenlocker-abi-2026-07-26/REPORT.md` reports greenboot rolling this laptop
 back twice after a black-screen boot; that is a past owner observation, not re-verified here.

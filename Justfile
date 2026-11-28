@@ -2,7 +2,7 @@ image_name := "bazzite-tower"
 # titanoboa commit used by build-iso-live; bump deliberately after review.
 titanoboa_rev := "5c457c3d0518bd17e754be0fd98a60d29d26abb4"
 export default_tag := env("DEFAULT_TAG", "latest")
-export bib_image := env("BIB_IMAGE", "quay.io/centos-bootc/bootc-image-builder@sha256:4d8a0d9d173a9f450ff42d70777e1e0a6681a68f5c0f5084b65222eceb1f4d05")
+export bib_image := env("BIB_IMAGE", "quay.io/centos-bootc/bootc-image-builder@sha256:a829b782ecee4764edcac472d5672a76f20002143618fcfbd17dc1cc7319e642")
 
 alias build-vm := build-qcow2
 alias rebuild-vm := rebuild-qcow2
@@ -541,8 +541,8 @@ format:
         echo "shfmt could not be found. Please install it."
         exit 1
     fi
-    # Run shfmt on all Bash scripts
-    /usr/bin/find . -iname "*.sh" -type f -exec shfmt --write "{}" ';'
+    # Run shfmt on our own Bash scripts only (not tests/, ci/ or vendored trees)
+    /usr/bin/find ./build_files ./scripts ./installer -iname "*.sh" -type f -exec shfmt --write "{}" ';'
 
 # Fixture-based tests for ci/base-diff.py (offline, no live upstream manifests needed)
 test-ci:

@@ -216,10 +216,18 @@ eyes before it has a chance to bite.
 
 ---
 
-## 4. Strategic option: pin the base by digest + Renovate
+## 4. Strategic option: pin the base by digest (adopted)
 
-Current approach floats the `:stable` tag and relies on the promotion gate to
-stay safe. A cleaner-attribution variant:
+> **Decided and implemented.** The `Containerfile` default `BASE_IMAGE` is pinned
+> by digest. Bump PRs come from `.github/workflows/base-bump.yml` (see "Automated
+> bump PRs" under Layer 4), not Renovate: `renovate.json` disables that package.
+> Auto-merge is armed only when the guard passes; otherwise a human decides. The
+> pin does not decide every build: `base-refresh.yml` resolves its own base and
+> the `latest-kernel` leg tracks the floating `:stable` tag. The original sketch,
+> written before the decision, is kept below for reference.
+
+The then-current approach floats the `:stable` tag and relies on the promotion
+gate to stay safe. A cleaner-attribution variant:
 
 - **Pin the base to a digest** in the `Containerfile` and let
   [Renovate](../renovate.json) open a PR for each digest bump.
@@ -229,7 +237,8 @@ stay safe. A cleaner-attribution variant:
 Tradeoff: a PR per bump (automergeable), in exchange for never being more than
 one *tested* PR behind and knowing exactly which bump broke things. The
 floating-tag + promotion-gate approach also works; the digest pin just gives
-finer-grained attribution. Recommend deciding this once Layers 1–2 land.
+finer-grained attribution. The recommendation at the time was to decide this once
+Layers 1–2 landed.
 
 ---
 
@@ -240,7 +249,7 @@ finer-grained attribution. Recommend deciding this once Layers 1–2 land.
 2. **Layer 5** issue automation (folded into step 1's `test`/`promote` jobs).
 3. **Layer 4** package-diff early warning (independent, low risk).
 4. **Layer 3** boot test (nightly), once the cheaper layers are trusted.
-5. Revisit **Section 4** (digest pin) as a deliberate call.
+5. Revisit **Section 4** (digest pin) as a deliberate call. Done: adopted.
 
 ---
 
@@ -256,4 +265,5 @@ finer-grained attribution. Recommend deciding this once Layers 1–2 land.
   + issue.
 - `docs/manifests/bazzite-nvidia-open-stable.txt` *(new, bot-updated)* — last-seen
   base package manifest for diffing.
-- `Containerfile` / `renovate.json` — digest pin and its update automation.
+- `Containerfile` / `renovate.json` — digest pin (done) and its update
+  automation (done: `base-bump.yml` and `ci/base-bump.sh`, not Renovate).

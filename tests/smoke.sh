@@ -302,6 +302,36 @@ echo "== GPU module blacklist =="
 check "unused-GPU blacklist present" test -f /usr/lib/modprobe.d/blacklist-unused-gpu.conf
 check "amdgpu blacklisted" grep -qx 'blacklist amdgpu' /usr/lib/modprobe.d/blacklist-unused-gpu.conf
 
+echo "== NVIDIA driver (from the base image) =="
+# The kernel is the image's own (/usr/lib/modules), never `uname -r`, which in
+# this container is the build host's. No driver version is pinned: it moves with
+# the base. nvidia-smi is not executed, since it fails with no driver loaded.
+shopt -s nullglob
+nvidia_kernels=(/usr/lib/modules/*/)
+shopt -u nullglob
+nvidia_kernel=""
+[[ ${#nvidia_kernels[@]} -eq 1 ]] && nvidia_kernel="$(basename "${nvidia_kernels[0]}")"
+check "exactly one kernel to check the NVIDIA module against" test "${#nvidia_kernels[@]}" -eq 1
+# shellcheck disable=SC2016 # The inner shell expands its positional argument.
+check "nvidia module built for the image kernel (vermagic)" \
+    bash -c '[[ -n "$1" && "$(modinfo -k "$1" -F vermagic nvidia)" == "$1 "* ]]' _ "${nvidia_kernel}"
+# shellcheck disable=SC2016 # The inner shell expands its own substitution.
+check "nvidia-smi present with resolved libraries" \
+    bash -c 'f="$(command -v nvidia-smi)" && ldd "$f" >/dev/null 2>&1 && ! ldd "$f" 2>&1 | grep -q "not found"'
+
+echo "== Greenboot (health-gated boot rollback, from the base image) =="
+# The mitigation for a kernel regression that breaks boot (docs/RUNBOOK.md); the
+# base installs and enables it, this repo does not. check_enabled also accepts
+# `static`, so assert the symlinks that actually pull each unit in as well.
+check "greenboot packages installed" rpm -q greenboot greenboot-default-health-checks
+check "greenboot executable present" test -x /usr/libexec/greenboot/greenboot
+check_enabled "greenboot-healthcheck.service"
+check_enabled "greenboot-set-rollback-trigger.service"
+check "greenboot healthcheck wanted by multi-user.target" \
+    test -L /etc/systemd/system/multi-user.target.wants/greenboot-healthcheck.service
+check "greenboot rollback trigger required by ostree-finalize-staged.service" \
+    test -L /etc/systemd/system/ostree-finalize-staged.service.requires/greenboot-set-rollback-trigger.service
+
 echo "== Device rules (promoted from /etc drift) =="
 # All previously local-only in /etc, so a rebase lost them. Deliberately NOT
 # promoted: 72-usbhp.rules (fails udevadm verify, and tags every USB device),

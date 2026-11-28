@@ -68,12 +68,17 @@ again on a future kernel bump.
 
 **What is verified (from an offline `podman run --rm --network=none` check of image `bazzite-tower` 45.20261117.1 on 2026-11-19; not re-run on the laptop).**
 The base inherits `greenboot-0.16.4` and `greenboot-default-health-checks-0.16.4`;
-`greenboot-healthcheck.service` and `greenboot-set-rollback-trigger.service` are `enabled` (the trigger unit name is from that image check only, unverified against upstream docs for 0.16.x);
+`greenboot-healthcheck.service` and `greenboot-set-rollback-trigger.service` are `enabled` (both unit names and
+their `[Install]` sections match
+[greenboot-rs v0.16.4](https://github.com/fedora-iot/greenboot-rs/tree/v0.16.4/usr/lib/systemd/system), and Bazzite
+enables both in
+[`12-finalize.sh`](https://github.com/ublue-os/bazzite/blob/b42cdec64f91b8218ff710724099cce6245805e0/build_files/bazzite/12-finalize.sh#L177-L178));
 `GREENBOOT_MAX_BOOT_ATTEMPTS=3`; the required checks are `02_watchdog.sh` and
 `01_repository_dns_check.sh`, and Bazzite disables the DNS check in `/etc/greenboot/greenboot.conf`;
 `/usr/lib/bootupd/grub2-static/configs.d/08_greenboot.cfg` implements the `boot_counter` fallback to
-deployment 1. This repo adds no greenboot units or checks of its own, and neither `tests/smoke.sh`
-nor `tests/boot-check.sh` asserts any greenboot unit (grep: no match).
+deployment 1. This repo adds no greenboot units or checks of its own. `tests/smoke.sh` asserts on disk
+that both packages are installed and both units are enabled and linked into the units that pull them in;
+it does not prove a rollback works, and `tests/boot-check.sh` asserts nothing about greenboot.
 `docs/research/kwin-screenlocker-abi-2026-07-26/REPORT.md` reports greenboot rolling this laptop
 back twice after a black-screen boot; that is a past owner observation, not re-verified here.
 

@@ -27,17 +27,20 @@ any of it.
 | `just build` | Build the container image locally with podman (adds `SHA_HEAD_SHORT` build-arg when the git tree is clean) |
 | `just smoke` | Offline-assert the built image — **this is the exact CI gate** run in `build.yml` before push (`tests/smoke.sh`) |
 | `just build-qcow2` | Turn the image into a bootable qcow2 via bootc-image-builder (needs sudo + KVM + tens of GB free) |
+| `just rebuild-qcow2` | `just build` first, then the qcow2 (needs sudo + KVM + disk space, like `build-qcow2`) |
 | `just run-vm-qcow2` | Boot the qcow2 in qemu; browser console at `localhost:8006` |
+| `just run-vm-ssh` | Boot a login/SSH-capable VM (e.g. the snitchwatch-system VM gate); prints the `ssh` command |
 | `just spawn-vm` | Boot via `systemd-vmspawn` instead (no browser console) |
-| `just build-iso-live` | Build the `installer/` payload + titanoboa live/installer ISO → `./output/` (UNVERIFIED path per `.claude/PRPs/reports/titanoboa-iso-workflow-report.md` — the runtime boot-in-VM gate has not been run) |
+| `just build-iso-live` | Build the `installer/` payload + titanoboa live/installer ISO → `./output/` (VERIFIED for live boot only: the live ISO booted to the KDE desktop under enforcing Secure Boot on 2026-06-04, PR #15; installing to disk is not recorded as verified; see `docs/CODEMAPS/iso-build.md`) |
 | `just lint` | `shellcheck` every `*.sh` in the repo |
-| `just lint-containerfile` | `hadolint` the `Containerfile` via a digest-pinned container — seconds, no image build. Run it after any `Containerfile` edit; it is **not** a CI gate |
+| `just lint-containerfile [file]` | `hadolint` the `Containerfile` (or the given file) via a digest-pinned container — seconds, no image build. Run it after any `Containerfile` edit; it is **not** a CI gate |
 | `just format` | `shfmt --write` every `*.sh` — **not** a required gate; do not run it over existing files (see "Code style") |
 | `just test-snitchwatch-daemon-patch` | Apply the pinned OpenSnitch patch to upstream and run its Go tests (with `-race`) and C harness tests in throwaway containers (network to fetch, `--network=none` to test). No image build; minutes. Run it after touching `build_files/firewall/snitchwatch-system-daemon-*`. CI runs it as `snitchwatch-daemon-patch.yml` (path-filtered, not required) |
 | `just build-snitchwatch-system[-vm]` | Build the opt-in system-bridge candidate image locally (`-vm` adds the disposable SSH gate); same caveats as `just build` |
 | `just snitchwatch-gate [args]` | Offline fixture checks with hashed inputs and retained evidence; no runtime claim |
 | `just test-docker-libvirt-forwarding` | Privileged, opt-in host check of `DOCKER-USER` rules for libvirt NAT bridges; not a CI test |
 | `just check` / `just fix` | Check / auto-format `Justfile`/`*.just` syntax |
+| `just test-ci` | Offline fixture tests for the `ci/` scripts (`ci/base-diff.py`, `ci/base-bump.sh`, `ci/base-blast-diff.sh`, `ci/base-bump-guard.py`) |
 | `just token-report [--since YYYY-MM-DD] [--project substring] [--json]` | Read-only Claude/Codex usage aggregates from local session logs; defaults to the last seven days, text stays under 40 lines, JSON includes all groups. No message content is emitted |
 | `just clean` | Remove build artifacts (`output/`, manifests, `*_build*`) |
 
@@ -64,9 +67,6 @@ verify.
   load-bearing: `40-sysusers-fixup.sh` must run after `30-docker-ce.sh` and
   before `60-libvirt-services.sh`. Edit the script that owns the concern; add a
   new one at the number that places it correctly rather than appending.
-- `build_files/firewall/portmaster.sh` — sourced by `95-firewall.sh` only when
-  `FIREWALL_DAEMON=portmaster`. Not in `build.d/` because it is conditional, not
-  part of the unconditional glob.
 - `system_files/` — static content `COPY`ed verbatim to `/`: systemd units,
   `kargs.d/*.toml` fragments, libexec helpers, ujust recipes, sysctl/modprobe/
   journald drop-ins. **One concern per file** here — e.g. i915 display and
@@ -74,7 +74,7 @@ verify.
   Follow this pattern for any new fragment.
 - `installer/` — separate payload builder for the live/installer ISO
   (titanoboa input); has its own `Containerfile`.
-- `disk_config/*.toml` — bootc-image-builder configs (qcow2/raw/iso).
+- `disk_config/*.toml` — bootc-image-builder configs (`disk.toml` qcow2; `vm-test.toml` SSH-gate VM).
 - `ci/base-diff.py` — diffs the upstream base image's package manifest against
   the last-seen one, filtered to a "blast radius" regex of packages our
   customizations depend on. Powers `base-watch.yml`.
@@ -101,13 +101,11 @@ verify.
   catches each failure mode.
 - `docs/release-playbook.md` — order of operations, testing method and roles
   for getting a snitchwatch-system release from merged code to the laptop
-  (proven on r14; gate mechanics are in `docs/r13-publication.md`).
+  (the r13 candidate/`release.yml` pipeline is retired; the pin and policy
+  repin procedures remain).
 - `docs/research/i915-bug-report/` — a worked example of a hardware bug
   investigation (`REPORT.md`, `BISECT-RUNBOOK.md`, raw log captures). Use this
   as the template for any future hardware investigation.
-- `.claude/PRPs/` — prior planning/report artifacts from past feature work
-  (e.g. the titanoboa ISO workflow). Check here before starting related work —
-  it may already document what's verified vs. not.
 - `.agent_native/agent_roadmap.md` — a prioritized list of agent-readiness
   gaps in this repo (verification gaps, structural obstacles) with concrete,
   agent-startable acceptance criteria. Check it before assuming a gap you've
@@ -233,15 +231,31 @@ that shape for any new hardware investigation.
   assertion** to make a change pass — if a change legitimately changes the
   intended behavior, update the assertion to match the *new* intent and say
   so explicitly; don't silently delete the check.
+- **Know which base a build uses.** The published `:latest`/`:stable` laptop
+  image's base is NOT the `Containerfile` pin: `.github/workflows/base-refresh.yml`
+  (daily; publishes `:stable`/`:latest` for the legacy profile and
+  `:snitchwatch-system` for the system profile) resolves upstream `ghcr.io/ublue-os/bazzite-nvidia-open:stable` to an
+  immutable digest and overrides `BASE_IMAGE` in the accepted source checkout,
+  rejecting bases below the floor in `.github/base-refresh-policy.json`
+  (`minimumBaseVersion`/`minimumKernel`; logic in `ci/base-refresh.py`). The
+  floor and policy are changed by reviewed PR, not by hand-editing a pin.
 - **Never bump or unpin the base image tag in `Containerfile` by hand** without
   re-reading `docs/research/i915-mtl-resume-2026-06-20.md` and confirming the
   upstream regression it documents is actually fixed (check for a real fix
   commit, not just a version number moving past 7.0). This is the highest-
-  consequence line in the repo — see `.agent_native/agent_roadmap.md` item 1
-  for a known gap in the "is it safe yet" verification story. The owner stated
-  on 2026-10-21 that the i915 fix is in, so the weekly `base-bump.yml` PRs
-  (`ci/base-bump.sh`) are authorized; merge each one only when CI is green and
-  not mid-release, and still do not hand-edit the pin on a hunch.
+  consequence line in the repo. The pin decides builds that do not go through
+  base-refresh and do not pass `BASE_IMAGE`: PR verify legs without a
+  `BASE_IMAGE` arg (`safe-pin` and the `snitchwatch-system` verify leg) plus
+  local `just build`. (`build.yml`'s `latest-kernel` legs pass
+  `BASE_IMAGE=...:stable` and so ignore the pin.) See
+  `.agent_native/agent_roadmap.md` item 8 for why the old "is it safe yet"
+  watcher was removed. The owner stated on 2026-10-21 that the
+  i915 fix is in, so the weekly `base-bump.yml` PRs (`ci/base-bump.sh`) are
+  authorized; merge each one only when CI is green and not mid-release, and
+  still do not hand-edit the pin on a hunch. Note: the scheduled `base-bump.yml`
+  runs of 2026-10-31 through 2026-11-28 failed at the branch push with HTTP 403
+  (permission denied; read from the run logs with `gh`; no fix is recorded as of
+  2026-11-28), so bump PRs may not appear.
 - **Do not run full container/VM/ISO builds speculatively** — see
   "Verification loop" above for the cheaper alternatives to try first.
 - **`docs/**` changes don't trigger an image rebuild** (`build.yml` has

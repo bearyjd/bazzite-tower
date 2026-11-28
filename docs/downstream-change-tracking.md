@@ -23,8 +23,8 @@ weekly Sunday cron:
 2. `bootc container lint` passes, and
 3. the exact candidate boots its systemd and passes `tests/boot-check.sh`.
 
-It then pushes `:latest` (and dated tags) on every green build, and the laptop
-rebases onto `:latest`. **"Build is green" is not the same as "image works."**
+`build.yml` then pushes only the opt-in `:latest-kernel` channel; `:latest`
+is published by `base-refresh.yml` (daily), and the laptop rebases onto `:latest`. **"Build is green" is not the same as "image works."**
 Our two highest-risk areas fail in different ways, and only one of those ways is
 currently caught:
 
@@ -56,8 +56,8 @@ The specific upstream changes that can trigger each failure:
   or the default supplicant; `iwd`/`wpa_supplicant` packaging changes. The guard
   greps real paths (`/etc/NetworkManager`, `/usr/lib/NetworkManager`) and calls
   `systemctl is-enabled iwd` — any of those assumptions can drift.
-- **Polkit rule (`build.d/60-libvirt-services.sh`):** a polkit major bump changes the
-  JS rules API, so `wheel → qemu:///system` access stops applying.
+- **Polkit rule (`system_files/usr/share/polkit-1/rules.d/49-bazzite-tower-libvirt-manage.rules`):** a polkit major bump changes the
+  JS rules API, so the libvirt manage password requirement could stop applying (manage would fall back to libvirt's own group-`libvirt` YES rule).
 - **kargs (`system_files/usr/lib/bootc/kargs.d/00-iommu.toml`):** bootc changes
   how `kargs.d` is read, so IOMMU silently stops being applied.
 
@@ -123,7 +123,7 @@ to a script in `build.d/` or a `system_files/` artifact:
 - `test -L /etc/libvirt/qemu/networks/autostart/default.xml` → autostart symlink
   present.
 - `command -v qemu-system-x86_64 virsh virt-install` → all resolve.
-- polkit rule file `/etc/polkit-1/rules.d/50-libvirt-wheel.rules` present.
+- polkit rule file `/usr/share/polkit-1/rules.d/49-bazzite-tower-libvirt-manage.rules` present, returns `AUTH_ADMIN_KEEP` for manage, sorts before `50-libvirt.rules`; no `/etc/polkit-1/rules.d/50-libvirt-wheel.rules`.
 
 **Wi-Fi**
 - `systemctl is-enabled bazzite-tower-wifi-backend-guard.service` → `enabled`.
@@ -186,7 +186,7 @@ Wi-Fi and virtqemud silent-runtime gap that Layer 2 can only approximate.
 > manifest back (`docs/**` is in `build.yml`'s `paths-ignore`, so that commit
 > doesn't trigger an image rebuild). First run just records the baseline.
 
-**Automated bump PRs (2026-10-21).** `.github/workflows/base-bump.yml` opens a weekly PR moving the `Containerfile` digest pin to upstream `:stable` (`ci/base-bump.sh`, tested offline by `tests/test-base-bump.sh`). It requires a `BUMP_TOKEN` secret so the PR triggers `build.yml`; without it the workflow is a no-op. Merge is automatic only when `ci/base-bump-guard.py` approves (same Fedora major, kernel same-or-newer, policy floor met, and an EMPTY blast-radius package diff between the current pin and the new base; the diff comes from `ci/base-blast-diff.sh`, which pulls each digest with podman one at a time and runs `rpm -qa` like `base-watch.yml`, then `ci/base-diff.py` -- no cheaper manifest source is known since the rpm db lives inside the layers; a non-empty or uncomputable diff means `automerge=false`, and the sanitized full diff is in the PR body; expect most weekly bumps to need a human since kernel/systemd/NetworkManager usually move; the CI pull path is UNVERIFIED against the real registry, tests stub podman); the "no release-candidate run in flight" check is made at arm time only and is not enforced at merge time, so a release started after arming is not blocked (disable with `gh pr merge --disable-auto <n>`). Otherwise it stays manual.
+**Automated bump PRs (2026-10-21).** `.github/workflows/base-bump.yml` opens a weekly PR moving the `Containerfile` digest pin to upstream `:stable` (`ci/base-bump.sh`, tested offline by `tests/test-base-bump.sh`). It requires a `BUMP_TOKEN` secret so the PR triggers `build.yml`; without it the workflow is a no-op. Merge is automatic only when `ci/base-bump-guard.py` approves (same Fedora major, kernel same-or-newer, policy floor met, and an EMPTY blast-radius package diff between the current pin and the new base; the diff comes from `ci/base-blast-diff.sh`, which pulls each digest with podman one at a time and runs `rpm -qa` like `base-watch.yml`, then `ci/base-diff.py` -- no cheaper manifest source is known since the rpm db lives inside the layers; a non-empty or uncomputable diff means `automerge=false`, and the sanitized full diff is in the PR body; expect most weekly bumps to need a human since kernel/systemd/NetworkManager usually move; the CI pull path is UNVERIFIED against the real registry, tests stub podman). Otherwise it stays manual.
 
 On each scheduled run, before/after pulling the base:
 
@@ -216,10 +216,18 @@ eyes before it has a chance to bite.
 
 ---
 
-## 4. Strategic option: pin the base by digest + Renovate
+## 4. Strategic option: pin the base by digest (adopted)
 
-Current approach floats the `:stable` tag and relies on the promotion gate to
-stay safe. A cleaner-attribution variant:
+> **Decided and implemented.** The `Containerfile` default `BASE_IMAGE` is pinned
+> by digest. Bump PRs come from `.github/workflows/base-bump.yml` (see "Automated
+> bump PRs" under Layer 4), not Renovate: `renovate.json` disables that package.
+> Auto-merge is armed only when the guard passes; otherwise a human decides. The
+> pin does not decide every build: `base-refresh.yml` resolves its own base and
+> the `latest-kernel` leg tracks the floating `:stable` tag. The original sketch,
+> written before the decision, is kept below for reference.
+
+The then-current approach floats the `:stable` tag and relies on the promotion
+gate to stay safe. A cleaner-attribution variant:
 
 - **Pin the base to a digest** in the `Containerfile` and let
   [Renovate](../renovate.json) open a PR for each digest bump.
@@ -229,7 +237,8 @@ stay safe. A cleaner-attribution variant:
 Tradeoff: a PR per bump (automergeable), in exchange for never being more than
 one *tested* PR behind and knowing exactly which bump broke things. The
 floating-tag + promotion-gate approach also works; the digest pin just gives
-finer-grained attribution. Recommend deciding this once Layers 1–2 land.
+finer-grained attribution. The recommendation at the time was to decide this once
+Layers 1–2 landed.
 
 ---
 
@@ -240,7 +249,7 @@ finer-grained attribution. Recommend deciding this once Layers 1–2 land.
 2. **Layer 5** issue automation (folded into step 1's `test`/`promote` jobs).
 3. **Layer 4** package-diff early warning (independent, low risk).
 4. **Layer 3** boot test (nightly), once the cheaper layers are trusted.
-5. Revisit **Section 4** (digest pin) as a deliberate call.
+5. Revisit **Section 4** (digest pin) as a deliberate call. Done: adopted.
 
 ---
 
@@ -256,4 +265,5 @@ finer-grained attribution. Recommend deciding this once Layers 1–2 land.
   + issue.
 - `docs/manifests/bazzite-nvidia-open-stable.txt` *(new, bot-updated)* — last-seen
   base package manifest for diffing.
-- `Containerfile` / `renovate.json` — digest pin and its update automation.
+- `Containerfile` / `renovate.json` — digest pin (done) and its update
+  automation (done: `base-bump.yml` and `ci/base-bump.sh`, not Renovate).

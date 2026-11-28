@@ -1,4 +1,4 @@
-<!-- Generated: 2026-08-08 | Files scanned: 45 | Token estimate: ~650 -->
+<!-- Generated: 2026-11-26 | Files scanned: 45 | Token estimate: ~650 -->
 <!-- Targeted update: 2026-10-05 | Snitchwatch deployment boundary; not a full regeneration -->
 # Architecture
 
@@ -7,17 +7,26 @@ no app runtime, database, or frontend; the "program" is a container image that
 becomes a bootable OS.
 
 **Base:** `ghcr.io/ublue-os/bazzite-nvidia-open` (KDE + NVIDIA open kernel
-modules, F44+), **pinned by digest** (the source tag was `44.20260825`, kernel
-`7.2.0-ogc6.1`) as the default. This carries the i915 Meteor Lake s2idle-resume
-fix (kernel 7.2) — proprietary `bazzite-nvidia` was used until 2026-08-28 but
-forked onto a kernel track (`ogc-lts`, 6.18.x) that won't receive it; see
+modules, F44+). The published `:latest`/`:stable` base is **chosen by
+`.github/workflows/base-refresh.yml`** (daily): it resolves upstream `:stable` to an
+immutable digest, overrides `BASE_IMAGE` in the accepted source checkout, and rejects bases
+below the floor in `.github/base-refresh-policy.json` (see README, the `stable` channel section).
+The `Containerfile` `BASE_IMAGE` digest pin is the default only for builds that bypass
+base-refresh: local `just build` and PR CI's `safe-pin` and `snitchwatch-system` verify
+legs. `base-bump.yml` is the automation that proposes new digests. As of 2026-11-28 the
+last change (2026-11-04) was Renovate's, made before Renovate was disabled for this image;
+this map does not track the pinned tag or kernel. The 2026-08-28 move to
+`bazzite-nvidia-open` (then tag `44.20260825`, kernel `7.2.0-ogc6.1`) picked up the i915
+Meteor Lake s2idle-resume fix (kernel 7.2): the proprietary `bazzite-nvidia` had forked
+onto a kernel track (`ogc-lts`, 6.18.x) that would not receive it; see
 `docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-08-28.md`. Pinned
-rather than `:stable` for reproducibility, same as every base pin here.
-`bazzite-nvidia-open:stable` is still built, as the opt-in `:latest-kernel` tag
-(`BASE_IMAGE=...:stable` build-arg) — an early-warning channel, not a
-recommendation to boot it. See the `Containerfile` header comment for the
+rather than `:stable` for reproducibility in those builds.
+`bazzite-nvidia-open:stable` is also built by `build.yml` as the opt-in `:latest-kernel` tag
+(`BASE_IMAGE=...:stable` build-arg, weekly and on push to `main`) — an early-warning channel,
+not a recommendation to boot it. See the `Containerfile` header comment for the
 full history.
 **Publishes:** `ghcr.io/bearyjd/bazzite-tower:{latest, latest.YYYYMMDD, YYYYMMDD, <sha>}`
+(`:latest`/`:stable` and `:snitchwatch-system` are published by `base-refresh.yml`; `build.yml` publishes `latest-kernel-*` only)
 and the same shape under `latest-kernel-*` and `snitchwatch-system-*` (opt-in system bridge), cosign-signed by digest.
 
 ## Lifecycle (source → running OS)
@@ -33,7 +42,7 @@ build_files/build.d/ ─RUN────┘        │
                    ghcr.io/bearyjd/bazzite-tower:latest ──┐
                                       │                    │ installer/ payload + titanoboa
                   bootc switch /      │                    ▼
-                  weekly rebase       │          live/installer ISO  (Secure Boot OK)
+                  rebase              │          live/installer ISO  (Secure Boot OK)
                                       ▼
                           laptop OS (ThinkPad P1)
 ```
@@ -42,7 +51,7 @@ build_files/build.d/ ─RUN────┘        │
 
 - `Containerfile` — build entry: FROM base → COPY system_files → RUN build.sh → lint
 - `build_files/build.sh` — thin runner; executes `build_files/build.d/*.sh` in filename order
-- `build_files/build.d/` — all image customization, one concern per script (13 scripts)
+- `build_files/build.d/` — all image customization, one concern per script (19 scripts)
 - `system_files/` — static content baked verbatim into the image (units, recipes, kargs, helpers)
 - `installer/` — separate payload builder for the live/installer ISO (titanoboa input)
 - `Justfile` — local build / VM / test recipes
@@ -53,8 +62,9 @@ build_files/build.d/ ─RUN────┘        │
 `build_files/build.d/95-firewall.sh` selects the firewall and the independent
 `SNITCHWATCH_BRIDGE=legacy|system` profile. Legacy remains the default: OpenSnitch
 1.8.0 uses TCP `127.0.0.1:50051` and the user bridge is separately installed.
-Both profiles retain `proc` and fail-open `allow`; eBPF stays off (the image's
-BPF objects are the v1.8.0 RPM's and do not match the system 1.9.0 daemon).
+Both profiles retain `proc` and fail-open `allow`; eBPF stays off. Both profiles ship BPF
+objects built per kernel at image build from their daemon's own commit (Track A,
+manifest-checked; runtime-unverified): system a1353848, legacy v1.8.0 b404c4c6 (the RPM daemon's release).
 
 The opt-in system candidate consumes a pinned native build and stages units
 from the same Snitchwatch source. It supplies `/usr/bin/snitchwatch-bridge-cli`,
@@ -72,7 +82,6 @@ on supported KDE 6.11 / Qt 6.11.2 passed at reconciled source `5c2b44a`.
 Actual default KDE behavior and repaired-daemon shutdown/NFT behavior remain
 enforcing-SELinux VM gates. See [system bridge research](../research/snitchwatch-system-bridge.md).
 
-
 ## Codemap index
 
 - [image-build.md](image-build.md) — the `build.sh` pipeline (what the build does)
@@ -80,3 +89,4 @@ enforcing-SELinux VM gates. See [system bridge research](../research/snitchwatch
 - [iso-build.md](iso-build.md) — the live/installer ISO (separate `installer/` payload)
 - [ci-cd.md](ci-cd.md) — workflows, promotion gate, tests
 - [dependencies.md](dependencies.md) — base image, repos, packages, actions
+- [../HARDWARE.md](../HARDWARE.md) — searchable hardware facts for the target laptop (status, dependent setting, source)

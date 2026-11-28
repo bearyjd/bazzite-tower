@@ -30,13 +30,17 @@ systemctl disable sysstat.service sysstat-collect.timer sysstat-summary.timer sy
 [[ -f /usr/lib/systemd/system-sleep/sysstat.sleep && ! -L /usr/lib/systemd/system-sleep/sysstat.sleep ]]
 chmod 0644 /usr/lib/systemd/system-sleep/sysstat.sleep
 
-# ── Cockpit: web-based system + VM management (opt-in) ─────────────────────────
-# Homelab management surface on :9090 — VMs (cockpit-machines drives the same
-# libvirt stack baked above), services, storage, logs, and podman. The base
-# already ships most of Cockpit (bridge/system/networkmanager/storaged/podman/
-# files/selinux); only cockpit-machines is missing, and the socket isn't enabled.
-# Add the VM module but do not enable socket activation. The operator opts in with
+# ── Cockpit: web UI for system, services, storage, logs, podman (opt-in) ───────
+# Homelab management surface on :9090. The base already ships most of Cockpit
+# (bridge/system/networkmanager/storaged/podman/files/selinux) and does NOT ship
+# cockpit-machines or libvirt-dbus (verified with rpm -q on the base image).
+# There is deliberately NO Virtual Machines page: cockpit-machines pulls in
+# libvirt-dbus, which let any group-libvirt process manage qemu:///system over
+# the system bus without a polkit prompt, bypassing
+# 49-bazzite-tower-libvirt-manage.rules. Removed in PR #225; see docs/RUNBOOK.md
+# "Docker without silent root". For VMs use virt-manager / virsh.
+# The socket is not enabled (disabled below). The operator opts in with
 # `ujust enable-cockpit`; its image-supplied drop-in binds Cockpit to loopback so
 # remote access needs deliberate Tailscale Serve or firewall policy.
-dnf install -y cockpit cockpit-machines
+dnf install -y cockpit
 systemctl disable cockpit.socket || true

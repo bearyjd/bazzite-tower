@@ -30,9 +30,10 @@ FROM scratch AS ctx
 COPY build_files /
 
 # Select only the requested dependency stage. Podman skips unused stages by
-# default; legacy has no Fedora toolchain, Git fetch or native compilation.
-FROM scratch AS snitchwatch-legacy
-COPY build_files/firewall/snitchwatch-system-legacy-marker /out/usr/share/bazzite-tower/snitchwatch-bridge-profile
+# default. Legacy has no native snitchwatch build (no scanner, bridge, daemon or
+# snitchwatch checkout); its only build work is the per-kernel eBPF modules, from
+# the OpenSnitch v1.8.0 commit its RPM daemon is built from (see the ebpf-legacy
+# stages below), delivered through the snitchwatch-legacy stage.
 
 # System bridge (opt-in), split so that third-party build code cannot reach what
 # is trusted later (H1). The FROM chain of the scanner, daemon and assembly
@@ -72,6 +73,63 @@ RUN SNITCHWATCH_BRIDGE=system FIREWALL_DAEMON="${FIREWALL_DAEMON}" bash /factory
     python3 /factory/snitchwatch-system-handoff.py check daemon --daemon-verifier /factory/snitchwatch-system-daemon-verify.py /work/daemon-out && \
     python3 /factory/snitchwatch-system-handoff.py export daemon --daemon-verifier /factory/snitchwatch-system-daemon-verify.py /work/daemon-out /handoff/daemon
 
+# Per-kernel OpenSnitch eBPF objects (Track A). The objects are not CO-RE, so
+# they must be compiled against the exact kernel this image ships. ebpf-kernel
+# reads BASE_IMAGE's own kernel-devel headers and refuses unless kernel-core,
+# kernel-devel, /usr/src/kernels/<r> and /usr/lib/modules/<r> agree (never a
+# Fedora-header fallback, never the build host's running kernel). The toolchain
+# (pinned Koji clang21/llvm21) is installed once with network; both compiles are
+# offline siblings, ancestors of nothing, and assembly refuses unless their
+# objects are byte-identical. Shared by both profiles; legacy has its own ebpf-legacy-* compile stages below.
+FROM ${BASE_IMAGE} AS ebpf-kernel
+COPY --from=ctx /firewall/snitchwatch-system-ebpf.py /factory/
+RUN --network=none python3 -B /factory/snitchwatch-system-ebpf.py kernel-export /handoff/ebpf-kernel
+
+FROM snitchwatch-prep AS snitchwatch-ebpf-prep
+ARG FIREWALL_DAEMON
+RUN SNITCHWATCH_BRIDGE=system FIREWALL_DAEMON="${FIREWALL_DAEMON}" bash /factory/snitchwatch-system-ebpf-prep.sh /work/ebpf
+
+FROM snitchwatch-ebpf-prep AS snitchwatch-ebpf
+ARG FIREWALL_DAEMON
+COPY --from=ebpf-kernel /handoff/ebpf-kernel/ /handoff/ebpf-kernel/
+RUN --network=none SNITCHWATCH_BRIDGE=system FIREWALL_DAEMON="${FIREWALL_DAEMON}" bash /factory/snitchwatch-system-ebpf-build.sh /work/ebpf /handoff/ebpf-kernel /handoff/ebpf ebpf
+
+FROM snitchwatch-ebpf-prep AS snitchwatch-ebpf-rebuild
+ARG FIREWALL_DAEMON
+COPY --from=ebpf-kernel /handoff/ebpf-kernel/ /handoff/ebpf-kernel/
+RUN --network=none SNITCHWATCH_BRIDGE=system FIREWALL_DAEMON="${FIREWALL_DAEMON}" bash /factory/snitchwatch-system-ebpf-build.sh /work/ebpf /handoff/ebpf-kernel /handoff/ebpf-rebuild ebpf-rebuild
+
+# Legacy profile (SNITCHWATCH_BRIDGE=legacy): the same per-kernel compile, for
+# the upstream v1.8.0 release RPM daemon. The modules are built from commit
+# b404c4c6 (what tag v1.8.0 peels to), fetched here with network and re-hashed
+# against the pin offline; 95-firewall.sh refuses unless the downloaded RPM is
+# the pinned v1.8.0 one. These stages do not descend from snitchwatch-prep, so
+# legacy never builds or fetches any native snitchwatch source. Assembly descends
+# from the base, not the toolchain stage: no compiler in its ancestry.
+FROM registry.fedoraproject.org/fedora:45@sha256:ea0998f4c945b85c2134793cda4fac35ee394f0d677a04c5b1fe769e13f959b8 AS ebpf-legacy-base
+COPY --from=ctx /firewall/snitchwatch-system* /factory/
+RUN SNITCHWATCH_BRIDGE=legacy bash /factory/snitchwatch-system-ebpf-legacy-base.sh
+
+FROM ebpf-legacy-base AS ebpf-legacy-prep
+RUN SNITCHWATCH_BRIDGE=legacy bash /factory/snitchwatch-system-ebpf-prep.sh /work/ebpf
+
+FROM ebpf-legacy-prep AS ebpf-legacy
+COPY --from=ebpf-kernel /handoff/ebpf-kernel/ /handoff/ebpf-kernel/
+RUN --network=none SNITCHWATCH_BRIDGE=legacy bash /factory/snitchwatch-system-ebpf-build.sh /work/ebpf /handoff/ebpf-kernel /handoff/ebpf ebpf
+
+FROM ebpf-legacy-prep AS ebpf-legacy-rebuild
+COPY --from=ebpf-kernel /handoff/ebpf-kernel/ /handoff/ebpf-kernel/
+RUN --network=none SNITCHWATCH_BRIDGE=legacy bash /factory/snitchwatch-system-ebpf-build.sh /work/ebpf /handoff/ebpf-kernel /handoff/ebpf-rebuild ebpf-rebuild
+
+FROM ebpf-legacy-base AS ebpf-legacy-assembly
+COPY --from=ebpf-kernel /handoff/ebpf-kernel/kernel-facts.json /handoff/ebpf-kernel/kernel-facts.json
+COPY --from=ebpf-legacy /handoff/ebpf/ /handoff/ebpf/
+COPY --from=ebpf-legacy-rebuild /handoff/ebpf-rebuild/ /handoff/ebpf-rebuild/
+RUN --network=none SNITCHWATCH_BRIDGE=legacy bash /factory/snitchwatch-system-ebpf-legacy-assemble.sh /handoff /out
+
+FROM scratch AS snitchwatch-legacy
+COPY --from=ebpf-legacy-assembly /out/ /out/
+
 FROM snitchwatch-prep AS snitchwatch-system
 ARG FIREWALL_DAEMON
 COPY --from=ctx /firewall/snitchwatch-system* /tools/
@@ -79,6 +137,9 @@ COPY --from=snitchwatch-scanner /handoff/scanner/ /handoff/scanner/
 COPY --from=snitchwatch-bridge /handoff/bridge/ /handoff/bridge/
 COPY --from=snitchwatch-bridge-rebuild /handoff/bridge-rebuild/ /handoff/bridge-rebuild/
 COPY --from=snitchwatch-daemon /handoff/daemon/ /handoff/daemon/
+COPY --from=ebpf-kernel /handoff/ebpf-kernel/kernel-facts.json /handoff/ebpf-kernel/kernel-facts.json
+COPY --from=snitchwatch-ebpf /handoff/ebpf/ /handoff/ebpf/
+COPY --from=snitchwatch-ebpf-rebuild /handoff/ebpf-rebuild/ /handoff/ebpf-rebuild/
 RUN --network=none SNITCHWATCH_BRIDGE=system FIREWALL_DAEMON="${FIREWALL_DAEMON}" bash /tools/snitchwatch-system-assemble.sh /work/native /handoff /out
 
 # DL3006 is a false positive here: this names a build STAGE picked by an ARG
@@ -126,29 +187,24 @@ FROM snitchwatch-${SNITCHWATCH_BRIDGE} AS snitchwatch-selected
 # docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-08-28.md
 #
 # --- Prior history, while the default pin was proprietary `bazzite-nvidia` ---
+# (per-date status files were deleted; the 2026-08-28 file below supersedes them)
 #   :stable      = 7.1.5-ogc5.1  (still regressed as of 2026-08-08)
 #   44.20260429  = 6.19.11-ogc1  (the pin used 2026-06-20 through 2026-08-28)
 # 2026-07-04: fix landed in torvalds/linux master (062499cc4813b5a3) but was
 #   not yet in any released 7.0.y/7.1.y stable kernel or bazzite-nvidia:stable.
-#   docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-07-04.md
 # 2026-07-13: bazzite-nvidia:stable jumped to 7.1.3-ogc3.4; fix confirmed
 #   absent from linux-7.1.y at 7.1.3.
-#   docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-07-13.md
 # 2026-07-23: fix confirmed present in mainline v7.2-rc1+, but 7.2 had not
 #   released and bazzite-nvidia:stable was still on 7.1.3-ogc5.1.
-#   docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-07-23.md
 # 2026-08-08: 7.2 still unreleased; bazzite-nvidia:stable at 7.1.5-ogc5.1.
-#   docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-08-08.md
 # 2026-08-28: 7.2 released with the fix — but bazzite-nvidia:stable had by
 #   then moved to the unaffected-but-unfixed 6.18.44 `ogc-lts` track instead
 #   of following it. Default pin moved to bazzite-nvidia-open (see above).
 #   docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-08-28.md
 FROM ${BASE_IMAGE}
 
-# The production image remains on OpenSnitch.  `portmaster` is a deliberately
-# disabled test variant: build it explicitly with --build-arg
-# FIREWALL_DAEMON=portmaster and validate it in a VM before considering it for
-# a published/default tag.  See docs/research/portmaster-bootc-spike.md.
+# OpenSnitch is the only supported firewall daemon (the Portmaster spike was
+# abandoned and removed); build_files/build.d/95-firewall.sh rejects any other value.
 ARG FIREWALL_DAEMON
 ARG SNITCHWATCH_BRIDGE
 
@@ -156,8 +212,8 @@ ARG SNITCHWATCH_BRIDGE
 # leaves that alone. Only a VM-gate build run with --build-arg VM_GATE_SSH=1
 # enables sshd.socket, and only a disk built from disk_config/vm-test.toml
 # (not disk.toml, which is what ships and what the ThinkPad boots) has a user
-# or key to log in with. `:latest` is unaffected either way. See
-# docs/research/portmaster-bootc-spike.md's "VM-gate SSH" section.
+# or key to log in with. `:latest` is unaffected either way. See the
+# `run-vm-ssh` recipe comment in the Justfile.
 ARG VM_GATE_SSH
 
 ARG IMAGE_TAG

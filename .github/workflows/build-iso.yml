@@ -235,7 +235,7 @@ jobs:
               ``,
               `Run: ${runUrl}`,
               ``,
-              `The titanoboa live-ISO build failed. Most likely the image does not satisfy titanoboa's ISO contract (would need the \`installer/\` payload-builder fallback) or titanoboa's API shifted (it is mid-revamp; bazzite tracks a fork). See \`docs/CODEMAPS/ci-cd.md\` and \`docs/CODEMAPS/iso-build.md\`.`,
+              `The titanoboa live-ISO build failed. Most likely the \`installer/\` payload no longer satisfies titanoboa's ISO contract, or titanoboa's API shifted (it is mid-revamp; bazzite tracks a fork). See \`docs/CODEMAPS/ci-cd.md\` and \`docs/CODEMAPS/iso-build.md\`.`,
             ].join('\n');
             const { owner, repo } = context.repo;
             const open = await github.rest.issues.listForRepo({ owner, repo, state: 'open', labels: label });

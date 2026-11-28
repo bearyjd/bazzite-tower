@@ -12,7 +12,8 @@ prior worked example of an agent-driven hardware-bug investigation
 Ranked by **Human-Attention-Saved per Unit of Effort** (highest first).
 
 **Status (2026-11-28): items 1–8 resolved. Item 9 (simplification) is in progress:
-#246–#258 are merged and more work remains; see item 9.**
+#246–#255, #257
+and #258 are merged and more work remains; see item 9.**
 
 Two lessons from the completed items still apply:
 
@@ -146,7 +147,7 @@ untracked `.omc/results/item9-proposal-2026-11-27.md`.
 | #253 | stale docs deleted |
 | #254 | Docker repo trimmed to `docker-ce-stable` |
 | #255 | Portmaster spike removed |
-| #256, #257 | policy `sourceCommit` repins |
+| #257 | policy `sourceCommit` repin |
 | #258 | follow-ups |
 
 **Remaining, in progress (not merged):** NVIDIA/greenboot smoke checks, helper
@@ -177,8 +178,8 @@ the legacy profile. Docker itself stays.
   It replaces the Renovate variant sketched in Section 4 of
   `docs/downstream-change-tracking.md`; `renovate.json` disables that package. The
   pin does not decide every build: `base-refresh.yml` passes its own resolved
-  `BASE_IMAGE`. The owner reported that `base-bump.yml` fails with HTTP 403 on its
-  token (not verified here, not known to be fixed).
+  `BASE_IMAGE`. `base-bump.yml`
+  fails with HTTP 403 on its token (seen in the 2026-11-28 scheduled run log).
 - **Splitting `docs/RUNBOOK.md`'s hardware facts into a machine-readable
   ledger:** genuinely nice-to-have (a single grep-able source for "what CPU/
   NVMe/codec is this box" instead of scattered prose), but it's information

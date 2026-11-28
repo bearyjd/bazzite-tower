@@ -252,9 +252,10 @@ that shape for any new hardware investigation.
   watcher was removed. The owner stated on 2026-10-21 that the
   i915 fix is in, so the weekly `base-bump.yml` PRs (`ci/base-bump.sh`) are
   authorized; merge each one only when CI is green and not mid-release, and
-  still do not hand-edit the pin on a hunch. Note: the owner reports `base-bump.yml`
-  currently fails with HTTP 403 on its token (owner-reported, not verified
-  here; not known to be fixed), so bump PRs may not appear.
+  still do not hand-edit the pin on a hunch. Note: the scheduled `base-bump.yml`
+  runs of 2026-10-31 through 2026-11-28 failed at the branch push with HTTP 403
+  (permission denied; read from the run logs with `gh`; no fix is recorded as of
+  2026-11-28), so bump PRs may not appear.
 - **Do not run full container/VM/ISO builds speculatively** — see
   "Verification loop" above for the cheaper alternatives to try first.
 - **`docs/**` changes don't trigger an image rebuild** (`build.yml` has

@@ -607,7 +607,7 @@ backend = ["vfio", "host-netns"]                    # tried in order
 
 ### 5.9 Secrets
 
-- Wi-Fi PSKs and SSH keys for service VMs are `systemd-creds encrypt --with-key=tpm2` blobs in `/var/lib/cloison/credentials/`. TPM2 availability on this laptop is *UNVERIFIED*; the fallback is host-key-only.
+- Wi-Fi PSKs and SSH keys for service VMs are `systemd-creds encrypt --with-key=tpm2` blobs in `/var/lib/cloison/credentials/`. TPM2 availability on this laptop is *UNVERIFIED*; the fallback is host-key-only. (Note added 2026-11-28: that availability statement is superseded. `docs/RUNBOOK.md`, "Boot-chain baseline", records TPM2 present, `tpm0` and `/dev/tpmrm0`, on 2026-11-24. TPM unlock is recorded there as not yet verified, and this `systemd-creds` use is not recorded as tested.)
 - **PCR policy and recovery.** Default: bind to PCR 7 (Secure Boot state) only, never to PCRs that change with every OS upgrade. If unsealing fails after a firmware or Secure Boot change, `cloison creds reseal` re-imports from the owner, using `net import` or a prompt. A host-key-sealed recovery copy exists only if the owner opts in (D12).
 - **Key scope.** One credential per (domain, purpose). The helper's root-owned credential map (§5.11 B1) decides which domain may receive which credential. `cloisond` cannot name an arbitrary credential file.
 - **No leaks through diagnostics.** The helper and `cloisond` run with `LimitCORE=0` and `systemd-coredump` exclusion. Decrypted material lives only in `memfd`/locked memory and is never logged. The journal gets credential ids, never contents.

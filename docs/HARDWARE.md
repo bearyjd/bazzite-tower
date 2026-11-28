@@ -15,8 +15,9 @@ tuning change: see "Hardware-specific tuning" in `CLAUDE.md`.
 
 **Search:** every row starts with its component, so `grep '^| gpu' docs/HARDWARE.md`,
 `grep DISAGREE docs/HARDWARE.md`, `grep STALE docs/HARDWARE.md`. Rows sharing a
-`DISAGREE-n` tag conflict or differ in confidence; `STALE-n` marks text that looks out of
-date. Neither is resolved here.
+`DISAGREE-n` tag conflict or differ in confidence, and none is resolved here. `STALE-n`
+marks text that looks out of date and is still open; a tag is removed once its source is
+corrected or marked superseded, and its number is not reused.
 
 **Short paths** in the setting and source columns: `kargs.d/` =
 `system_files/usr/lib/bootc/kargs.d/`, `modprobe.d/` = `system_files/usr/lib/modprobe.d/`,
@@ -33,7 +34,7 @@ date. Neither is resolved here.
 | cpu/ras | DISAGREE-1: cache attribution needs decoded bank/status and event type; zero EDAC `igen6` counters do not exclude DRAM faults; no decode is quoted there | claimed | build.d/80-ras-microcode.sh | docs/RUNBOOK.md § CPU MCEs and memory evidence |
 | cpu/ras | `rasdaemon` is enabled and `mcelog.service` is masked | configured | build.d/80-ras-microcode.sh | build.d/80-ras-microcode.sh § header comment |
 | cpu/ras | The `mcelog` cache-error trigger tried to offline a CPU | claimed | build.d/80-ras-microcode.sh | build.d/80-ras-microcode.sh § header comment |
-| cpu/ras | STALE-1: the diagnostic sweep still reads the `mcelog` journal although `mcelog` is masked | configured | scripts/tower-diagnostic.sh | scripts/tower-diagnostic.sh § MCE / MEMORY |
+| cpu/ras | The diagnostic sweep reports `ras-mc-ctl` summary and decoded events; it no longer reads the `mcelog` journal | configured | scripts/tower-diagnostic.sh | scripts/tower-diagnostic.sh § MCE / MEMORY |
 | cpu/microcode | Microcode revision 0x28 "was seen on this box" (undated; running revision not recorded since) | claimed | build.d/80-ras-microcode.sh | build.d/80-ras-microcode.sh § header comment |
 | cpu/microcode | Latest Fedora `microcode_ctl` is installed at image build | configured | build.d/80-ras-microcode.sh | docs/RUNBOOK.md § CPU MCEs and memory evidence |
 | cpu/microcode | New microcode early-loads only once the initramfs is regenerated (on a base bump) | claimed | build.d/80-ras-microcode.sh | docs/RUNBOOK.md § CPU MCEs and memory evidence |
@@ -51,7 +52,7 @@ date. Neither is resolved here.
 | gpu/nvidia | Base is `bazzite-nvidia-open` (open kernel modules), switched 2026-08-28 to get the kernel 7.2 i915 fix | configured | .github/base-refresh-policy.json, Containerfile | docs/CODEMAPS/architecture.md § Architecture |
 | gpu/nvidia | NVIDIA driver 610.57.04 | observed 2026-09-07 | none | docs/research/nvidia-modeset-head-flicker-2026-09-07.md § Environment |
 | gpu/nvidia | NVIDIA driver 620.70.06 | observed 2026-11-24 | none | docs/RUNBOOK.md § Known kernel log noise (observed, not faults) |
-| gpu/nvidia | STALE-2: open flavor said to track the New Feature Branch, "currently `610.x`" | claimed | .github/base-refresh-policy.json, Containerfile | README.md § NVIDIA open kernel modules over proprietary |
+| gpu/nvidia | The open flavor tracks NVIDIA's New Feature Branch; it was `610.x` at the 2026-08-28 switch (later driver in the rows above) | claimed | .github/base-refresh-policy.json, Containerfile | README.md § NVIDIA open kernel modules over proprietary |
 | gpu/nvidia | Optimus suspend/resume behaviour of the open modules on this platform: no platform-specific report either way | claimed | .github/base-refresh-policy.json, Containerfile | README.md § NVIDIA open kernel modules over proprietary |
 | gpu/nvidia | `nvAssertFailedNoLog ... PRH failed to update thermal limit` in each of three recent boots; not suspend-related; not investigated | observed 2026-11-24 | none | docs/RUNBOOK.md § Known kernel log noise (observed, not faults) |
 | gpu/nvidia | dGPU drives no physical display output | observed 2026-09-07 | none | docs/research/nvidia-modeset-head-flicker-2026-09-07.md § Environment |
@@ -74,12 +75,12 @@ date. Neither is resolved here.
 | display/i915-resume | Kernel 7.0.9: the same failure also on a runtime-PM display re-enable, without a full suspend | observed 2026-06-20 | .github/base-refresh-policy.json, Containerfile | docs/research/i915-bug-report/REPORT.md § Enriched capture — verify-path stack traces + zeroed PLL (`drm.debug=0x100`, 2026-06-20) |
 | display/i915-resume | Kernel 6.19.11: resume clean | observed 2026-06-27 | .github/base-refresh-policy.json, Containerfile | docs/research/i915-bug-report/COMMENT.md § FOLLOW-UP comment (post after the downgrade, 2026-06-27) |
 | display/i915-resume | Suspected cause is the DPLL-framework series (`1a7fad2aea74`), not bisect-proven | claimed | .github/base-refresh-policy.json, Containerfile | docs/research/i915-bug-report/REPORT.md § Suspected cause (NOT bisect-proven — offered as a lead) |
-| display/i915-resume | STALE-3: "no fix on any 7.x kernel", 6.19.x the only cure (superseded by the 2026-08-28 status) | claimed | .github/base-refresh-policy.json, Containerfile | docs/research/i915-mtl-resume-2026-06-20.md § Executive Summary |
+| display/i915-resume | The 2026-06-20 verdict "no fix on any 7.x kernel", 6.19.x the only cure, is marked superseded in the source (note of 2026-11-28) | claimed | .github/base-refresh-policy.json, Containerfile | docs/research/i915-mtl-resume-2026-06-20.md § Executive Summary |
 | display/i915-resume | Upstream fix `062499cc4813b5a3` is in kernel 7.2 (git ancestry check, not a test on this machine) | claimed | .github/base-refresh-policy.json, Containerfile | docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-08-28.md § What changed since the 2026-08-08 check |
-| display/i915-resume | STALE-4: verdict "stay pinned to `44.20260429` (6.19.11)" (the base moved the same day per the runbook) | claimed | .github/base-refresh-policy.json, Containerfile | docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-08-28.md § Verdict; docs/RUNBOOK.md § Rollback (do this first when a boot goes bad) |
+| display/i915-resume | The verdict "stay pinned to `44.20260429` (6.19.11)" is marked superseded in the source (note of 2026-11-28): the base moved on 2026-08-28 | claimed | .github/base-refresh-policy.json, Containerfile | docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-08-28.md § Verdict |
 | display/i915-resume | Kernel 7.3.4: no recurrence in one 5 s s2idle cycle; longer or lid suspend not verified | observed 2026-11-24 | .github/base-refresh-policy.json, Containerfile | docs/RUNBOOK.md § Known kernel log noise (observed, not faults) |
-| display/i915-resume | STALE-5: README cites `scripts/check-i915-resume-fix.sh` as a weekly timer; no such file is in `scripts/` | claimed | none | README.md § Intel display & suspend stability |
-| display/i915-resume | STALE-6: default pin described as tag `44.20260825`, kernel `7.2.0-ogc6.1`; git history shows the `Containerfile` digest bumped since (2026-11-04) | claimed | .github/base-refresh-policy.json, Containerfile | docs/CODEMAPS/architecture.md § Architecture |
+| display/i915-resume | No automated resume-regression watcher remains (removed 2026-10-10) | configured | none | README.md § Intel display & suspend stability |
+| display/i915-resume | The default `Containerfile` pin is a digest, last changed 2026-11-04 as of 2026-11-28; its tag and kernel are not tracked in the codemap | configured | .github/base-refresh-policy.json, Containerfile | docs/CODEMAPS/architecture.md § Architecture |
 | display/i915-resume | Published-image floor: base `45.20261105`, kernel `7.2.15-ogc1.1.fc45` | configured | .github/base-refresh-policy.json | .github/base-refresh-policy.json § minimumKernel |
 | gpu/guc-stall | 8.12 s stall: `GUC: TLB invalidation response timed out` with the `i915_flip` worker blocked; recovered without GPU hang | observed 2026-08-29 | build.d/86-stall-detect.sh | docs/research/i915-guc-tlb-2026-08-29.md § Symptom on THIS machine — the mild variant |
 | gpu/guc-stall | RC6 residency about 47% of uptime | observed 2026-08-29 | none | docs/research/i915-guc-tlb-2026-08-29.md § Symptom on THIS machine — the mild variant |
@@ -91,7 +92,7 @@ date. Neither is resolved here.
 | gpu/guc-stall | The `performance` platform profile is reported worse (another owner) | claimed | libexec/bazzite-tower-power-tuning | docs/research/i915-guc-tlb-2026-08-29.md § Actionable paths, ranked |
 | gpu/guc-stall | Link between Thunderbolt config-space timeouts and the stall is not established | claimed | none | docs/research/i915-guc-tlb-2026-08-29.md § Thunderbolt correlation — NOT ESTABLISHED |
 | display/flicker | Occasional sweeping horizontal line: no i915 or nvidia error logged, modeset warnings and dGPU power cycling ruled out; cause open | observed 2026-09-07 | scripts/i915-drm-debug-capture.sh | docs/research/nvidia-modeset-head-flicker-2026-09-07.md § What the flicker actually looks like, evidentially |
-| display/flicker | STALE-7: an "ACTIVE EXPERIMENT" section still reads as dGPU pinned awake; Experiment 1 records the pin reverted | claimed | none | docs/research/nvidia-modeset-head-flicker-2026-09-07.md § ACTIVE EXPERIMENT — dGPU pinned awake (started 2026-09-07 23:08:45) |
+| display/flicker | The "ACTIVE EXPERIMENT" (dGPU pinned awake) is marked superseded in the source (note of 2026-11-28); Experiment 1 records the pin reverted | claimed | none | docs/research/nvidia-modeset-head-flicker-2026-09-07.md § ACTIVE EXPERIMENT — dGPU pinned awake (started 2026-09-07 23:08:45) |
 | display/debug | `drm.debug=0x104` costs about 17 MB of journal per day | observed 2026-09-07 | scripts/i915-drm-debug-capture.sh | docs/research/nvidia-modeset-head-flicker-2026-09-07.md § ACTIVE CAPTURE — drm.debug enabled 2026-09-07 23:42 |
 | display/debug | Do not add the VBL bit (`0x20`): the 165 Hz panel would emit about 165 lines per second | claimed | scripts/i915-drm-debug-capture.sh | docs/research/nvidia-modeset-head-flicker-2026-09-07.md § ACTIVE CAPTURE — drm.debug enabled 2026-09-07 23:42 |
 
@@ -195,7 +196,7 @@ date. Neither is resolved here.
 | secureboot/iso | DISAGREE-7: live ISO "verified booting" to KDE under enforcing Secure Boot (commit `1962fcd`; date and machine not stated) | claimed | installer/src/titanoboa_hook_preinitramfs.sh | docs/CODEMAPS/iso-build.md § Status |
 | secureboot/iso | DISAGREE-7: ISO boot gate "NOT RUN" (earlier implementation report, likely stale) | claimed | installer/src/titanoboa_hook_preinitramfs.sh | .claude/PRPs/reports/titanoboa-iso-workflow-report.md § Validation Results |
 | tpm/present | DISAGREE-8: TPM2 present (`tpm0`, `/dev/tpmrm0`) | observed 2026-11-24 | none | docs/RUNBOOK.md § Boot-chain baseline |
-| tpm/present | DISAGREE-8: STALE-9: "TPM2 availability on this laptop is UNVERIFIED" | claimed | none | docs/prp/cloison-kvm-compartments.md § 5.9 Secrets |
+| tpm/present | DISAGREE-8: "TPM2 availability on this laptop is UNVERIFIED" (marked superseded in the source by a note of 2026-11-28 that points to the 2026-11-24 observation) | claimed | none | docs/prp/cloison-kvm-compartments.md § 5.9 Secrets |
 | tpm/keyslot | A TPM2 LUKS token bound to PCR 7 was enrolled on both volumes after the 2026-11-24 run (owner-reported) | claimed | none | docs/RUNBOOK.md § Boot-chain baseline |
 | tpm/unlock | TPM unlock is not yet verified | claimed | none | docs/RUNBOOK.md § Boot-chain baseline |
 | firmware/boot | `/boot` is unencrypted; PCR 7 does not cover initramfs or command line | claimed | none | docs/RUNBOOK.md § Boot-chain baseline |

@@ -181,6 +181,13 @@ class LegacyWiring(unittest.TestCase):
         self.assertNotIn('check "legacy image has no eBPF build manifest"', legacy_branch)
         self.assertEqual(self.e_commits(), {legacy['daemonRpm']['version']: legacy['opensnitchCommit']})
 
+    def test_smoke_daemon_version_case_equals_the_pinned_legacy_rpm(self):
+        # smoke.sh deliberately duplicates the version for its `opensnitchd --version` check; a bump
+        # that misses it should go red offline, not only after an image build.
+        version = json.loads(EBPF_PINS_PATH.read_text())['profiles']['legacy']['daemonRpm']['version']
+        smoke = (ROOT / 'tests/smoke.sh').read_text()
+        self.assertEqual(re.findall(r'^legacy\) opensnitch_version="([^"]+)" ;;$', smoke, re.M), [version])
+
     def e_commits(self):
         return load(EBPF)['LEGACY_RPM_COMMITS']
 
@@ -242,8 +249,11 @@ class LegacyReviewFixes(base.Workdir):
         self.assertIn('.ebpfProgTreeSha256 == "%s"' % LEGACY_PIN['ebpfProgTreeSha256'], branch)
 
     def test_this_file_runs_in_both_build_workflow_blocks_and_is_listed_for_agents(self):
-        build = (ROOT / '.github/workflows/build.yml').read_text()
-        self.assertEqual(build.count('python3 tests/test-snitchwatch-ebpf-legacy.py'), 2)
+        import yaml
+        jobs = yaml.safe_load((ROOT / '.github/workflows/build.yml').read_text())['jobs']
+        for job in ('verify', 'release'):
+            [step] = [s for s in jobs[job]['steps'] if s.get('name') == 'Validate source safety contracts']
+            self.assertEqual(step['run'].splitlines().count('python3 tests/test-snitchwatch-ebpf-legacy.py'), 1, job)
         self.assertIn('python3 tests/test-snitchwatch-ebpf-legacy.py', (ROOT / 'AGENTS.md').read_text())
 
     def assemble_final_check(self):

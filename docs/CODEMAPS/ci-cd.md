@@ -28,6 +28,12 @@ any podman use: the ubuntu-24.04 runner's podman bundle rework switched root
 storage to fuse-overlayfs, which EINVALs the nested `podman pull`'s literal
 `.wh.*` whiteout writes inside the payload build container (issue #47, PR #48).
 
+**Shared steps** in `build.yml`: `Install just` and `Validate source safety
+contracts` are defined once in `verify` (YAML anchors) and aliased in `release`;
+edit the test list there only. Anchors, not a local composite action: nothing new
+is read from the checkout in the signing job. They cannot cross files, so
+`lint.yml` and `base-refresh.yml` keep their own copies.
+
 **Gate ordering** in `build.yml`: both jobs build and run smoke/runtime-systemd
 checks against their own exact local candidates. Before any candidate push, the
 release job queries that immutable local tag's RPM database and creates a
@@ -111,8 +117,8 @@ All stable OCI workflows share `bazzite-tower-stable-writers` with cancellation 
 - `test-rpm-inventory-spdx.sh` — fixture contract for `ci/rpm-inventory-spdx.py`, the standard-library SPDX 2.3 generator (installed-RPM TSV in, deterministic predicate out): deterministic ordering and valid EVRA/SPDX structure, while malformed, empty, and duplicate RPM inventories fail closed.
 - `test-opensnitch-readiness.sh` — behavioral legacy readiness/dispatch tests. `test-snitchwatch-system.sh` covers read-only system preflight and transactional migration, refusal and rollback with fixtures; `test-snitchwatch-image-build.py` covers selector/refusal and immutable artifact/overlay provenance. `test-snitchwatch-image-build-daemon.py` checks the separate patched-daemon source/patch/build inventory and actual installed-binary identity. Both verify/release jobs run these checks. `test-snitchwatch-daemon-patch.sh` (own workflow, above) is the only place the patch's Go and C harness tests run. None of these checks exercise a GUI or prove NFQUEUE/SELinux behavior.
 - `test-docker-libvirt-forwarding.sh` — hard mocked contract: exact `virbr0` `192.168.122.0/24` / `wlp9s0f0` stateful tagged rule pair, multi-NAT discovery, idempotence, discovery failures, and safe stale-rule pruning that leaves unowned rules untouched. `test-docker-libvirt-forwarding-hooks.sh` verifies the trigger contracts (libvirt path unit + service, no libvirt hook, NetworkManager dispatcher, Docker drop-in). `test-docker-libvirt-forwarding-integration.sh` is a separate privileged, opt-in host probe because nested Docker firewall support is runner-dependent.
-- `test-docker-ce-gpg-pin.sh` — Docker CE key pin: static checks (comments stripped) plus functional cases with throwaway keys and no network (match passes; wrong, short and off-by-one pins, a two-key file, empty/garbage/missing files fail; `$HOME/.gnupg` untouched). Listed in `build.yml` (both lists), `base-refresh.yml`
-- `test-snitchwatch-deny.py` (deny opt-in helper, fake root, no systemd), `test-repin-snitchwatch.py` (`ci/repin-snitchwatch.py` against throwaway git repos), `test-endpoint-events-packages.py` (`build.d/64-endpoint-events-packages.sh` with PATH shims), `test-agent-token-report.py` (synthetic logs) and `test-titanoboa-pin.sh` (Justfile `titanoboa_rev` is a pinned SHA) — hermetic, no network/root. Listed in `build.yml` (both lists) only; not in `just test-ci` (ci/base tests only). The `verify` and `release` jobs install the same pinned `just` as `lint.yml`, which `test-agent-token-report.py` needs
+- `test-docker-ce-gpg-pin.sh` — Docker CE key pin: static checks (comments stripped) plus functional cases with throwaway keys and no network (match passes; wrong, short and off-by-one pins, a two-key file, empty/garbage/missing files fail; `$HOME/.gnupg` untouched). Listed in `build.yml` (both jobs), `base-refresh.yml`
+- `test-snitchwatch-deny.py` (deny opt-in helper, fake root, no systemd), `test-repin-snitchwatch.py` (`ci/repin-snitchwatch.py` against throwaway git repos), `test-endpoint-events-packages.py` (`build.d/64-endpoint-events-packages.sh` with PATH shims), `test-agent-token-report.py` (synthetic logs) and `test-titanoboa-pin.sh` (Justfile `titanoboa_rev` is a pinned SHA) — hermetic, no network/root. Listed in `build.yml` (both jobs) only; not in `just test-ci` (ci/base tests only). The `verify` and `release` jobs install the same pinned `just` as `lint.yml`, which `test-agent-token-report.py` needs
 
 ## Snitchwatch VM evidence scope
 

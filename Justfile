@@ -2,7 +2,7 @@ image_name := "bazzite-tower"
 # titanoboa commit used by build-iso-live; bump deliberately after review.
 titanoboa_rev := "5c457c3d0518bd17e754be0fd98a60d29d26abb4"
 export default_tag := env("DEFAULT_TAG", "latest")
-export bib_image := env("BIB_IMAGE", "quay.io/centos-bootc/bootc-image-builder@sha256:4d8a0d9d173a9f450ff42d70777e1e0a6681a68f5c0f5084b65222eceb1f4d05")
+export bib_image := env("BIB_IMAGE", "quay.io/centos-bootc/bootc-image-builder@sha256:a829b782ecee4764edcac472d5672a76f20002143618fcfbd17dc1cc7319e642")
 
 alias build-vm := build-qcow2
 alias rebuild-vm := rebuild-qcow2
@@ -120,24 +120,6 @@ build-snitchwatch-system-vm $target_image=("localhost/" + image_name) $tag="snit
     set -euo pipefail
     podman build --build-arg FIREWALL_DAEMON=opensnitch --build-arg SNITCHWATCH_BRIDGE=system \
         --build-arg IMAGE_TAG=snitchwatch-system --build-arg VM_GATE_SSH=1 --pull=newer --tag "${target_image}:${tag}" .
-
-# Build the Portmaster VM spike. It is deliberately not the default image and
-# its service stays disabled: boot only its qcow2 in a disposable VM first.
-[group('Build')]
-build-portmaster-spike $target_image=image_name $tag="portmaster-spike":
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    BUILD_ARGS=("--build-arg" "FIREWALL_DAEMON=portmaster" "--build-arg" "VM_GATE_SSH=1")
-    if [[ -z "$(git status -s)" ]]; then
-        BUILD_ARGS+=("--build-arg" "SHA_HEAD_SHORT=$(git rev-parse --short HEAD)")
-    fi
-
-    podman build \
-        "${BUILD_ARGS[@]}" \
-        --pull=newer \
-        --tag "${target_image}:${tag}" \
-        .
 
 # Smoke-test a built image offline (no VM) — same assertions as the CI gate
 [group('Build')]
@@ -297,8 +279,10 @@ build-qcow2 $target_image=("localhost/" + image_name) $tag=default_tag: && (_bui
 
 # Build a bootable live installer ISO with titanoboa (the working ISO path).
 # Builds the installer/ payload image FROM the base, then feeds it to titanoboa.
-# Needs sudo + KVM + tens of GB free. UNVERIFIED first cut — expect a few
-# build/spike iterations. The produced ISO lands in ./output/.
+# Needs sudo + KVM + tens of GB free. Verified: the live ISO booted to the KDE
+# desktop under enforcing Secure Boot on 2026-06-04; installing to disk is not
+# recorded as verified (docs/CODEMAPS/iso-build.md). The produced ISO lands
+# in ./output/.
 [group('Build Virtal Machine Image')]
 build-iso-live $base_image=("ghcr.io/bearyjd/" + image_name) $tag=default_tag:
     #!/usr/bin/env bash
@@ -401,9 +385,8 @@ spawn-vm rebuild="0" type="qcow2" ram="6G":
       -i ./output/**/*.{{ type }}
 
 # Boot a login/SSH-capable qcow2 VM for interactive testing (e.g. the
-# Portmaster spike gate) -- see docs/research/portmaster-bootc-spike.md's
-# "VM-gate SSH" section. Requires target_image:tag to already be built with
-# --build-arg VM_GATE_SSH=1 (build-portmaster-spike already does this) --
+# snitchwatch-system VM gate). Requires target_image:tag to already be built
+# with --build-arg VM_GATE_SSH=1 (build-snitchwatch-system-vm already does this) --
 # without it sshd.socket is never enabled and this recipe boots a VM you
 # cannot reach. Uses disk_config/vm-test.toml, not disk.toml (which is what
 # ships and what the ThinkPad boots and which has neither a user nor sshd),
@@ -413,7 +396,7 @@ spawn-vm rebuild="0" type="qcow2" ram="6G":
 # qemux/qemu docker wrapper has a qcow2 GPT-probing bug on this host) and
 # spawn-vm (systemd-vmspawn's --network-user-mode has no port-forward option,
 # and its --vsock + systemd-ssh-proxy path failed empirically) -- both
-# documented in the research note above.
+# documented here.
 #
 # Deliberately non-secure-boot OVMF: a hand-rolled copy of the *.secboot.
 # OVMF_VARS template is not pre-enrolled with the shim/kernel trust chain
@@ -433,7 +416,7 @@ spawn-vm rebuild="0" type="qcow2" ram="6G":
 # that is normal, not a hang -- watch ${KEYDIR}/serial.log if it's ever
 # unclear which one you're looking at.
 [group('Run Virtal Machine')]
-run-vm-ssh $target_image=("localhost/" + image_name) $tag="portmaster-spike" $ssh_port="2222":
+run-vm-ssh $target_image=("localhost/" + image_name) $tag="snitchwatch-system-vm" $ssh_port="2222":
     #!/usr/bin/env bash
     set -euo pipefail
 

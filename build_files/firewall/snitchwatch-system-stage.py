@@ -95,7 +95,8 @@ def children(parent, proc=Path('/proc')):
     for entry in proc.iterdir():
         if entry.name.isdigit():
             try:
-                fields = (entry / 'stat').read_text().rsplit(')', 1)[1].split()
+                # Bytes, as in unpriv.py: a non-UTF-8 comm must not abort the scan from run_unprivileged's finally.
+                fields = (entry / 'stat').read_bytes().rsplit(b')', 1)[1].split()
             except (FileNotFoundError, ProcessLookupError, IndexError):
                 continue
             if int(fields[1]) == parent:

@@ -7,7 +7,7 @@
 ## Accepted products and upstream base refresh
 
 `.github/base-refresh-policy.json` pins both accepted product profiles to
-`dba334c2352f33d106faaa2499c2788b5890da29`. Legacy publishes `:stable` and
+`f400b40fcba875bd6f69cd5f6d3c96205de81f91`. Legacy publishes `:stable` and
 compatibility `:latest` with `IMAGE_TAG=latest`; reviewed r16.1 system publishes
 only `:snitchwatch-system`. Historically, the r16.1 policy transition followed protected
 promotion and independent destination signature/SPDX checks. Host runtime
@@ -153,18 +153,17 @@ carry, because line ranges drift and filenames do not.
 | `15-signature-policy.sh` | migrates the global policy default to `reject`, adds a Docker-only empty-scope compatibility fallback if absent, merges the repository-scoped cosign `sigstoreSigned` rule, and installs sigstore attachments without erasing unrelated explicit policy rules |
 | `20-dev-tooling.sh` | dnf: android-tools, ccache, flatpak-builder, podman-machine/tui, rclone, restic, zsh |
 | `22-python-qt.sh` | dnf: python3-pyside6 (no weak deps) so the system `python3` can run Kirigami apps; fails the build if the transaction changes or removes any already-installed `qt6-*` package (Qt private-API skew guard) |
-| `30-docker-ce.sh` | fetch the Docker CE key over https, verify it with `build_files/lib/verify-gpg-key.sh` (exactly one key, full-fingerprint pin `DOCKER_GPG_FPR`; a mismatch fails the build) and install it to `/etc/pki/rpm-gpg/RPM-GPG-KEY-docker-ce`; write inert `docker-ce.repo` (every section enabled=0, local `gpgkey=file://`, gpgcheck=1); remove `podman-docker`; install via `--enablerepo=docker-ce-stable`, including explicit `iptables` for the Docker/libvirt forwarding helper |
+| `30-docker-ce.sh` | fetch the Docker CE key over https, verify it with `build_files/lib/verify-gpg-key.sh` (exactly one key, full-fingerprint pin `DOCKER_GPG_FPR`; a mismatch fails the build) and install it to `/etc/pki/rpm-gpg/RPM-GPG-KEY-docker-ce`; write inert `docker-ce.repo` (only `[docker-ce-stable]`, enabled=0, local `gpgkey=file://`, gpgcheck=1); remove `podman-docker`; install via `--enablerepo=docker-ce-stable`, including explicit `iptables` for the Docker/libvirt forwarding helper |
 | `40-sysusers-fixup.sh` | **generic** orphan strip (keep only shadow/gshadow lines with a matching passwd/group) -> `systemd-sysusers` -> guarded `groupadd -r qemu` + `useradd qemu` + **`groupadd -r docker`**. Fixes virtqemud + docker.socket "Unknown group" boot failures. The most fragile piece; kept isolated on purpose |
-| `50-docker-networking.sh` | intentional no-op: `ujust enable-docker` creates the Docker-only `iptable_nat` modules-load file locally |
 | `60-libvirt-services.sh` | mask `libvirtd.service`; enable `virtqemud/virtnetworkd/virtnodedevd/virtnwfilterd/virtstoraged/virtproxyd.socket`; explicitly disable Docker service/socket; default NAT net autostart symlink (virsh can't run at build time); polkit rule moved to `system_files/usr/share/polkit-1/rules.d/49-bazzite-tower-libvirt-manage.rules` (manage = `AUTH_ADMIN_KEEP`, nothing written here); enable `bazzite-tower-firstboot.service` (kvm/libvirt only); enable `docker-libvirt-forwarding.path` / `.timer` |
 | `62-host-services.sh` | enable `tailscaled.service` (no baked node identity or auth key; the operator runs `tailscale up`); explicitly disable `waydroid-container.service` so Waydroid stays a per-host choice |
 | `64-endpoint-events-packages.sh` | dnf: rsyslog, rsyslog-mmjsonparse, rsyslog-gnutls for the opt-in Vigie endpoint-event feed; explicitly `systemctl disable` every unit those RPMs ship (no mask, no `|| true`), fails if `rsyslog.service` is absent or any unit is still enabled. Tested with PATH shims in `tests/test-endpoint-events-packages.py` |
-| `70-guards-monitoring.sh` | Wi-Fi guard + SMART, opt-in Cockpit; install bpftool/sysstat/igt-gpu-tools/trace-cmd, explicitly disable sysstat.service + collect/summary/rotate timers and trace-cmd.service, retain sysstat.sleep bytes but force0644 to prevent unconditional suspend collection (intentional RPM mode override) |
+| `70-guards-monitoring.sh` | Wi-Fi guard + SMART, opt-in Cockpit; install bpftool/sysstat/igt-gpu-tools/trace-cmd, explicitly disable sysstat.service + collect/summary/rotate timers and trace-cmd.service, retain sysstat.sleep bytes but force 0644 to prevent unconditional suspend collection (intentional RPM mode override) |
 | `80-ras-microcode.sh` | dnf rasdaemon (enable); **mask `mcelog.service`**; dnf microcode_ctl (latest) |
 | `86-stall-detect.sh` | enable `bazzite-tower-stall-detect.service`: samples `CLOCK_MONOTONIC` and on a gap records which kernel workers sat in D state (the i915 GuC TLB-invalidation freeze leaves no watchdog trace) |
 | `90-power-thermal.sh` | dnf thermald (enable); enable `bazzite-tower-power-tuning.service` (balanced EPP + platform-profile). SOF audio: **no install** — bypassed via the `dsp_driver=1` karg |
-| `95-firewall.sh` | Firewall selector. Default `opensnitch`: pinned v1.8.0 RPM extraction, Snitchwatch config + enablement. `SNITCHWATCH_BRIDGE=system` opts into the pinned native bridge/system overlay; legacy remains default. `FIREWALL_DAEMON=portmaster` is a disabled VM spike, sourcing `../firewall/portmaster.sh`: source-build of the exact Portmaster v2.2.1 commit, direct core (no updater/bootstrapper), config pinned from `/usr` via `BindReadOnlyPaths=`, Go toolchain removed after build, OpenSnitch masked. Build with `just build-portmaster-spike`; never a default image |
-| `97-vm-gate-ssh.sh` | `VM_GATE_SSH=1` (off by default, `:latest` unaffected): enables `sshd.socket` so VM-gate testing (`just run-vm-ssh`) can SSH in instead of needing a GUI console. `build-portmaster-spike` already passes this build-arg |
+| `95-firewall.sh` | Firewall selector. Default `opensnitch`: pinned v1.8.0 RPM extraction, Snitchwatch config + enablement. `SNITCHWATCH_BRIDGE=system` opts into the pinned native bridge/system overlay; legacy remains default. Any other `FIREWALL_DAEMON` value fails the build (the Portmaster spike was removed) |
+| `97-vm-gate-ssh.sh` | `VM_GATE_SSH=1` (off by default, `:latest` unaffected): enables `sshd.socket` so VM-gate testing (`just run-vm-ssh`) can SSH in instead of needing a GUI console. `build-snitchwatch-system-vm` already passes this build-arg |
 | `98-rebrand-motd.sh` | overwrites the identity fields (`image-name`/`image-vendor`/`image-ref`/`image-tag`/`image-branch`) in `/usr/share/ublue-os/image-info.json` from the upstream base's own identity to `bazzite-tower`'s — the login MOTD template reads this file directly, so left unmodified it always claims the machine is running the upstream base image. `image-tag`/`image-branch` come from the `IMAGE_TAG` build-arg (Containerfile `ARG IMAGE_TAG=latest`, CI passes `latest`/`latest-kernel`/`snitchwatch-system` per matrix leg — a `:latest-kernel` machine's MOTD would otherwise wrongly claim `:latest`) |
 | `99-cleanup.sh` | `dnf clean all` |
 
@@ -222,21 +221,16 @@ toolchain NEVRAs, compile-stage RPM inventory sha256 (compile-stage-reported, in
 missing/nonregular/non-BPF object and, for system, unless the manifest kernel is
 the image's single `/usr/lib/modules/*` release, its config sha256 matches that
 kernel's `config`, and every on-disk object hash matches (legacy: also unless the manifest commit is the pinned v1.8.0
-commit and it records the pinned 1.8.0 daemon RPM (name, version, release, sha256) and the pinned tree sha; the helper does not verify the RPM itself, `check-rpm` at build time is the binding); smoke repeats these with `jq`/`sha256sum`. The portmaster VM spike has
-no OpenSnitch, so `95-firewall.sh` drops the staged modules and manifest there. This is not proof that probes load on the running
+commit and it records the pinned 1.8.0 daemon RPM (name, version, release, sha256) and the pinned tree sha; the helper does not verify the RPM itself, `check-rpm` at build time is the binding); smoke repeats these with `jq`/`sha256sum`. This is not proof that probes load on the running
 kernel; the daemon falls back to `/proc` silently, so `ProcMonitorMethod: ebpf` is judged by `bazzite-tower-opensnitch-ebpf-check --runtime` (in readiness and `tower-health`).
 Failure modes (deliberate, fail-closed; there is no degrade path): every legacy
 image (`:latest`, `:latest-kernel`, safe-pin) now FAILS the build when its base
 lacks a `kernel-devel` matching its `kernel-core` (the `ebpf-kernel` stage
 refuses), so the weekly `base-bump.yml` PRs are exposed to this and a base-bump
-build is expected to fail loudly there rather than ship stale objects. A
-`FIREWALL_DAEMON=portmaster` build still runs the `ebpf-legacy-*` stages (it needs
-that `kernel-devel` and a GitHub fetch of the pinned OpenSnitch commit) and then
-discards the modules, which the portmaster spike does not use.
-Offline tests: `tests/test-snitchwatch-ebpf.py` (guard fixtures, pins, tree hash,
+build is expected to fail loudly there rather than ship stale objects. Offline tests: `tests/test-snitchwatch-ebpf.py` (guard fixtures, pins, tree hash,
 header tar, handoff/compare, manifest, image check) and
 `tests/test-snitchwatch-ebpf-legacy.py` (legacy pins/pairing, RPM pin and query
-format, prep source-pin, assembly output shape, wiring), and
+format, the RPM pin's deliberate copies in 95-firewall.sh/ebpf.py/ebpf-check/smoke.sh agreeing with the pins, the system daemon version in smoke.sh agreeing with the daemon pins, prep source-pin, assembly output shape, wiring), and
 `tests/test-snitchwatch-resources.py` (ELF fixtures, interval accounting).
 
 Only the system candidate changes the image-intent OpenSnitch address to
@@ -281,8 +275,8 @@ The pristine bridge release/repro
 path and unchanged upstream dependency-list cmp remain independent.
 
 `snitchwatch-system-stage.py` invokes the pinned upstream scanner stage script
-for exactly two0755 executables, one session-bus activation file, the unchanged
-auth_admin polkit action and root0700 tmpfiles definition, then installs
+for exactly two 0755 executables, one session-bus activation file, the unchanged
+auth_admin polkit action and root 0700 tmpfiles definition, then installs
 scanner license/provenance receipts under `/usr/share`. The system verifier's
 exact 42-file inventory binds those inputs, patch/evidence and both ELF hashes;
 it refuses persistent scanner systemd service/timer/socket activation. Four more
@@ -293,7 +287,7 @@ hardens fixed external primitives (bounded/status-checked output, trusted PATH,
 stable locale, process-group cleanup coordinated with the540s root watchdog)
 and refuses unsafe existing private state/database/sidecars. It does not run
 scans or repair host state. Smoke adds runtime linker/pkexec and legacy-exclusion
-assertions; the boot gate requires tmpfiles-provisioned root:root0700 state.
+assertions; the boot gate requires tmpfiles-provisioned root:root 0700 state.
 `tests/test-snitchwatch-image-build.py` covers negative inventory, evidence,
 source-patch and environment-override cases. These checks do not establish actual root authorization, SELinux,
 AI export or owner scan behavior (laptop testing is not a gate before a policy
@@ -326,7 +320,6 @@ or daemon `snitchwatch-system-daemon-verify.py` and rerunning relevant tests.
 `just build-snitchwatch-system-vm` additionally opts into `VM_GATE_SSH=1` for a
 disposable VM. Fresh build/first-boot/SELinux evidence remains distinct from
 the [historical bridge tests](../research/snitchwatch-system-bridge.md).
-
 
 ## Verified by
 

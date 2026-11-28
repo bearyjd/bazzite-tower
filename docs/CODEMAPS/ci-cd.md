@@ -28,6 +28,13 @@ any podman use: the ubuntu-24.04 runner's podman bundle rework switched root
 storage to fuse-overlayfs, which EINVALs the nested `podman pull`'s literal
 `.wh.*` whiteout writes inside the payload build container (issue #47, PR #48).
 
+**Shared steps** in `build.yml`: `Install just` and `Validate source safety
+contracts` are defined once in `verify` (YAML anchors) and aliased in `release`;
+edit the test list there only. Anchors, not a local composite action: nothing new
+is read from the checkout in the signing job. They cannot cross files, so
+`lint.yml` keeps its own `Install just`; `base-refresh.yml` runs its own,
+smaller accepted-source list.
+
 **Gate ordering** in `build.yml`: both jobs build and run smoke/runtime-systemd
 checks against their own exact local candidates. Before any candidate push, the
 release job queries that immutable local tag's RPM database and creates a
@@ -44,7 +51,7 @@ auto-closes — each leg's labelled tracking issue, independently of whether
 `base-refresh.yml` permits missing-stable initialization only through the
 reviewed, API-verified run2/attempt1 recovery described below; other missing
 baselines hold for independently reviewed recovery. It reads `.github/base-refresh-policy.json`: both product
-profiles pin reviewed source `dba334c2352f33d106faaa2499c2788b5890da29`.
+profiles pin reviewed source `f400b40fcba875bd6f69cd5f6d3c96205de81f91`.
 Legacy retains `IMAGE_TAG=latest`; system retains
 `IMAGE_TAG=snitchwatch-system`. Source SHA/tree/cleanliness and profile contracts
 are checked before the build; independent validation checks image/RPM/SPDX
@@ -93,10 +100,9 @@ fabricated signed base-refresh provenance.
 
 All stable OCI workflows share `bazzite-tower-stable-writers` with cancellation disabled. The r13 candidate/promoter pipeline (`r13-candidate.yml`, `release.yml`, `ci/r13-candidate-data.py`, `docs/r13-publication.md`) was retired on 2026-11-27; `ci/r13-publication.py` remains as the read-only gate library imported by `ci/base-refresh.py`.
 
-
-
 ## Test scripts (`tests/`)
 
+- `test-build-workflow-job-names.py` — the `notify` lookup matches the `release` job name, and the `release` job's aliased source-safety step has no `if` or `continue-on-error`.
 - `test-r13-publication.py` — digest, bounded-read, duplicate-JSON, output-injection and OCI tamper refusals, absence of the retired pipeline entrypoints, and the `build.yml` privilege boundaries; actual PR-head proof rejects synthetic-merge/missing identities and boot PR tokens cannot write issues. Offline fixtures only.
 
 - `test-snitchwatch-image-stages.py` — H1 stage split: Containerfile stage names/FROM chain, no bridge build in the ancestry of scanner/daemon/assembly, the sibling `snitchwatch-bridge-rebuild` (same build lines and paths as the bridge stage, ancestor of nothing, tarball-only handoff) and assembly's byte comparison of the two tarballs before use (`handoff.py compare-bridge`, behavioural: identical/one byte/extra or missing member/links/special files), `stage.py` deriving `reproducible`, `--network=none` only and always on the scanner/bridge/bridge-rebuild/assembly RUNs (exact offline/online stage sets), the bridge stage's offline probe first, allowlisted fresh `CARGO_HOME`, exported `CARGO_NET_OFFLINE` and offline fetch preflight, exact `COPY --from` handoffs, assembly tooling only from `ctx`/the re-hashed prep checkout, no CI layer/remote cache; behavioural handoff allowlist/merge/network-probe and unprivileged bridge-execution tests. Both Validate source safety contracts blocks run it.
@@ -106,13 +112,13 @@ All stable OCI workflows share `bazzite-tower-stable-writers` with cancellation 
   validation jobs run it. `just snitchwatch-gate` snapshots exact inputs and
   retains per-check logs/hashes; offline PASS leaves runtime UNVERIFIED.
 
-- `smoke.sh` — offline, `podman run -i <img> bash -s <`. Asserts the virtualisation and monitoring intent plus Docker/Cockpit/Waydroid disabled by default, a baked Docker group without user membership, Cockpit's loopback drop-in, and the reporting-only health helper. It retains the existing firewall, kernel-argument, firmware, and desktop contracts; reports every failure, not just the first.
+- `smoke.sh` — offline, `podman run -i <img> bash -s <`. Asserts the virtualisation and monitoring intent plus Docker/Cockpit/Waydroid disabled by default, a baked Docker group without user membership, Cockpit's loopback drop-in, the reporting-only health helper, and two base-image contracts, both on disk only: NVIDIA — the module's vermagic names the image's one kernel, `nvidia-smi` is on PATH with every library `ldd` lists resolved, and `/usr/lib64/libnvidia-ml.so.1` (which it dlopens) resolves to a file (`nvidia-smi` is never run, NVML is never opened, no kernel module is loaded); greenboot — packages and executable present, healthcheck and rollback-trigger units enabled, a link under `/etc/systemd/system`, resolving to the shipped unit file, for each unit named by `WantedBy=`/`RequiredBy=` in each shipped unit's `[Install]` (a unit naming none fails), and the same for the healthcheck wanted by `multi-user.target`. Which units the rollback trigger names is upstream's choice and is not pinned; no rollback is exercised. It retains the existing firewall, kernel-argument, firmware, and desktop contracts; reports every failure, not just the first.
 - `boot-check.sh` — runtime, inside the booted image. HARD = qemu user resolves, virtqemud/virtnetworkd active, `virsh -c qemu:///system` connects, wifi-guard active + not-failed, optional Docker/Cockpit/Waydroid services disabled, and no SOF storm in the boot journal. SOFT (container limits) = NetworkManager and firstboot.
 - `test-rpm-inventory-spdx.sh` — fixture contract for `ci/rpm-inventory-spdx.py`, the standard-library SPDX 2.3 generator (installed-RPM TSV in, deterministic predicate out): deterministic ordering and valid EVRA/SPDX structure, while malformed, empty, and duplicate RPM inventories fail closed.
 - `test-opensnitch-readiness.sh` — behavioral legacy readiness/dispatch tests. `test-snitchwatch-system.sh` covers read-only system preflight and transactional migration, refusal and rollback with fixtures; `test-snitchwatch-image-build.py` covers selector/refusal and immutable artifact/overlay provenance. `test-snitchwatch-image-build-daemon.py` checks the separate patched-daemon source/patch/build inventory and actual installed-binary identity. Both verify/release jobs run these checks. `test-snitchwatch-daemon-patch.sh` (own workflow, above) is the only place the patch's Go and C harness tests run. None of these checks exercise a GUI or prove NFQUEUE/SELinux behavior.
 - `test-docker-libvirt-forwarding.sh` — hard mocked contract: exact `virbr0` `192.168.122.0/24` / `wlp9s0f0` stateful tagged rule pair, multi-NAT discovery, idempotence, discovery failures, and safe stale-rule pruning that leaves unowned rules untouched. `test-docker-libvirt-forwarding-hooks.sh` verifies the trigger contracts (libvirt path unit + service, no libvirt hook, NetworkManager dispatcher, Docker drop-in). `test-docker-libvirt-forwarding-integration.sh` is a separate privileged, opt-in host probe because nested Docker firewall support is runner-dependent.
-- `test-docker-ce-gpg-pin.sh` — Docker CE key pin: static checks (comments stripped) plus functional cases with throwaway keys and no network (match passes; wrong, short and off-by-one pins, a two-key file, empty/garbage/missing files fail; `$HOME/.gnupg` untouched). Listed in `build.yml` (both lists), `base-refresh.yml`
-- `test-snitchwatch-deny.py` (deny opt-in helper, fake root, no systemd), `test-repin-snitchwatch.py` (`ci/repin-snitchwatch.py` against throwaway git repos), `test-endpoint-events-packages.py` (`build.d/64-endpoint-events-packages.sh` with PATH shims), `test-agent-token-report.py` (synthetic logs) and `test-titanoboa-pin.sh` (Justfile `titanoboa_rev` is a pinned SHA) — hermetic, no network/root. Listed in `build.yml` (both lists) only; not in `just test-ci` (ci/base tests only). The `verify` and `release` jobs install the same pinned `just` as `lint.yml`, which `test-agent-token-report.py` needs
+- `test-docker-ce-gpg-pin.sh` — Docker CE key pin: static checks (comments stripped) plus functional cases with throwaway keys and no network (match passes; wrong, short and off-by-one pins, a two-key file, empty/garbage/missing files fail; `$HOME/.gnupg` untouched). Listed in `build.yml` (both jobs), `base-refresh.yml`
+- `test-snitchwatch-deny.py` (deny opt-in helper, fake root, no systemd), `test-repin-snitchwatch.py` (`ci/repin-snitchwatch.py` against throwaway git repos), `test-endpoint-events-packages.py` (`build.d/64-endpoint-events-packages.sh` with PATH shims), `test-agent-token-report.py` (synthetic logs) and `test-titanoboa-pin.sh` (Justfile `titanoboa_rev` is a pinned SHA) — hermetic, no network/root. Listed in `build.yml` (both jobs) only; not in `just test-ci` (ci/base tests only). The `verify` and `release` jobs install the same pinned `just` as `lint.yml`, which `test-agent-token-report.py` needs
 
 ## Snitchwatch VM evidence scope
 
@@ -152,13 +158,11 @@ SSH gate. Neither recipe publishes an image or installs a GUI.
 `just run-vm-qcow2`, `just spawn-vm`, `just build-iso-live` (payload + titanoboa
 ISO), `just check`/`lint`/`format`.
 
-
-
 ## OpenSnitch resource and eBPF packaging fixtures
 
-The source-contract gates in `build.yml` (legacy and system candidate) and
-`base-refresh.yml` run `python3 tests/test-snitchwatch-resources.py` alongside
-the daemon/image fixtures. It checks interval CPU accounting using monotonic
+The source-contract gates in `build.yml` (the `verify` and `release` jobs) run
+`python3 tests/test-snitchwatch-resources.py` alongside the daemon/image
+fixtures; `base-refresh.yml` does not run it. It checks interval CPU accounting using monotonic
 elapsed time, RSS/thread series, identity changes, missing/permission/timeouts,
 and rejects absent/nonregular/wrong-format BPF object fixtures. It also executes
 the RUNBOOK backup/trap/editor sequence with recording command doubles,

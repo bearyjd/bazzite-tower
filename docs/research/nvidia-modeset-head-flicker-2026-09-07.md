@@ -313,6 +313,10 @@ here is already established.
 
 ## ACTIVE EXPERIMENT — dGPU pinned awake (started 2026-09-07 23:08:45)
 
+> **Superseded (note added 2026-11-28).** Not a running experiment. "Experiment 1"
+> above records the pin reverted to `auto` at 23:12 the same day, and its result. This
+> section is kept as written at the start of the test.
+
 **Change applied (runtime only, does NOT survive reboot):**
 
 ```bash

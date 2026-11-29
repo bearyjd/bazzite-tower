@@ -346,7 +346,7 @@ upgrades retain the policy in `/etc`.
 
 Three channels use the same `Containerfile`, with separate accepted product
 profiles. `.github/base-refresh-policy.json` freezes the product source at
-`f400b40fcba875bd6f69cd5f6d3c96205de81f91`.
+`a132fd8ee3ee4e24aa9bc435b93052ae7e55cc13`.
 
 Historically, the r16.1 policy transition merged only after protected
 fixed-digest promotion and independent destination signature/SPDX checks. Host

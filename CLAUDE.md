@@ -34,7 +34,7 @@ any of it.
 | `just build-iso-live` | Build the `installer/` payload + titanoboa live/installer ISO → `./output/` (VERIFIED for live boot only: the live ISO booted to the KDE desktop under enforcing Secure Boot on 2026-06-04, PR #15; installing to disk is not recorded as verified; see `docs/CODEMAPS/iso-build.md`) |
 | `just lint` | `shellcheck` every `*.sh` in the repo |
 | `just lint-containerfile [file]` | `hadolint` the `Containerfile` (or the given file) via a digest-pinned container — seconds, no image build. Run it after any `Containerfile` edit; it is **not** a CI gate |
-| `just format` | `shfmt --write` every `*.sh` — **not** a required gate; do not run it over existing files (see "Code style") |
+| `just format` | `shfmt --write` the `*.sh` files under `build_files/`, `scripts/` and `installer/` only — **not** a required gate; do not run it over existing files (see "Code style") |
 | `just test-snitchwatch-daemon-patch` | Apply the pinned OpenSnitch patch to upstream and run its Go tests (with `-race`) and C harness tests in throwaway containers (network to fetch, `--network=none` to test). No image build; minutes. Run it after touching `build_files/firewall/snitchwatch-system-daemon-*`. CI runs it as `snitchwatch-daemon-patch.yml` (path-filtered, not required) |
 | `just build-snitchwatch-system[-vm]` | Build the opt-in system-bridge candidate image locally (`-vm` adds the disposable SSH gate); same caveats as `just build` |
 | `just snitchwatch-gate [args]` | Offline fixture checks with hashed inputs and retained evidence; no runtime claim |
@@ -252,9 +252,10 @@ that shape for any new hardware investigation.
   watcher was removed. The owner stated on 2026-10-21 that the
   i915 fix is in, so the weekly `base-bump.yml` PRs (`ci/base-bump.sh`) are
   authorized; merge each one only when CI is green and not mid-release, and
-  still do not hand-edit the pin on a hunch. Note: the owner reports `base-bump.yml`
-  currently fails with HTTP 403 on its token (owner-reported, not verified
-  here; not known to be fixed), so bump PRs may not appear.
+  still do not hand-edit the pin on a hunch. Note: the scheduled `base-bump.yml`
+  runs of 2026-10-31 through 2026-11-28 failed at the branch push with HTTP 403
+  (permission denied; read from the run logs with `gh`; no fix is recorded as of
+  2026-11-28), so bump PRs may not appear.
 - **Do not run full container/VM/ISO builds speculatively** — see
   "Verification loop" above for the cheaper alternatives to try first.
 - **`docs/**` changes don't trigger an image rebuild** (`build.yml` has

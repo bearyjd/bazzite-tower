@@ -188,6 +188,12 @@ class LegacyWiring(unittest.TestCase):
         smoke = (ROOT / 'tests/smoke.sh').read_text()
         self.assertEqual(re.findall(r'^legacy\) opensnitch_version="([^"]+)" ;;$', smoke, re.M), [version])
 
+    def test_smoke_daemon_version_case_equals_the_pinned_system_daemon(self):
+        # Same duplication for the source-built system daemon.
+        version = json.loads((FACTORY / 'snitchwatch-system-daemon-pins.json').read_text())['daemonVersion']
+        smoke = (ROOT / 'tests/smoke.sh').read_text()
+        self.assertEqual(re.findall(r'^system\) opensnitch_version="([^"]+)" ;;$', smoke, re.M), [version])
+
     def e_commits(self):
         return load(EBPF)['LEGACY_RPM_COMMITS']
 

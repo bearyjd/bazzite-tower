@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""The cosign private key must only reach cosign steps (or a boolean presence flag)."""
+"""The cosign private key must only reach cosign steps (or a boolean presence flag).
+
+The actions around it must also share one versioned pin across all workflows.
+"""
 import os
 from pathlib import Path
 import re
@@ -12,6 +15,9 @@ WORKFLOWS = sorted((ROOT / '.github/workflows').glob('*.yml'))
 FLAG = re.compile(r"^\$\{\{\s*secrets\.SIGNING_SECRET\s*!=\s*''\s*\}\}$")
 KEY = re.compile(r'secrets\.SIGNING_SECRET')
 WORDS = ('SIGNING_SECRET', 'COSIGN_PRIVATE_KEY')
+# Actions that build, log in or install the signer. Read as text: YAML drops the version comment.
+ALIGNED = ('sigstore/cosign-installer', 'docker/login-action', 'redhat-actions/buildah-build')
+PIN = re.compile(r'^[0-9a-f]{40} # v\d+\.\d+\.\d+$')
 
 
 def load(path):
@@ -67,6 +73,19 @@ class SigningSecretScope(unittest.TestCase):
         # A job-level env copy of the key is the only way `env.SIGNING_SECRET` can be non-empty.
         for path in WORKFLOWS:
             self.assertIsNone(re.search(r'env\.SIGNING_SECRET', path.read_text()), f'{path.name} gates on env.SIGNING_SECRET')
+
+
+class SigningActionPins(unittest.TestCase):
+    def test_each_action_has_one_versioned_pin_across_workflows(self):
+        # Renovate skips a SHA with no version comment, so that copy silently falls behind.
+        for action in ALIGNED:
+            with self.subTest(action=action):
+                use = re.compile(rf'^\s*(?:-\s+)?uses:\s*{re.escape(action)}@(.*?)\s*$', re.M)
+                found = [(path.name, pin) for path in WORKFLOWS for pin in use.findall(path.read_text())]
+                self.assertGreaterEqual(len({name for name, _ in found}), 2, found)
+                for name, pin in found:
+                    self.assertRegex(pin, PIN, f'{name}: {action} needs a full SHA and "# vX.Y.Z"')
+                self.assertEqual(len({pin for _, pin in found}), 1, found)
 
 
 if __name__ == '__main__':

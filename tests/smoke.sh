@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # tests/smoke.sh — offline assertions that bazzite-tower's customizations
-# survived the build, run against the built image with no VM:
+# survived the build, run against the built image with no VM. CI pipes it in:
 #
 #   podman run --rm -i <image> bash -s < tests/smoke.sh
+#
+# `just smoke` instead mounts a copy read-only and redirects it to `bash -s`
+# inside the container.
 #
 # Every check encodes an *intent* from build_files/build.sh or system_files/, so
 # the build going green but an upstream change quietly undoing one of our changes
@@ -755,8 +758,8 @@ if [[ "${fail}" -ne 0 ]]; then
 fi
 echo "All smoke checks passed."
 # Explicit, mirroring the failure path above. Falling off the end means the same
-# 0 to CI, but `just smoke` is invoked here through `distrobox-host-exec podman`,
-# and that wrapper does not return when bash reaches EOF without an explicit
-# exit -- so the *passing* run appears to hang while every failing run returns
-# instantly. tests/boot-check.sh already ends this way.
+# 0 to CI, but a podman wrapper that allocates a pseudo-terminal (host-spawn,
+# from inside a distrobox) never forwards stdin's end-of-file, so without this a
+# passing run piped into `podman run -i` by hand would hang. tests/boot-check.sh
+# ends with an explicit exit too.
 exit 0

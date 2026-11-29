@@ -7,9 +7,9 @@
   "upstreamTag": "stable",
   "minimumBaseVersion": "45.20261105",
   "minimumKernel": "7.2.15-ogc1.1.fc45",
-  "sourceCommit": "dba334c2352f33d106faaa2499c2788b5890da29",
-  "sourceTree": "e5196edd1639687ff9609cba857e8a22a1a4366b",
-  "sourceCreated": "2026-11-28T01:32:05Z",
+  "sourceCommit": "f400b40fcba875bd6f69cd5f6d3c96205de81f91",
+  "sourceTree": "caf9de267d52152f03c1f6d714a68d42543f03de",
+  "sourceCreated": "2026-11-28T15:15:36Z",
   "profiles": {
     "legacy": {
       "imageTag": "latest",

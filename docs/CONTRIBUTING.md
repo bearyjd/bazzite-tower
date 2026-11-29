@@ -23,19 +23,18 @@ pieces fit together read [docs/CODEMAPS/](./CODEMAPS/architecture.md).
 | `just build` | Build the container image locally (adds `SHA_HEAD_SHORT` when the tree is clean) |
 | `just build-snitchwatch-system` | Build the opt-in system-bridge candidate image locally; no registry publication or GUI install |
 | `just build-snitchwatch-system-vm` | Same candidate plus the disposable SSH gate (`VM_GATE_SSH`); never the ordinary candidate |
-| `just build-portmaster-spike` | Build the disabled Portmaster VM-spike image; never a default/host image |
 | `just smoke` | Offline-assert the built image — **the exact CI gate** (`tests/smoke.sh`) |
 | `just build-qcow2` | Turn the image into a bootable qcow2 via bootc-image-builder |
 | `just rebuild-qcow2` | `just build` first, then the qcow2 |
 | `just run-vm-qcow2` | Boot the qcow2 in qemu; browser console at `localhost:8006` |
 | `just spawn-vm` | Boot via `systemd-vmspawn` instead (no browser console) |
-| `just run-vm-ssh` | Boot a login/SSH-capable VM (e.g. the Portmaster spike gate) — prints the `ssh` command, no console needed |
+| `just run-vm-ssh` | Boot a login/SSH-capable VM (e.g. the snitchwatch-system VM gate) — prints the `ssh` command, no console needed |
 | `just build-iso-live` | Build the `installer/` payload + titanoboa live/installer ISO → `./output/` |
 | `just lint` | `shellcheck` every `*.sh` |
 | `just lint-containerfile [file]` | `hadolint` the `Containerfile` (or the given file) in seconds, no image build — not a CI gate |
-| `just format` | `shfmt --write` every `*.sh` — **not** a required gate, see "Code style" |
+| `just format` | `shfmt --write` the `*.sh` files under `build_files/`, `scripts/` and `installer/` only — **not** a required gate; do not run it over existing files, see "Code style" |
 | `just check` / `just fix` | Check / auto-format Just syntax |
-| `just test-ci` | Fixture-based offline tests for `ci/base-diff.py`, `ci/base-bump.sh`, `ci/base-blast-diff.sh` and `ci/base-bump-guard.py` (no live upstream or registry needed) |
+| `just test-ci` | Fixture-based offline tests for `ci/base-diff.py`, `ci/base-bump.sh`, `ci/base-blast-diff.sh` and `ci/base-bump-guard.py`, plus `ci/koji-head-check.py` against a local HEAD fixture server (no live upstream or registry needed) |
 | `just token-report [--since YYYY-MM-DD] [--project substring] [--json]` | Read-only Claude/Codex local usage aggregates; last seven days by default, text <=40 lines, JSON contains all groups, no message content |
 | `just test-snitchwatch-daemon-patch` | Apply the pinned OpenSnitch patch to upstream and run its Go tests (with `-race`) and C harness tests in throwaway containers — no image build |
 | `just snitchwatch-gate [args]` | Offline fixture checks with hashed inputs and retained evidence; makes no runtime claim |

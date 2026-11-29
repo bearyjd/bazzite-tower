@@ -23,8 +23,13 @@ echo "Default sink state:"; pactl info 2>/dev/null | grep -i "Default Sink"; pac
 hr "MCE / MEMORY"
 echo "MCE log lines (this boot):"; journalctl -k -b 0 | grep -c "Machine check events logged"
 echo "EDAC ECC counters (igen6):"; for f in /sys/devices/system/edac/mc/mc*/ce_count /sys/devices/system/edac/mc/mc*/ue_count; do [ -e "$f" ] && echo "  $f = $(cat "$f")"; done
-echo "mcelog decode (needs root + mcelog.service):"; journalctl -t mcelog -b 0 2>/dev/null | tail -10 || echo "  (none)"
-have ras-mc-ctl && { echo "rasdaemon summary:"; sudo ras-mc-ctl --summary 2>/dev/null; } || echo "  rasdaemon not installed"
+# mcelog is masked in the image; rasdaemon collects and decodes the events.
+if have ras-mc-ctl; then
+    echo "rasdaemon summary (needs root; may span boots):"; sudo ras-mc-ctl --summary 2>/dev/null
+    echo "rasdaemon decoded events, last 20 lines:"; sudo ras-mc-ctl --errors 2>/dev/null | tail -20
+else
+    echo "  rasdaemon not installed"
+fi
 free -h; echo; have zramctl && zramctl
 
 hr "i915 PHY A / DISPLAY RESUME"

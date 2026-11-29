@@ -5,13 +5,15 @@
 # upstream-broken (osbuild/bootc-image-builder#1188 + ublue-os/bazzite#3418).
 # titanoboa is what ublue itself uses to build real Bazzite ISOs.
 #
-# STATUS: verified end-to-end. Boot-tested in a VM on 2026-06-04 — the live ISO
-# reaches the KDE live desktop under enforcing UEFI Secure Boot, with the
-# shim->grub->kernel signature chain holding against Microsoft keys (clears the
-# bazzite#3418 boot-trust concern). titanoboa requires the source image to satisfy
-# its "container-native ISO contract" (iso.yaml, kernel+initramfs, grub modules,
-# EFI binaries); if a future build fails, the fallback is bazzite's `installer/`
-# payload-builder — see .claude/PRPs/plans/titanoboa-iso-workflow.plan.md (Task 1b).
+# STATUS: live boot verified; install NOT recorded as verified. On 2026-06-04
+# (PR #15) the live ISO booted in a VM to the KDE desktop under enforcing UEFI
+# Secure Boot, with the shim->grub->kernel signature chain holding against
+# Microsoft keys (clears the bazzite#3418 boot-trust concern). Installing to disk
+# from the ISO is not recorded as verified, and this workflow does not boot-test
+# what it builds. titanoboa requires its source image to satisfy a
+# "container-native ISO contract" (iso.yaml, kernel+initramfs, grub modules, EFI
+# binaries), so the job first builds the `installer/` payload image and feeds
+# that to titanoboa — see docs/CODEMAPS/iso-build.md.
 #
 # Dispatch + weekly only — ISO builds are heavy. No pull_request trigger by design.
 name: Build live ISO
@@ -180,7 +182,7 @@ jobs:
         if: steps.signkey.outputs.present == 'true'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          cosign-release: 'v2.6.3'
+          cosign-release: 'v2.6.5'
 
       - name: Sign ISO
         if: steps.signkey.outputs.present == 'true'
@@ -233,7 +235,7 @@ jobs:
               ``,
               `Run: ${runUrl}`,
               ``,
-              `The titanoboa live-ISO build failed. Most likely the image does not satisfy titanoboa's ISO contract (would need the \`installer/\` payload-builder fallback) or titanoboa's API shifted (it is mid-revamp; bazzite tracks a fork). See \`docs/CODEMAPS/ci-cd.md\` and the titanoboa-iso plan.`,
+              `The titanoboa live-ISO build failed. Most likely the \`installer/\` payload no longer satisfies titanoboa's ISO contract, or titanoboa's API shifted (it is mid-revamp; bazzite tracks a fork). See \`docs/CODEMAPS/ci-cd.md\` and \`docs/CODEMAPS/iso-build.md\`.`,
             ].join('\n');
             const { owner, repo } = context.repo;
             const open = await github.rest.issues.listForRepo({ owner, repo, state: 'open', labels: label });

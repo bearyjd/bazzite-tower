@@ -17,7 +17,7 @@ explicit owner instruction.
 
 `base-refresh.yml` runs daily and by dispatch on `main`, without a per-base owner
 approval. `.github/base-refresh-policy.json` pins accepted product source
-`dba334c2352f33d106faaa2499c2788b5890da29`: legacy publishes `:stable` and its
+`f400b40fcba875bd6f69cd5f6d3c96205de81f91`: legacy publishes `:stable` and its
 compatibility alias `:latest` (`IMAGE_TAG=latest`); reviewed r16.1 system publishes
 only `:snitchwatch-system`. Both profiles use this exact product source.
 The workflow resolves a fresh immutable Bazzite base, enforces the
@@ -105,9 +105,12 @@ Never force-push (including `--force-with-lease`); to update a branch, merge mai
    `ci/base-refresh.py` refuses a mismatch only at refresh time. It also does
    not compare the trust files (`cosign.pub`, the containers `policy.json` and
    `registries.d/bazzite-tower.yaml`) with that commit; check them, because the
-   refresh refuses a difference. Replace the old source commit in each file the
-   tool lists for hand review, including the hardcoded value in
-   `tests/test-base-refresh.py`, which fails until it is updated. Then run
+   refresh refuses a difference. The tool lists every file that still mentions
+   the old source commit. In those files, update only statements about the
+   currently accepted source, including the hardcoded value in
+   `tests/test-base-refresh.py`, which fails until it is updated. Leave
+   historical records (dated entries and accounts of earlier transitions, for
+   example in `.agent_native/agent_roadmap.md`) as written. Then run
    `python3 tests/test-base-refresh.py`.
 6. Watch CI in the background (`gh run watch … --exit-status` or an until-loop on
    `gh run view --json status`); read only `--log-failed | grep` excerpts.

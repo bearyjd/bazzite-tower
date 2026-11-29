@@ -68,12 +68,19 @@ again on a future kernel bump.
 
 **What is verified (from an offline `podman run --rm --network=none` check of image `bazzite-tower` 45.20261117.1 on 2026-11-19; not re-run on the laptop).**
 The base inherits `greenboot-0.16.4` and `greenboot-default-health-checks-0.16.4`;
-`greenboot-healthcheck.service` and `greenboot-set-rollback-trigger.service` are `enabled` (the trigger unit name is from that image check only, unverified against upstream docs for 0.16.x);
+`greenboot-healthcheck.service` and `greenboot-set-rollback-trigger.service` are `enabled` (both unit names and
+their `[Install]` sections match
+[greenboot-rs v0.16.4](https://github.com/fedora-iot/greenboot-rs/tree/438eb9645f08dee53c3c766126f307d94847395a/usr/lib/systemd/system), and Bazzite
+enables both in
+[`12-finalize.sh`](https://github.com/ublue-os/bazzite/blob/b42cdec64f91b8218ff710724099cce6245805e0/build_files/bazzite/12-finalize.sh#L177-L178));
 `GREENBOOT_MAX_BOOT_ATTEMPTS=3`; the required checks are `02_watchdog.sh` and
 `01_repository_dns_check.sh`, and Bazzite disables the DNS check in `/etc/greenboot/greenboot.conf`;
 `/usr/lib/bootupd/grub2-static/configs.d/08_greenboot.cfg` implements the `boot_counter` fallback to
-deployment 1. This repo adds no greenboot units or checks of its own, and neither `tests/smoke.sh`
-nor `tests/boot-check.sh` asserts any greenboot unit (grep: no match).
+deployment 1. This repo adds no greenboot units or checks of its own. `tests/smoke.sh` asserts on disk
+that both packages are installed, both units are enabled and linked into every unit that their own
+`[Install]` sections name in `WantedBy=`/`RequiredBy=`, the health check is wanted by
+`multi-user.target`, and each of those links resolves to the shipped unit file;
+it does not prove a rollback works, and `tests/boot-check.sh` asserts nothing about greenboot.
 `docs/research/kwin-screenlocker-abi-2026-07-26/REPORT.md` reports greenboot rolling this laptop
 back twice after a black-screen boot; that is a past owner observation, not re-verified here.
 
@@ -653,9 +660,7 @@ Build failure mode: legacy images (`:latest`, `:latest-kernel`, safe-pin) FAIL
 the build when the base image lacks a `kernel-devel` matching its `kernel-core`
 (deliberate, fail-closed; no degrade path). The weekly `base-bump.yml` PRs are
 exposed to this, so expect base-bump to fail loudly there; do not merge a red
-one. A `FIREWALL_DAEMON=portmaster` build also builds the modules and then
-discards them (it needs that `kernel-devel` and a GitHub fetch it does not
-otherwise use).
+one.
 
 #### `proc` fallback (one key, owner-operated)
 
@@ -865,76 +870,9 @@ readiness (after the config contract; `FAIL` refuses, `WARN` is reported),
 soft check only, `tests/boot-check.sh` (whether kprobes can load inside the podman
 systemd container is unverified).
 
-### r15.1 transition from an existing deny deployment
+### Reserved tower rules (system profile): OS updates and DNS
 
-r15.1 restores the permanent allow default for both profiles. An existing locally
-edited `/etc/opensnitchd/default-config.json` can retain `DefaultAction: deny`
-through ostree's three-way `/etc` merge. An image upgrade alone therefore does
-not guarantee this host uses allow. Inspect the live config after upgrading:
-
-```bash
-jq .Server.Address,.DefaultAction /etc/opensnitchd/default-config.json
-```
-
-To adopt the shipped policy, explicitly set `DefaultAction` to `allow` in that
-file and restart `opensnitch.service`. Preserve any other intended local edits.
-Then run `sudo ujust snitchwatch-system-readiness`; the system transport must
-remain `unix:opensnitchd.sock`. Keeping deny is an explicit local enforcement
-opt-in and fails the shipped allow readiness/migration contract as policy drift.
-If a migration journal exists, changing the live policy also makes rollback
-refuse to overwrite it; inspect the recorded baseline before recovery.
-
-### Historical r15 system image: fail-closed upgrade and recovery
-
-This section records the r15 deny default. Current images permanently ship
-allow in both profiles; deny is an explicit local opt-in. On current images,
-use the current migration/readiness contract above. The r15 instructions below
-apply only to an existing r15 deployment.
-
-**Before rebooting into an r15 `:snitchwatch-system` deployment** (ostree's `/etc`
-3-way merge keeps a locally edited config, which would leave the old policy or
-address in place):
-
-```
-sudo ostree admin config-diff | grep opensnitchd
-jq .Server.Address /etc/opensnitchd/default-config.json
-```
-
-If `config-diff` lists `M etc/opensnitchd/default-config.json`, run
-`sudo cp /usr/etc/opensnitchd/default-config.json /etc/opensnitchd/` so the merge
-takes the new image's file. After the reboot `jq .Server.Address,.DefaultAction
-/etc/opensnitchd/default-config.json` must print `"unix:opensnitchd.sock"` and
-`"deny"` (otherwise repeat the `cp` and `sudo systemctl restart
-opensnitch.service`).
-
-After boot: `sudo ss -xlp | grep /run/snitchwatch/opensnitchd.sock` shows the
-root-only (0600) gRPC listener held by systemd, `ss -tln | grep 127.0.0.1:50051`
-prints nothing, and `sudo grep 'Error compiling list rule' /var/log/opensnitchd.log`
-is empty.
-
-**Recovery with fail-closed.** Keep a console (TTY) login handy. If the bridge
-socket fails, `opensnitch.service` still starts (the drop-in only `Wants=` the
-socket and its working directory may be missing) and, with no UI to ask, denies
-every unruled outbound connection. Check `systemctl status
-snitchwatch-system-bridge-grpc.socket snitchwatch-system-bridge.service`, then
-`sudo systemctl restart snitchwatch-system-bridge-grpc.socket opensnitch.service`.
-The bridge service has no start limit (`StartLimitIntervalSec=0`), so a crash
-loop keeps retrying every 2 s instead of staying failed. If networking is still
-blocked, back out in this order:
-
-1. `ujust snitchwatch-system-migrate rollback` — if this host was moved to the
-   system bridge with the migrate helper, it restores the journaled pre-migration
-   config and unit state.
-2. `sudo bootc rollback && sudo reboot` — boots the previous deployment.
-3. Only then, as a last-resort local override, set `DefaultAction` to `allow` in
-   `/etc/opensnitchd/default-config.json` from the TTY and restart
-   `opensnitch.service`. This is local `/etc` drift that the readiness helper
-   reports, and it makes `snitchwatch-system-migrate rollback` refuse ("live
-   config changed after migration; rollback refuses to overwrite operator
-   policy"), so try steps 1–2 first and restore the image copy
-   (`/usr/share/bazzite-tower/opensnitchd-system-bridge-config.json`) afterwards.
-
-**OS updates under fail-closed.** Owner decision 2026-10-17: OS image updates
+**OS updates.** Owner decision 2026-10-17: OS image updates
 must always work, GUI or not. The system profile therefore ships a second
 reserved rule, `/etc/opensnitchd/rules/000-snitchwatch-tower-os-update.json` (allow,
 `always`, `precedence: false`, so any matching deny or blocklist rule still
@@ -1053,7 +991,7 @@ the change and rebuild, or `sudo bootc rollback` and reboot.
 and passes it to `verify_gpg_key` (`build_files/lib/verify-gpg-key.sh`), which
 requires **exactly one** key whose full primary fingerprint equals `DOCKER_GPG_FPR`
 (set at the top of `30-docker-ce.sh`). Only that verified key is installed, to
-`/etc/pki/rpm-gpg/RPM-GPG-KEY-docker-ce`; every `docker-ce.repo` section uses
+`/etc/pki/rpm-gpg/RPM-GPG-KEY-docker-ce`; the single `[docker-ce-stable]` section of `docker-ce.repo` uses
 `gpgkey=file://` with `gpgcheck=1`. `tests/smoke.sh` asserts the key file exists and
 that no docker repo file points at a remote key.
 
@@ -1584,6 +1522,21 @@ Each guard workflow opens — and later auto-closes — a labelled tracking issu
 | `iso-failure` | `build-iso.yml` | titanoboa live/installer ISO build failed |
 <!-- END AUTO-GENERATED:ci-labels -->
 
+## Koji signed-RPM availability guard
+
+`koji-head-check.yml` (daily 04:30 UTC, also manual) runs `ci/koji-head-check.py`: a read-only HEAD of every `kojiBase + kojiPath` in the three `snitchwatch-system*-pins.json` files, each retried up to 3 times (per-request timeout 8 s, total `--deadline` 420 s so the 10-minute job cap always holds; entries not reached are `TRANSIENT (deadline)`). Redirects: at most 3, https only, always re-issued as HEAD. Local dry run without network: `python3 ci/koji-head-check.py --list`.
+
+| Exit | Meaning |
+|---|---|
+| 0 | all 16 present (and `Content-Length` equals the pinned `size` when Koji sends it) |
+| 1 | `GONE` (404/410: Koji purged the signed copy of a superseded build), `FORBIDDEN` (401/403 on all 3 attempts: the build could not download it either) or `SIZE_MISMATCH` (file replaced) - run goes red |
+| 3 | only `TRANSIENT` (any other non-404/410 response or error, e.g. timeout, DNS/connection error, 5xx, 429, a 403 that is not stable, malformed reply, deadline; the cause is printed per line): availability NOT confirmed, run passes with a warning; re-run later |
+| 2 | malformed/unreadable pin or bad usage |
+
+On `GONE`/`FORBIDDEN`: only FUTURE builds are affected (the next refresh fails with `download failed`); the already-published image is untouched. Repin the toolchain pins to the newest signed Koji build via a reviewed PR, then do the policy repin. Do not edit sha256/size by hand.
+
+OBSERVED (owner-authorised run from the sandbox, 2026-11-26): all 16 pinned paths returned 200 (`OK=16 GONE=0 SIZE_MISMATCH=0 TRANSIENT=0`); on one URL (a rust RPM) HEAD returned 200 with `Content-Length` equal to the pinned size and no cross-host redirect. Still UNOBSERVED: `Content-Length` on each of the 16, rate limits under the daily schedule, and behaviour from the Actions network.
+
 ## CI secrets
 
 <!-- AUTO-GENERATED:secrets (from .github/workflows/) -->
@@ -1637,7 +1590,7 @@ lacks the OCI referrers API). Our `.sig`/`.att` tags are key-signed and valid;
 the likely cause is that a newer cosign also evaluates the certificate-signed
 bundle and `--key` cannot match it. This is inferred from the registry contents,
 not reproduced against a specific cosign version. CI verifies with the pinned
-`cosign v2.6.3` (`build.yml`), which passes. If your local cosign fails, either
+`cosign v2.6.5` (`build.yml`). If your local cosign fails, either
 use that version or check what the host actually enforces: switching with
 `--enforce-container-sigpolicy` (below) verifies the key signature through
 `/etc/containers/policy.json` and does not use the cosign CLI at all.
@@ -1656,5 +1609,6 @@ sudo bootc switch --enforce-container-sigpolicy ghcr.io/bearyjd/bazzite-tower@sh
 
 - `build-disk.yml` (dispatch) → qcow2 via bootc-image-builder → artifact or S3.
 - `build-iso.yml` (dispatch, Sun 08:00 UTC) → titanoboa live/installer ISO,
-  Secure-Boot-bootable → checksum + cosign sign-blob → artifact or S3. Build internals:
+  Secure-Boot-bootable (live boot verified 2026-06-04; install to disk not recorded
+  as verified) → checksum + cosign sign-blob → artifact or S3. Build internals:
   [docs/CODEMAPS/iso-build.md](./CODEMAPS/iso-build.md).

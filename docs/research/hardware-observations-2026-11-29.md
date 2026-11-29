@@ -40,9 +40,10 @@ failure that day). Excerpt:
 2026-11-13T02:46:54-05:00 PM: suspend entry (s2idle)
 ```
 
-So the argument is **not** without effect: suspends have tried `deep`, which
-returned at once, before or instead of `s2idle`. That the following `s2idle`
-attempt is systemd falling back is an inference. No suspend was logged on the
+So suspends have tried `deep`, which returned at once, before or instead of
+`s2idle`. The inference is that the argument caused those attempts, and so is
+not without effect; the command lines of those boots are not quoted here. That
+the following `s2idle` attempt is systemd falling back is also an inference. No suspend was logged on the
 boot read here, and the effect on the June 2026 resume bug is not settled.
 
 ## kvmfr

@@ -512,7 +512,7 @@ Runs the offline smoke test (`tests/smoke.sh`) against a built image — the sam
 just smoke $target_image $tag
 ```
 
-It executes `podman run --rm -i "$target_image:$tag" bash -s < tests/smoke.sh`, so build the image first (`just build`). Exits non-zero if any customization (qemu user, modular `virt*.socket`s, the Wi-Fi guard, the IOMMU / i915 / suspend kargs, Docker CE) is missing.
+It mounts a temporary copy of the script read-only (`-v <tmpdir>:/smoke:ro,z`) and runs `bash -s < /smoke/smoke.sh` inside `$target_image:$tag`, so build the image first (`just build`). CI instead pipes the same file in (`podman run --rm -i <image> bash -s < tests/smoke.sh`); the recipe does not, because a `podman` wrapper that allocates a pseudo-terminal (`host-spawn` from inside a distrobox) never forwards the end of that input. Exits non-zero if any customization (qemu user, modular `virt*.socket`s, the Wi-Fi guard, the IOMMU / i915 / suspend kargs, Docker CE) is missing.
 
 ## Building and Running Virtual Machines and ISOs
 

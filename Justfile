@@ -126,7 +126,15 @@ build-snitchwatch-system-vm $target_image=("localhost/" + image_name) $tag="snit
 smoke $target_image=image_name $tag=default_tag:
     #!/usr/bin/env bash
     set -euo pipefail
-    podman run --rm -i "${target_image}:${tag}" bash -s < tests/smoke.sh
+    # CI pipes the script into `podman run -i`. A podman wrapper that allocates a
+    # pseudo-terminal (host-spawn, from inside a distrobox) echoes that input back
+    # and never forwards its end-of-file. So mount a copy read-only and feed it to
+    # `bash -s` inside the container. A copy, so `z` never relabels the checkout.
+    workdir=$(mktemp -d)
+    trap 'rm -rf -- "${workdir}"' EXIT
+    cp -- tests/smoke.sh "${workdir}/smoke.sh"
+    podman run --rm -v "${workdir}:/smoke:ro,z" "${target_image}:${tag}" \
+        bash -c 'exec bash -s < /smoke/smoke.sh'
 
 # Command: _rootful_load_image
 # Description: This script checks if the current user is root or running under sudo. If not, it attempts to resolve the image tag using podman inspect.

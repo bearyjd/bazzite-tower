@@ -2,7 +2,8 @@
 
 A grep-friendly index of what this repository records about the one laptop it targets.
 It is compiled from the repository's own text on 2026-11-28; **nothing was measured or
-re-verified for it**. Where it and a source differ, read the source. It authorises no
+re-verified for that compilation** (rows citing `docs/research/hardware-observations-*.md`
+record later readings from the laptop). Where it and a source differ, read the source. It authorises no
 tuning change: see "Hardware-specific tuning" in `CLAUDE.md`.
 
 **Status** (applies to the fact in that row, not to the setting beside it):

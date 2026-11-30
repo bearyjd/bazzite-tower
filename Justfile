@@ -552,12 +552,13 @@ format:
     # Run shfmt on our own Bash scripts only (not tests/, ci/ or vendored trees)
     /usr/bin/find ./build_files ./scripts ./installer -iname "*.sh" -type f -exec shfmt --write "{}" ';'
 
-# Fixture-based tests for ci/base-diff.py (offline, no live upstream manifests needed)
+# Offline fixture tests for ci/ scripts (no live upstream, registry or GitHub needed)
 test-ci:
     #!/usr/bin/env bash
     set -euo pipefail
     bash tests/test-base-diff.sh
     bash tests/test-base-bump.sh
+    bash tests/test-base-watch-state.sh
     python3 tests/test-base-bump-guard.py
     python3 tests/test-koji-head-check.py
 

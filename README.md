@@ -316,7 +316,7 @@ This image rides upstream Bazzite's base and the laptop rebases onto `:latest`, 
 |---|---|---|
 | **Smoke gate** | `base-refresh.yml` / `build.yml` → [`tests/smoke.sh`](./tests/smoke.sh) | Offline assertions against the freshly built image, run **before** push: qemu user resolves, the six `virt*.socket`s are enabled, `libvirtd` is masked, the Wi-Fi guard / first-boot units are enabled, Docker/Cockpit/Waydroid remain disabled, and the IOMMU / i915 / suspend kargs are present. A failure blocks the push, so `:latest` stays on the last-good image. |
 | **Runtime promotion gate** | `base-refresh.yml` / `build.yml` → [`tests/boot-check.sh`](./tests/boot-check.sh) | Boots each freshly built matrix candidate under `podman --systemd=always` before any registry login or tag promotion. It proves the stack *works*: socket-activates `virtqemud`, connects to `qemu:///system`, and confirms the Wi-Fi backend guard ran clean. `boot-test.yml` remains an independent scheduled diagnostic. |
-| **Upstream early warning** | `base-watch.yml` → [`ci/base-diff.py`](./ci/base-diff.py) | Daily, diffs the base image's package manifest (committed to `docs/manifests/` after the first run) against the last-seen one, filtered to the blast-radius packages (qemu/libvirt/NetworkManager/Docker/kernel/systemd/polkit/bootc). A change opens a heads-up issue **before** the next build. |
+| **Upstream early warning** | `base-watch.yml` → [`ci/base-diff.py`](./ci/base-diff.py) | Daily, diffs the base image's package manifest against the last-seen one (kept on the `base-watch-state` branch, recorded from the first run), filtered to the blast-radius packages (qemu/libvirt/NetworkManager/Docker/kernel/systemd/polkit/bootc). A change opens a heads-up issue **before** the next build. |
 
 The build, boot-test and base-watch workflows maintain labelled tracking issues (`ci-failure`, `boot-test-failure`, `base-bump`). Automatic refresh failures appear in the Actions run summary. Reproduce the smoke gate locally with `just smoke`.
 
@@ -596,7 +596,7 @@ Runs shfmt on the Bash scripts under `build_files/`, `scripts/` and `installer/`
 
 ### `just test-ci`
 
-Runs fixture-based tests for `ci/base-diff.py` against committed manifest pairs under `tests/fixtures/base-diff/` — offline, no live upstream manifests needed. Also runs `tests/test-koji-head-check.py` (`ci/koji-head-check.py` against a local fixture HTTP server).
+Runs fixture-based tests for `ci/base-diff.py` against committed manifest pairs under `tests/fixtures/base-diff/` — offline, no live upstream manifests needed. Also runs `tests/test-base-watch-state.sh` (`ci/base-watch-state.sh` against a local bare repository) and `tests/test-koji-head-check.py` (`ci/koji-head-check.py` against a local fixture HTTP server).
 
 ### `just test-snitchwatch-daemon-patch`
 

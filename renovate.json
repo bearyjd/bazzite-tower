@@ -28,7 +28,7 @@
       "enabled": false
     },
     {
-      "description": "Stay on cosign 2.x: cosign 3 signs in the Sigstore bundle format by default, which the laptop's containers/image policy (sigstore attachments) is not expected to read (PR #272 review). Lift only with a PR-time test that signs an image and verifies it with the shipped policy.json.",
+      "description": "Stay on cosign 2.x: cosign 3 signs in the Sigstore bundle format by default, which the laptop's containers/image policy (sigstore attachments) is not expected to read. Lift only with a PR-time test that signs an image and verifies it with the shipped policy.json.",
       "matchPackageNames": ["sigstore/cosign"],
       "allowedVersions": "<3"
     }

@@ -37,7 +37,8 @@ system_files/ ──COPY /───────┤ build.sh  (dnf + systemctl + 
 build_files/build.d/ ─RUN────┘        │
                                       ▼
                             bootc container lint
-                                      │   CI: smoke gate → push GHCR → cosign sign (by digest)
+                                      │   base-refresh.yml: contracts → build → smoke → boot check
+                                      │   → push GHCR → cosign sign (by digest) → move tags
                                       ▼
                    ghcr.io/bearyjd/bazzite-tower:latest ──┐
                                       │                    │ installer/ payload + titanoboa
@@ -55,7 +56,8 @@ build_files/build.d/ ─RUN────┘        │
 - `system_files/` — static content baked verbatim into the image (units, recipes, kargs, helpers)
 - `installer/` — separate payload builder for the live/installer ISO (titanoboa input)
 - `Justfile` — local build / VM / test recipes
-- `.github/workflows/build.yml` — CI build + gate + push + sign
+- `.github/workflows/build.yml` — PR verify; on `main`, gated push + sign of `:latest-kernel` only
+- `.github/workflows/base-refresh.yml` — gated push + sign of `:latest`/`:stable`, `:snitchwatch-system`
 
 ## Application firewall boundary
 

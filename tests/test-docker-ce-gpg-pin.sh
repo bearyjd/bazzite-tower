@@ -29,6 +29,19 @@ assert_code "pins a 40-hex fingerprint" '^DOCKER_GPG_FPR=[0-9A-F]{40}$'
 assert_code "verifies via verify_gpg_key with the pin" 'verify_gpg_key "\$\{docker_key\}" "\$\{DOCKER_GPG_FPR\}"'
 assert_code "mismatch exits 1" 'exit 1'
 assert_code "curl is https-only with retry" "curl -fsSL --retry 3 --proto '=https' --proto-redir '=https'"
+# Time limits: join backslash continuations so a flag only counts if it is on the
+# curl command itself. 0 means "no limit" to curl, so require a positive value.
+curl_cmd=$(sed -E ':a; /\\$/ { N; s/\\\n[[:space:]]*/ /; ba }' "${code}" | grep -E '^curl ' || true)
+assert_curl_limit() { # <flag>
+    if grep -Eq -- " $1 [1-9][0-9]*( |$)" <<<"${curl_cmd}"; then
+        ok "curl sets a non-zero $1"
+    else
+        bad "curl sets a non-zero $1"
+    fi
+}
+assert_curl_limit --connect-timeout
+assert_curl_limit --max-time
+assert_curl_limit --retry-max-time
 assert_code "installs key to /etc/pki/rpm-gpg" 'DOCKER_KEY_DEST=/etc/pki/rpm-gpg/RPM-GPG-KEY-docker-ce'
 assert_no_code "no gpgkey=http remains" '^gpgkey=http'
 assert_no_code "no || true on verification" 'verify_gpg_key.*\|\|'

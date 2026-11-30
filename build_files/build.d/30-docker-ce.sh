@@ -25,7 +25,12 @@ docker_key=$(mktemp)
 docker_key_verified=$(mktemp)
 trap 'rm -rf "${docker_key}" "${docker_key_verified}"' EXIT
 
+# Time limits so a stalled server cannot hang the build. --max-time applies to
+# each attempt (it resets on every retry); --retry-max-time stops new retries
+# (including long Retry-After waits) after 120s, so the whole download ends
+# within about 150s (120s plus one 30s attempt).
 curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+    --connect-timeout 15 --max-time 30 --retry-max-time 120 \
     -o "${docker_key}" https://download.docker.com/linux/fedora/gpg
 if ! verify_gpg_key "${docker_key}" "${DOCKER_GPG_FPR}" "${docker_key_verified}"; then
     echo "30-docker-ce: Docker GPG key verification failed (pin ${DOCKER_GPG_FPR})" >&2

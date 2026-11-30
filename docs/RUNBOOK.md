@@ -259,8 +259,8 @@ one. Do **not** add the VBL bit (`0x20`): the panel runs at 165 Hz and would emi
 ~165 lines/second. See
 [docs/research/nvidia-modeset-head-flicker-2026-09-07.md](./research/nvidia-modeset-head-flicker-2026-09-07.md).
 
-CI mirrors these: `tests/smoke.sh` (offline, the gate) and `tests/boot-check.sh`
-(runtime). See [docs/CODEMAPS/ci-cd.md](./CODEMAPS/ci-cd.md).
+CI mirrors these: `tests/smoke.sh` (offline) and `tests/boot-check.sh`
+(runtime), both pre-publish gates. See [docs/CODEMAPS/ci-cd.md](./CODEMAPS/ci-cd.md).
 
 ## Intel CSME / ME firmware
 

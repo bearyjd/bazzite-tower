@@ -25,7 +25,7 @@ any of it.
 | Command | Purpose |
 |---|---|
 | `just build` | Build the container image locally with podman (adds `SHA_HEAD_SHORT` build-arg when the git tree is clean) |
-| `just smoke` | Offline-assert the built image — **this is the exact CI gate** run in `build.yml` before push (`tests/smoke.sh`) |
+| `just smoke` | Offline-assert the built image with `tests/smoke.sh` — CI's smoke step, only one of its pre-push gates (see "Verification loop") |
 | `just build-qcow2` | Turn the image into a bootable qcow2 via bootc-image-builder (needs sudo + KVM + tens of GB free) |
 | `just rebuild-qcow2` | `just build` first, then the qcow2 (needs sudo + KVM + disk space, like `build-qcow2`) |
 | `just run-vm-qcow2` | Boot the qcow2 in qemu; browser console at `localhost:8006` |
@@ -81,8 +81,9 @@ verify.
 - `tests/smoke.sh` — offline, runs `podman run --rm -i <image> bash -s <
   tests/smoke.sh`. Asserts that everything `build.sh`/`system_files/` are
   *trying* to achieve is actually present in the built image (units enabled,
-  users resolvable, kargs fragments present, etc.). This is the CI gate — a
-  failure here means `:latest` is never updated.
+  users resolvable, kargs fragments present, etc.). A CI gate: a failure blocks
+  publishing. `base-refresh.yml` (publishes `:latest`) runs the copy in its
+  policy-pinned source, so new assertions apply there only after a repin.
 - `tests/boot-check.sh` — runtime, runs inside the booted image via `podman
   exec` (systemd as PID 1 via `podman run --systemd=always`). Proves things
   actually *work*, not just that they're present — e.g. connects to
@@ -124,12 +125,15 @@ verify.
    is fresh — offline assertions, seconds.
 3. **`just build`** — only when a change needs the actual image rebuilt to
    verify (e.g. a `build_files/build.sh` or `system_files/` change). Then
-   run `just smoke` against the result. This is the same order `build.yml`
-   runs in (build → smoke gate → push), so it mirrors CI exactly.
+   run `just smoke` against the result. That covers two CI stages only:
+   `build.yml` runs offline source-contract tests → build → smoke →
+   `tests/boot-check.sh`, then (release job only) SBOM → push candidate →
+   sign/verify → promote tags.
 4. **`tests/boot-check.sh` / `boot-test.yml`** — only needed to prove
    *runtime* behavior (socket activation, service ordering) beyond what
-   `tests/smoke.sh`'s on-disk checks can show. Heavier; CI runs it on
-   image-affecting PRs and weekly, not on every change.
+   `tests/smoke.sh`'s on-disk checks can show. Heavier to run locally.
+   `build.yml` and `base-refresh.yml` run it before push; `boot-test.yml` runs
+   it on image-affecting PRs and weekly.
 5. **VM/qcow2/ISO builds** (`just build-qcow2`, `just build-iso-live`) —
    reserve for changes that specifically touch the disk-image or ISO build
    path (`disk_config/`, `installer/`). Needs sudo + KVM; do not run
@@ -217,8 +221,9 @@ that shape for any new hardware investigation.
 - Before opening a PR: `just smoke` passes locally, `just lint` and `just
   check` are clean, touched behavior is reflected in the README and/or
   CODEMAPS, commit subjects follow the convention above.
-- `build.yml` (build → smoke gate, no push on PRs) and `boot-test.yml` (when
-  build-affecting paths change) run automatically on PRs.
+- `build.yml` (source contracts → build → smoke → boot check, no push on PRs)
+  and `boot-test.yml` (when build-affecting paths change) run automatically on
+  PRs.
 
 ## Hard rules
 

@@ -23,7 +23,7 @@ pieces fit together read [docs/CODEMAPS/](./CODEMAPS/architecture.md).
 | `just build` | Build the container image locally (adds `SHA_HEAD_SHORT` when the tree is clean) |
 | `just build-snitchwatch-system` | Build the opt-in system-bridge candidate image locally; no registry publication or GUI install |
 | `just build-snitchwatch-system-vm` | Same candidate plus the disposable SSH gate (`VM_GATE_SSH`); never the ordinary candidate |
-| `just smoke` | Offline-assert the built image — **the exact CI gate** (`tests/smoke.sh`) |
+| `just smoke` | Offline-assert the built image — same assertions as CI's smoke step (`tests/smoke.sh`), not all of CI |
 | `just build-qcow2` | Turn the image into a bootable qcow2 via bootc-image-builder |
 | `just rebuild-qcow2` | `just build` first, then the qcow2 |
 | `just run-vm-qcow2` | Boot the qcow2 in qemu; browser console at `localhost:8006` |
@@ -85,7 +85,7 @@ scoped where useful (`fix(ci): …`, `feat(wifi-debug): …`).
 
 **Before opening a PR:**
 
-- [ ] `just smoke` passes locally (the image still satisfies the gate)
+- [ ] `just smoke` passes locally (the image still satisfies the smoke assertions)
 - [ ] `just lint` and `just check` are clean
 - [ ] `just lint-containerfile` is clean *if you touched the `Containerfile`*
       (seconds, no build — cheaper than finding out from a failed CI build)
@@ -94,8 +94,11 @@ scoped where useful (`fix(ci): …`, `feat(wifi-debug): …`).
 
 ## What CI runs on your PR
 
-`build.yml` (build → **smoke gate**, no push on PRs) and `boot-test.yml` (when build
-paths change) run automatically. The smoke gate runs *before* any push, so a broken
-image is never published. Failure model and the full workflow matrix:
+`build.yml` (source-contract tests → build → `tests/smoke.sh` →
+`tests/boot-check.sh`, no push on PRs) and `boot-test.yml` (when build paths change)
+run automatically. Publishing builds must pass those stages *before* any push, so a
+failing image is not published. `:latest` comes from `base-refresh.yml`, which runs a
+shorter contract list, plus smoke and boot checks from its policy-pinned source.
+Failure model and the full workflow matrix:
 [docs/CODEMAPS/ci-cd.md](./CODEMAPS/ci-cd.md) and
 [docs/downstream-change-tracking.md](./downstream-change-tracking.md).

@@ -419,7 +419,7 @@ The open kernel modules are NVIDIA's default for Turing and newer — there's a 
 | `.github/workflows/build-iso.yml` | CI: build a bootable, Secure-Boot live/installer ISO via titanoboa |
 | `.github/workflows/boot-test.yml` | CI: boot the image under systemd and check runtime behaviour |
 | `.github/workflows/base-watch.yml` | CI: daily upstream base package-diff early warning |
-| `tests/smoke.sh` | Offline assertions run against the built image (the CI gate; also `just smoke`) |
+| `tests/smoke.sh` | Offline assertions run against the built image (CI's smoke gate; also `just smoke`) |
 | `tests/boot-check.sh` | Runtime checks run inside the booted image by `boot-test.yml` |
 | `ci/base-diff.py` | Filters the upstream package diff to the blast-radius packages |
 | `docs/downstream-change-tracking.md` | How the image stays current with upstream Bazzite without silently breaking |
@@ -506,7 +506,7 @@ Arguments:
 
 ### `just smoke`
 
-Runs the offline smoke test (`tests/smoke.sh`) against a built image — the same assertions as the CI promotion gate, with no VM required.
+Runs the offline smoke test (`tests/smoke.sh`) against a built image — the same script as CI's smoke step (one of several pre-publish gates), with no VM required.
 
 ```bash
 just smoke $target_image $tag

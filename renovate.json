@@ -26,6 +26,11 @@
       "description": "The snitchwatch-prep builder digest is pinned in Containerfile, snitchwatch-system-pins.json, snitchwatch-system-daemon-pins.json and the snitchwatch release builder; bump it only as a deliberate coordinated change.",
       "matchPackageNames": ["registry.fedoraproject.org/fedora"],
       "enabled": false
+    },
+    {
+      "description": "Stay on cosign 2.x: cosign 3 signs in the Sigstore bundle format by default, which the laptop's containers/image policy (sigstore attachments) is not expected to read (PR #272 review). Lift only with a PR-time test that signs an image and verifies it with the shipped policy.json.",
+      "matchPackageNames": ["sigstore/cosign"],
+      "allowedVersions": "<3"
     }
   ]
 }

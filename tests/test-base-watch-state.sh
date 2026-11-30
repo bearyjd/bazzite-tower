@@ -164,6 +164,20 @@ if state record "${work}/empty"; then fail "empty manifest recorded"; fi
 if state record "${work}/does-not-exist"; then fail "missing manifest recorded"; fi
 [[ "$(tip)" == "${good_tip}" ]] || fail "bad manifest moved the state branch"
 
+echo "== only the state branch may be named: anything else is refused before any git write"
+for other in main refs/heads/main feature/x; do
+    : > "${work}/git.log"
+    if STATE_BRANCH="${other}" state record "${v3}"; then fail "record accepted branch ${other}"; fi
+    grep -q '::error::.*refusing' "${work}/out" || fail "branch ${other} not refused explicitly"
+    if STATE_BRANCH="${other}" state restore "${old}"; then fail "restore accepted branch ${other}"; fi
+    [[ "$(pushes)" == 0 ]] || fail "push attempted for branch ${other}"
+done
+[[ "$(git -C "${remote}" for-each-ref --format='%(refname)' | sort | tr '\n' ' ')" == "refs/heads/${branch} refs/heads/main " ]] \
+    || fail "a refused branch was created"
+[[ "$(git -C "${remote}" rev-parse refs/heads/main)" == "${main_sha}" ]] || fail "main moved"
+[[ "$(tip)" == "${good_tip}" ]] || fail "refused runs moved the state branch"
+STATE_BRANCH="${branch}" state restore "${old}" || fail "the state branch itself was refused"
+
 echo "== push race: the rejected push is retried on top of the other writer, without force"
 fresh_runner
 echo "${v3}" > "${work}/race"
@@ -203,14 +217,45 @@ grep -q '::error::' "${work}/out" || fail "exhausted retries not reported as an 
 [[ "$(tip)" == "${good_tip}" ]] || fail "rejected push moved the state branch"
 assert_no_force
 
-echo "== workflow wiring: restore, diff, issue, record, in that order; no direct git writes"
-line() { grep -n -m 1 -- "$1" "${workflow}" | cut -d: -f1 || true; }
-restore_at=$(line 'ci/base-watch-state.sh restore')
-diff_at=$(line 'ci/base-diff.py "')
-issue_at=$(line 'name: Open/refresh heads-up issue')
-record_at=$(line 'ci/base-watch-state.sh record')
-[[ -n "${restore_at}" && -n "${diff_at}" && -n "${issue_at}" && -n "${record_at}" ]] || fail "workflow step missing"
-((restore_at < diff_at && diff_at < issue_at && issue_at < record_at)) || fail "workflow steps out of order"
+echo "== workflow wiring: exact steps, commands and order; no overrides; no direct git writes"
+python3 - "${workflow}" << 'EOF' || fail "workflow wiring"
+import sys
+
+import yaml
+
+doc = yaml.safe_load(open(sys.argv[1]))
+
+
+def check(ok, what):
+    if not ok:
+        sys.exit(f'FAIL: {what}')
+
+
+check(doc['env'] == {'BASE_IMAGE': 'ghcr.io/ublue-os/bazzite-nvidia-open:stable',
+                     'OLD_MANIFEST': '/tmp/old-manifest.txt'}, 'unexpected workflow env')
+check('defaults' not in doc and list(doc['jobs']) == ['watch'], 'unexpected defaults or jobs')
+job = doc['jobs']['watch']
+# An exact key set rules out job-level if, env, defaults and continue-on-error.
+check(set(job) == {'name', 'runs-on', 'steps'}, f'unexpected job keys: {sorted(job)}')
+steps = job['steps']
+check([s.get('name') for s in steps] == [
+    'Checkout', 'Generate current manifest', 'Restore last-seen manifest',
+    'Diff against last-seen manifest', 'Open/refresh heads-up issue',
+    'Record refreshed manifest'], 'workflow steps missing, added or out of order')
+checkout, generate, restore, diff, issue, record = steps
+check(set(checkout) == {'name', 'uses'}, 'checkout step has overrides')
+check(set(generate) == {'name', 'id', 'run'}, 'generate step has overrides')
+check('| sort > /tmp/new-manifest.txt\n' in generate['run'], 'generate step output path changed')
+# Whole-step equality: exact command, and no if, env, shell or continue-on-error.
+check(restore == {'name': restore['name'],
+                  'run': 'ci/base-watch-state.sh restore "${OLD_MANIFEST}"'}, 'restore step changed')
+check(diff == {'name': diff['name'], 'id': 'diff',
+               'run': 'python3 ci/base-diff.py "${OLD_MANIFEST}" /tmp/new-manifest.txt'}, 'diff step changed')
+check(set(issue) == {'name', 'if', 'uses', 'env', 'with'}, f'issue step has overrides: {sorted(issue)}')
+check(issue['if'] == "steps.diff.outputs.changed == 'true'", 'issue step condition changed')
+check(record == {'name': record['name'],
+                 'run': 'ci/base-watch-state.sh record /tmp/new-manifest.txt'}, 'record step changed')
+EOF
 if grep -qE 'git (push|commit|add)|docs/manifests' "${workflow}"; then fail "workflow still writes to the checkout branch"; fi
 
 echo "All base-watch-state tests passed."

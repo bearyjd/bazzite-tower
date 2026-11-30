@@ -5,12 +5,12 @@
 #
 # Usage: ci/base-watch-state.sh restore <outfile>   # no branch = first run, <outfile> left absent
 #        ci/base-watch-state.sh record <manifest>   # commit and push only if it differs
-# Env:   STATE_REMOTE (origin), STATE_BRANCH (base-watch-state),
-#        STATE_FILE (bazzite-nvidia-open-stable.txt)
+# Env:   STATE_REMOTE (origin), STATE_FILE (bazzite-nvidia-open-stable.txt)
+#        STATE_BRANCH, if set, must be base-watch-state: record replaces the branch's tree.
 set -euo pipefail
 
 remote=${STATE_REMOTE:-origin}
-branch=${STATE_BRANCH:-base-watch-state}
+branch=base-watch-state
 file=${STATE_FILE:-bazzite-nvidia-open-stable.txt}
 ref="refs/heads/${branch}"
 max_attempts=4
@@ -19,6 +19,9 @@ die() {
     echo "::error::base-watch-state: $*" >&2
     exit 1
 }
+
+[[ "${STATE_BRANCH:-${branch}}" == "${branch}" ]] \
+    || die "refusing branch ${STATE_BRANCH}: only ${branch} may be used"
 
 # Sets TIP to the remote state branch's commit, or empty if the branch does not exist.
 # Every other git failure is fatal. Never call from a condition or $(...): die must exit.

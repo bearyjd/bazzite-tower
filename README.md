@@ -414,13 +414,13 @@ The open kernel modules are NVIDIA's default for Turing and newer — there's a 
 | `system_files/` | Static content copied verbatim into the image (systemd units, ujust recipes, bootc kargs) |
 | `disk_config/disk.toml` | qcow2 config for bootc-image-builder |
 | `installer/` | Live-ISO payload (live KDE session + Anaconda) built FROM bazzite-tower, fed to titanoboa by `build-iso.yml` / `just build-iso-live` |
-| `.github/workflows/build.yml` | CI: build, **smoke-test gate**, push to GHCR, sign with cosign |
+| `.github/workflows/build.yml` | CI: source contracts, build, **smoke and boot gates**; on `main` publishes and cosign-signs only `:latest-kernel` |
 | `.github/workflows/build-disk.yml` | CI: produce a qcow2 disk image on demand (anaconda-iso disabled — upstream blockers) |
 | `.github/workflows/build-iso.yml` | CI: build a bootable, Secure-Boot live/installer ISO via titanoboa |
 | `.github/workflows/boot-test.yml` | CI: boot the image under systemd and check runtime behaviour |
 | `.github/workflows/base-watch.yml` | CI: daily upstream base package-diff early warning |
-| `tests/smoke.sh` | Offline assertions run against the built image (the CI gate; also `just smoke`) |
-| `tests/boot-check.sh` | Runtime checks run inside the booted image by `boot-test.yml` |
+| `tests/smoke.sh` | Offline assertions run against the built image (CI's smoke gate; also `just smoke`) |
+| `tests/boot-check.sh` | Runtime checks run inside the booted image by `build.yml` and `base-refresh.yml` before push, and by `boot-test.yml` as a diagnostic |
 | `ci/base-diff.py` | Filters the upstream package diff to the blast-radius packages |
 | `docs/downstream-change-tracking.md` | How the image stays current with upstream Bazzite without silently breaking |
 | `cosign.pub` | Public key for verifying signed images |
@@ -432,7 +432,7 @@ Quick path for testing changes before rebasing your real machine:
 
 ```bash
 just build               # build the container image locally
-just smoke               # offline smoke-test the built image (same assertions as the CI gate)
+just smoke               # offline smoke-test the built image (CI's smoke step only, not all of CI)
 just build-qcow2         # turn it into a bootable qcow2
 just run-vm-qcow2        # boot the qcow2 in qemu, browser console at localhost:8006
 ```
@@ -455,7 +455,7 @@ The numbers are execution order, and order matters: the sysusers fixup (`40-`) h
 
 ## build.yml
 
-The [build.yml](./.github/workflows/build.yml) GitHub Actions workflow creates the custom OCI image and publishes it to the GitHub Container Registry (GHCR). The image name matches the GitHub repository name. Several environment variables at the start of the workflow may be of interest to change.
+The [build.yml](./.github/workflows/build.yml) GitHub Actions workflow creates the custom OCI image and publishes it to the GitHub Container Registry (GHCR); here it publishes only the opt-in `:latest-kernel` channel (`base-refresh.yml` publishes the others). The image name matches the GitHub repository name. Several environment variables at the start of the workflow may be of interest to change.
 
 # Building Disk Images
 
@@ -506,7 +506,7 @@ Arguments:
 
 ### `just smoke`
 
-Runs the offline smoke test (`tests/smoke.sh`) against a built image — the same assertions as the CI promotion gate, with no VM required.
+Runs the offline smoke test (`tests/smoke.sh`) against a built image — the same script as CI's smoke step (one of several pre-publish gates), with no VM required.
 
 ```bash
 just smoke $target_image $tag

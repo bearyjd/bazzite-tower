@@ -121,7 +121,7 @@ build-snitchwatch-system-vm $target_image=("localhost/" + image_name) $tag="snit
     podman build --build-arg FIREWALL_DAEMON=opensnitch --build-arg SNITCHWATCH_BRIDGE=system \
         --build-arg IMAGE_TAG=snitchwatch-system --build-arg VM_GATE_SSH=1 --pull=newer --tag "${target_image}:${tag}" .
 
-# Smoke-test a built image offline (no VM) — same assertions as the CI gate
+# Smoke-test a built image offline (no VM) — same assertions as CI's smoke step, not all of CI
 [group('Build')]
 smoke $target_image=image_name $tag=default_tag:
     #!/usr/bin/env bash

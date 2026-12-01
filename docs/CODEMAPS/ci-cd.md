@@ -157,7 +157,8 @@ docker-ce* / containerd* / moby*`. Emits a markdown report + `GITHUB_OUTPUT` `ch
 `just build-snitchwatch-system-vm` additionally sets VM_GATE_SSH for the disposable
 SSH gate. Neither recipe publishes an image or installs a GUI.
 
-`just smoke` = the build.yml gate: same script and assertions, delivered by a
+`just smoke` = the build.yml smoke step only (source contracts and boot check are
+separate): same script and assertions, delivered by a
 read-only mount rather than `podman run -i` (a pty-allocating `podman` wrapper
 never forwards stdin's end-of-file). Also `just build`, `just build-qcow2`,
 `just run-vm-qcow2`, `just spawn-vm`, `just build-iso-live` (payload + titanoboa

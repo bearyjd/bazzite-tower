@@ -259,8 +259,8 @@ one. Do **not** add the VBL bit (`0x20`): the panel runs at 165 Hz and would emi
 ~165 lines/second. See
 [docs/research/nvidia-modeset-head-flicker-2026-09-07.md](./research/nvidia-modeset-head-flicker-2026-09-07.md).
 
-CI mirrors these: `tests/smoke.sh` (offline, the gate) and `tests/boot-check.sh`
-(runtime). See [docs/CODEMAPS/ci-cd.md](./CODEMAPS/ci-cd.md).
+CI mirrors these: `tests/smoke.sh` (offline) and `tests/boot-check.sh`
+(runtime), both pre-publish gates. See [docs/CODEMAPS/ci-cd.md](./CODEMAPS/ci-cd.md).
 
 ## Intel CSME / ME firmware
 
@@ -1509,14 +1509,20 @@ Runtime surface (units, helpers, kargs): [docs/CODEMAPS/system-files.md](./CODEM
 
 ## Publish pipeline (operator view)
 
-`build.yml`: build → **smoke gate** → push GHCR → cosign sign **by digest**. The gate
-runs before login/push, so a broken image never reaches `:latest` (it stays last-good).
-Each guard workflow opens — and later auto-closes — a labelled tracking issue:
+Both publishers run source contracts → build → **smoke gate** → **boot check** before
+any push, then sign **by digest** and verify before moving public tags. A failed gate
+leaves those tags on last-good.
+
+- `base-refresh.yml` (daily) publishes `:latest`/`:stable` and `:snitchwatch-system`
+  from the policy-pinned source. It files no issue; failures show in the Actions run.
+- `build.yml` (`main`) publishes only the opt-in `:latest-kernel` channel.
+
+Guard workflows open — and later auto-close — labelled tracking issues:
 
 <!-- AUTO-GENERATED:ci-labels (from .github/workflows/) -->
 | Label | Workflow | Meaning |
 |---|---|---|
-| `ci-failure-<variant>` | `build.yml` | build or smoke gate failed for that matrix leg (`safe-pin`, `latest-kernel` or `snitchwatch-system`); nothing published for that leg. Per-leg so one leg's success never auto-closes the other's issue |
+| `ci-failure-<variant>` | `build.yml` | the release leg (only `latest-kernel`) failed or timed out at any stage (contracts, build, smoke, boot check, SBOM, push, signing, provenance, promotion) |
 | `boot-test-failure` | `boot-test.yml` | image built but misbehaved at runtime |
 | `base-bump` | `base-watch.yml` | upstream base changed a blast-radius package |
 | `iso-failure` | `build-iso.yml` | titanoboa live/installer ISO build failed |

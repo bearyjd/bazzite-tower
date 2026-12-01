@@ -80,12 +80,15 @@ The specific upstream changes that can trigger each failure:
 
 ## 3. The plan (layered, in priority order)
 
-> **Implemented (Layers 1, 2, 5).** `build.yml` now runs `tests/smoke.sh`
-> against the freshly built image *before* the login/push steps, so a failing
-> assertion stops the job and `:latest` is never overwritten. On a
-> push/schedule failure it opens (or comments on) a deduplicated `ci-failure`
-> issue, and closes it again when the default branch goes green. Run the same
-> checks locally with `just smoke`. Layers 3 and 4 below are still to do.
+> **Implemented (Layers 1–5).** `base-refresh.yml` (publishes `:latest`) and
+> `build.yml` (publishes `:latest-kernel`) run `tests/smoke.sh` and
+> `tests/boot-check.sh` against the freshly built image *before* publishing, so a
+> failing assertion leaves that channel's tags on the last-good image. A failed or
+> timed-out `build.yml` release leg opens (or comments on) a deduplicated
+> `ci-failure-<variant>` issue, closed again on the next green run;
+> `base-refresh.yml` failures show in the Actions run. Run the smoke checks locally
+> with `just smoke`. The layer text below is the original plan, written when
+> `build.yml` published `:latest`.
 
 ### Layer 1 — Promotion gating (highest value)
 

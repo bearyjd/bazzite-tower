@@ -40,7 +40,7 @@ any of it.
 | `just snitchwatch-gate [args]` | Offline fixture checks with hashed inputs and retained evidence; no runtime claim |
 | `just test-docker-libvirt-forwarding` | Privileged, opt-in host check of `DOCKER-USER` rules for libvirt NAT bridges; not a CI test |
 | `just check` / `just fix` | Check / auto-format `Justfile`/`*.just` syntax |
-| `just test-ci` | Offline fixture tests for the `ci/` scripts (`ci/base-diff.py`, `ci/base-bump.sh`, `ci/base-blast-diff.sh`, `ci/base-bump-guard.py`) |
+| `just test-ci` | Offline fixture tests for the `ci/` scripts (`ci/base-diff.py`, `ci/base-bump.sh`, `ci/base-blast-diff.sh`, `ci/base-watch-state.sh`, `ci/base-bump-guard.py`) |
 | `just token-report [--since YYYY-MM-DD] [--project substring] [--json]` | Read-only Claude/Codex usage aggregates from local session logs; defaults to the last seven days, text stays under 40 lines, JSON includes all groups. No message content is emitted |
 | `just clean` | Remove build artifacts (`output/`, manifests, `*_build*`) |
 

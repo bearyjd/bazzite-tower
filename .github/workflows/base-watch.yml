@@ -1,7 +1,8 @@
 ---
 # Layer 4 of docs/downstream-change-tracking.md — upstream "what changed" early
 # warning. Each day it pulls the base image, builds a package manifest, and diffs
-# it against the last-seen manifest committed under docs/manifests/. If anything
+# it against the last-seen manifest kept on the base-watch-state
+# branch, never on main (ci/base-watch-state.sh). If anything
 # in our blast radius (qemu/libvirt/NetworkManager/Docker/kernel/systemd/polkit/
 # bootc) moved, it opens or comments on a `base-bump` heads-up issue — so a risky
 # upstream change gets human eyes BEFORE the next image build, even when the build
@@ -15,7 +16,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # commit the refreshed manifest back to the repo
+  contents: write   # push the refreshed manifest to the base-watch-state branch
   issues: write     # open/refresh the heads-up issue
 
 concurrency:
@@ -24,7 +25,7 @@ concurrency:
 
 env:
   BASE_IMAGE: ghcr.io/ublue-os/bazzite-nvidia-open:stable
-  MANIFEST: docs/manifests/bazzite-nvidia-open-stable.txt
+  OLD_MANIFEST: /tmp/old-manifest.txt
 
 jobs:
   watch:
@@ -40,7 +41,7 @@ jobs:
           set -euo pipefail
           # ghcr.io intermittently 502s mid-blob-copy, which reds the daily watch on
           # a transient hiccup (see runs 26809957858 / 26875899950). Retry the pull
-          # before giving up — same backoff idiom as the push retry below.
+          # before giving up, with exponential backoff.
           for i in 1 2 3 4 5; do
             podman pull "${BASE_IMAGE}" && break
             echo "podman pull failed (attempt ${i}); retrying in $((2 ** i))s"
@@ -55,9 +56,13 @@ jobs:
             | sort > /tmp/new-manifest.txt
           echo "Collected $(wc -l < /tmp/new-manifest.txt) packages."
 
+      # No state branch yet = first run. Any other git failure fails the job.
+      - name: Restore last-seen manifest
+        run: ci/base-watch-state.sh restore "${OLD_MANIFEST}"
+
       - name: Diff against last-seen manifest
         id: diff
-        run: python3 ci/base-diff.py "${MANIFEST}" /tmp/new-manifest.txt
+        run: python3 ci/base-diff.py "${OLD_MANIFEST}" /tmp/new-manifest.txt
 
       - name: Open/refresh heads-up issue
         if: steps.diff.outputs.changed == 'true'
@@ -87,26 +92,7 @@ jobs:
               await github.rest.issues.create({ owner, repo, title: '⬆️ Upstream base package changes', labels: [label], body });
             }
 
+      # Stays after the issue step: if that fails, the baseline is not advanced and
+      # the next run reports the change again.
       - name: Record refreshed manifest
-        run: |
-          set -euo pipefail
-          mkdir -p "$(dirname "${MANIFEST}")"
-          cp /tmp/new-manifest.txt "${MANIFEST}"
-          if git diff --quiet -- "${MANIFEST}"; then
-            echo "Manifest unchanged; nothing to commit."
-            exit 0
-          fi
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "${MANIFEST}"
-          git commit -m "chore(base-watch): refresh bazzite-nvidia-open:stable manifest"
-          pushed=
-          for i in 1 2 3 4; do
-            if git push; then
-              pushed=1
-              break
-            fi
-            echo "push failed (attempt ${i}); retrying in $((2 ** i))s"
-            sleep $((2 ** i))
-          done
-          [[ -n "${pushed}" ]] || { echo "::error::could not push refreshed manifest after retries"; exit 1; }
+        run: ci/base-watch-state.sh record /tmp/new-manifest.txt

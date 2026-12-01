@@ -182,12 +182,16 @@ Wi-Fi and virtqemud silent-runtime gap that Layer 2 can only approximate.
 
 > **Implemented.** `.github/workflows/base-watch.yml` runs daily (05:00 UTC,
 > ahead of the Sunday build): it pulls `bazzite-nvidia-open:stable`, builds a package
-> manifest, and `ci/base-diff.py` diffs it against the last-seen manifest stored
-> at `docs/manifests/bazzite-nvidia-open-stable.txt`, filtered to the blast-radius
-> regex. On a blast-radius change it opens/comments on a deduplicated
-> `base-bump` issue with a `name old → new` summary, then commits the refreshed
-> manifest back (`docs/**` is in `build.yml`'s `paths-ignore`, so that commit
-> doesn't trigger an image rebuild). First run just records the baseline.
+> manifest, and `ci/base-diff.py` diffs it against the last-seen manifest,
+> filtered to the blast-radius regex. On a blast-radius change it opens/comments
+> on a deduplicated `base-bump` issue with a `name old → new` summary, then
+> records the refreshed manifest. The manifest lives only on the orphan
+> `base-watch-state` branch (that one file, no repo source), because `main`
+> requires pull requests; `ci/base-watch-state.sh` restores and records it with
+> non-force pushes (tested offline by `tests/test-base-watch-state.sh`). A missing
+> branch is a first run, which just records the baseline; any other git failure
+> fails the job. Recording follows the issue step, so a failed issue step leaves
+> the old baseline and the next run reports the change again.
 
 **Automated bump PRs (2026-10-21).** `.github/workflows/base-bump.yml` opens a weekly PR moving the `Containerfile` digest pin to upstream `:stable` (`ci/base-bump.sh`, tested offline by `tests/test-base-bump.sh`). It requires a `BUMP_TOKEN` secret so the PR triggers `build.yml`; without it the workflow is a no-op. Merge is automatic only when `ci/base-bump-guard.py` approves (same Fedora major, kernel same-or-newer, policy floor met, and an EMPTY blast-radius package diff between the current pin and the new base; the diff comes from `ci/base-blast-diff.sh`, which pulls each digest with podman one at a time and runs `rpm -qa` like `base-watch.yml`, then `ci/base-diff.py` -- no cheaper manifest source is known since the rpm db lives inside the layers; a non-empty or uncomputable diff means `automerge=false`, and the sanitized full diff is in the PR body; expect most weekly bumps to need a human since kernel/systemd/NetworkManager usually move; the CI pull path is UNVERIFIED against the real registry, tests stub podman). Otherwise it stays manual.
 
@@ -195,8 +199,8 @@ On each scheduled run, before/after pulling the base:
 
 1. `podman run --rm ghcr.io/ublue-os/bazzite-nvidia-open:stable rpm -qa | sort` →
    current manifest.
-2. Diff against the manifest from the last successful build (stored as a
-   workflow artifact or committed under `docs/manifests/`).
+2. Diff against the last-seen manifest (kept on the `base-watch-state`
+   branch).
 3. Filter the diff to our blast radius: `qemu*`, `libvirt*`, `NetworkManager`,
    `iwd`, `wpa_supplicant`, `polkit`, `systemd`, `kernel`, `bootc`,
    `docker-ce` / `$releasever`.
@@ -266,7 +270,7 @@ Layers 1–2 landed.
   `boot-check.sh`.
 - `.github/workflows/base-watch.yml` *(new, scheduled)* — Layer 4 manifest diff
   + issue.
-- `docs/manifests/bazzite-nvidia-open-stable.txt` *(new, bot-updated)* — last-seen
-  base package manifest for diffing.
+- `ci/base-watch-state.sh` *(new)* — keeps the last-seen base package manifest
+  (`bazzite-nvidia-open-stable.txt`) on the bot-updated `base-watch-state` branch.
 - `Containerfile` / `renovate.json` — digest pin (done) and its update
   automation (done: `base-bump.yml` and `ci/base-bump.sh`, not Renovate).

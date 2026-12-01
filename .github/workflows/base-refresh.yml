@@ -35,6 +35,20 @@ jobs:
       run: |-
         sudo apt-get update -qq
         sudo apt-get install -y skopeo python3-yaml
+    # The checkout is shallow; the test below reads the policy's accepted commit
+    # and fails here without it. Anonymous: the repo is public.
+    - name: Fetch the accepted source commit
+      run: |
+        set -euo pipefail
+        sha="$(python3 -c 'import json;print(json.load(open(".github/base-refresh-policy.json"))["sourceCommit"])')"
+        [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+        for attempt in 1 2 3; do
+          if git fetch --no-tags --depth=1 origin "$sha"; then exit 0; fi
+          echo "fetch attempt $attempt of 3 failed" >&2
+          if [[ "$attempt" -lt 3 ]]; then sleep 5; fi
+        done
+        exit 1
+      working-directory: control
     - name: Test trusted refresh validation and permission boundaries
       run: python3 tests/test-base-refresh.py
       working-directory: control

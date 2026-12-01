@@ -5,6 +5,11 @@
   repin-snitchwatch.py policy --commit TOWER_SHA [--write]
 
 Default is a dry run. Edits are targeted text replacements so diffs stay minimal.
+`policy` writes sourceCommit, sourceTree, sourceCreated and daemonPatchSha256 (from the
+daemon pins at TOWER_SHA). It never writes nativeSource or daemonSource; it refuses when the
+pins at TOWER_SHA differ from them, when a verifier there does not hash its pins file, or when
+the daemon patch there does not hash to patchSha256. TOWER_SHA must be on the first-parent
+history of refs/remotes/origin/main (fetch first).
 Exit 2 means a refused/invalid request (nothing is modified).
 """
 import argparse
@@ -21,10 +26,14 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 PINS = 'build_files/firewall/snitchwatch-system-pins.json'
 VERIFY = 'build_files/firewall/snitchwatch-system-verify.py'
+DAEMON_PINS = 'build_files/firewall/snitchwatch-system-daemon-pins.json'
+DAEMON_VERIFY = 'build_files/firewall/snitchwatch-system-daemon-verify.py'
+DAEMON_PATCH = 'build_files/firewall/snitchwatch-system-daemon-shutdown.patch'
 POLICY = '.github/base-refresh-policy.json'
 FIXTURES = 'tests/test-snitchwatch-image-build-fixtures'
 MANIFEST = 'packaging/flatpak/org.snitchwatch.Snitchwatch.system.yml'
 GITLINK = 'vendor/opensnitch'
+MAIN_REF = 'refs/remotes/origin/main'
 # Crates the scanner build compiles (snitchwatch-system-scanner-build.py PACKAGES); every tracked file is pinned.
 SCANNER_CRATES = ('crates/scanner-privileged', 'crates/scanner-broker')
 
@@ -53,6 +62,20 @@ def sub_once(text, pattern, repl, what):
 
 def set_key(text, key, value, indent='  '):
     return sub_once(text, r'(^%s"%s": ")[^"]*(")' % (indent, key), value, key)
+
+
+def parse_pins(data, what):
+    try:
+        pins = json.loads(data.decode('utf-8'))  # given bytes, json would also accept UTF-16/32 and a BOM
+    except ValueError as e:  # includes UnicodeDecodeError
+        raise Refused('%s is not a JSON object: %s' % (what, e))
+    if not isinstance(pins, dict):
+        raise Refused('%s is not a JSON object' % what)
+    return pins
+
+
+def pins_at(tower, commit, rel):
+    return parse_pins(git(tower, 'show', '%s:%s' % (commit, rel), raw=True), '%s at %s' % (rel, commit[:12]))
 
 
 def finish_args(manifest):
@@ -93,8 +116,9 @@ def plan_pins(tower, source, commit):
         raise Refused('%s is not a gitlink at %s' % (GITLINK, commit))
     sub = link[2]
     print('target: commit %s tree %s %s %s' % (commit, tree, GITLINK, sub))
-    text = (tower / PINS).read_text()
-    pins = json.loads(text)
+    data = (tower / PINS).read_bytes()
+    pins = parse_pins(data, PINS)
+    text = data.decode()
     text = set_key(set_key(set_key(text, 'sourceCommit', commit), 'sourceTree', tree), 'submoduleCommit', sub)
     scanner = git(source, 'ls-tree', '-r', '--name-only', commit, '--', *SCANNER_CRATES).splitlines()
     kept = [p for p in pins['sourceFiles'] if not p.startswith(tuple(c + '/' for c in SCANNER_CRATES))]
@@ -131,25 +155,66 @@ def plan_pins(tower, source, commit):
     return out
 
 
+def require_on_main(tower, commit):
+    """Refuse a commit main never pointed at, such as an intermediate PR commit behind a merge."""
+    # show-ref matches the full ref name only; rev-parse would fall back to a branch or tag of that name.
+    probe = ['git', '-C', str(tower), 'show-ref', '--verify', '--hash', MAIN_REF]
+    found = subprocess.run(probe, capture_output=True, text=True)
+    if found.returncode:
+        raise Refused('%s is missing; run "git fetch origin main" first' % MAIN_REF)
+    if commit not in git(tower, 'rev-list', '--first-parent', found.stdout.strip()).split():
+        raise Refused('%s is not on the first-parent history of %s; use a commit of main itself (if it just '
+                      'merged, run "git fetch origin main")' % (commit, MAIN_REF))
+
+
+def require_landed(tower, commit, pins_path, verify_path):
+    """Return the pins bytes at commit, refusing unless the verifier there hashes exactly them."""
+    verify = git(tower, 'show', '%s:%s' % (commit, verify_path))
+    expected = re.search(r"^EXPECTED_PINS_SHA256 = '([^']*)'", verify, re.M)
+    pins_bytes = git(tower, 'show', '%s:%s' % (commit, pins_path), raw=True)
+    if not expected or expected.group(1) != sha256(pins_bytes):
+        raise Refused('EXPECTED_PINS_SHA256 in %s at %s does not match the pins file there (half-landed repin?)'
+                      % (Path(verify_path).name, commit[:12]))
+    return pins_bytes
+
+
+def daemon_patch_hash(tower, commit, policy):
+    """The daemon patch hash the policy must accept at commit. A daemonSource move is refused."""
+    pins = pins_at(tower, commit, DAEMON_PINS)
+    want = {k: pins.get(v) for k, v in (('commit', 'sourceCommit'), ('tree', 'sourceTree'))}
+    if want != policy['daemonSource']:
+        raise Refused('daemon pins at %s differ from policy daemonSource: %s != %s'
+                      % (commit[:12], want, policy['daemonSource']))
+    require_landed(tower, commit, DAEMON_PINS, DAEMON_VERIFY)
+    patch = pins.get('patchSha256')
+    if not isinstance(patch, str) or not re.fullmatch(r'[0-9a-f]{64}', patch):
+        raise Refused('daemon patchSha256 at %s is not 64 lowercase hex: %r' % (commit[:12], patch))
+    actual = sha256(git(tower, 'show', '%s:%s' % (commit, DAEMON_PATCH), raw=True))
+    if actual != patch:
+        raise Refused('%s at %s does not hash to patchSha256: %s != %s'
+                      % (Path(DAEMON_PATCH).name, commit[:12], actual, patch))
+    return patch
+
+
 def plan_policy(tower, commit):
     commit = git(tower, 'rev-parse', '--verify', commit + '^{commit}')
     if subprocess.run(['git', '-C', str(tower), 'merge-base', '--is-ancestor', commit, 'HEAD']).returncode:
         raise Refused('%s is not an ancestor of HEAD' % commit)
+    require_on_main(tower, commit)
     text = (tower / POLICY).read_text()
     policy = json.loads(text)
-    pins = json.loads(git(tower, 'show', '%s:%s' % (commit, PINS)))
-    want = {k: pins[v] for k, v in (('commit', 'sourceCommit'), ('tree', 'sourceTree'), ('submoduleCommit', 'submoduleCommit'))}
+    pins = pins_at(tower, commit, PINS)
+    want = {k: pins.get(v) for k, v in (('commit', 'sourceCommit'), ('tree', 'sourceTree'), ('submoduleCommit', 'submoduleCommit'))}
     if want != policy['nativeSource']:
         raise Refused('pins at %s differ from policy nativeSource: %s != %s' % (commit[:12], want, policy['nativeSource']))
-    verify = git(tower, 'show', '%s:%s' % (commit, VERIFY))
-    expected = re.search(r"^EXPECTED_PINS_SHA256 = '([^']*)'", verify, re.M)
-    pins_bytes = git(tower, 'show', '%s:%s' % (commit, PINS), raw=True)
-    if not expected or expected.group(1) != sha256(pins_bytes):
-        raise Refused('EXPECTED_PINS_SHA256 at %s does not match the pins file there (half-landed repin?)' % commit[:12])
+    require_landed(tower, commit, PINS, VERIFY)
+    patch = daemon_patch_hash(tower, commit, policy)
     tree = git(tower, 'rev-parse', commit + '^{tree}')
     stamp = datetime.datetime.fromtimestamp(int(git(tower, 'log', '-1', '--format=%ct', commit)), datetime.timezone.utc)
     text = set_key(set_key(set_key(text, 'sourceCommit', commit), 'sourceTree', tree),
                    'sourceCreated', stamp.strftime('%Y-%m-%dT%H:%M:%SZ'))
+    text = set_key(text, 'daemonPatchSha256', patch)
+    print('daemonPatchSha256 %s -> %s' % (policy['daemonPatchSha256'], patch))
     return {POLICY: text.encode()}, policy['sourceCommit'], commit
 
 

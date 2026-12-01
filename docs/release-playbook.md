@@ -97,12 +97,33 @@ Never force-push (including `--force-with-lease`); to update a branch, merge mai
 4. Recompute every pinned value from git bytes, never by hand:
    `git rev-parse <sha>^{tree}`, `sha256` of `git show <sha>:<path>`, and the
    Snitchwatch submodule gitlink with `git ls-tree`.
-5. For a policy repin, run `python3 ci/repin-snitchwatch.py policy --commit <main
-   sha>` (dry run), then add `--write`. It sets `sourceCommit`, `sourceTree` and
-   `sourceCreated`, and refuses a `nativeSource` or pins-hash mismatch. It does
-   not check `daemonSource` or `daemonPatchSha256`: compare them with
-   `snitchwatch-system-daemon-pins.json` at that commit, because
-   `ci/base-refresh.py` refuses a mismatch only at refresh time. It also does
+5. For a policy repin, run `git fetch origin main`, then
+   `python3 ci/repin-snitchwatch.py policy --commit <main
+   sha>` (dry run), then add `--write`. `<main sha>` must be an ancestor of `HEAD`
+   and on the first-parent history of `refs/remotes/origin/main` (a commit of main
+   itself, not a PR commit that reached main through a merge). It sets `sourceCommit`, `sourceTree`,
+   `sourceCreated` and `daemonPatchSha256` (the `patchSha256` of
+   `snitchwatch-system-daemon-pins.json` at that commit), and prints the old and
+   new hash. It refuses, changing nothing, if either pins file there is not a
+   UTF-8 JSON object, the bridge pins at that commit differ
+   from `nativeSource`, the daemon pins differ from `daemonSource` (an upstream
+   move is a separate reviewed change), either verifier's `EXPECTED_PINS_SHA256`
+   does not hash its pins file there, `patchSha256` is not 64 lowercase hex or is
+   not the hash of `snitchwatch-system-daemon-shutdown.patch` there, the commit is
+   outside that history, or `refs/remotes/origin/main` is missing.
+   Only its history checks (ancestor of `HEAD`, first-parent history of
+   `refs/remotes/origin/main`) apply solely when the tool is used; neither CI nor
+   `base-refresh` repeats them. The rest are also checked elsewhere:
+   `tests/test-base-refresh.py` in CI compares `sourceTree` and `sourceCreated`
+   with the commit at `sourceCommit`, and `daemonSource` and `daemonPatchSha256`
+   with the daemon pins there; `ci/base-refresh.py` refuses at refresh time an
+   accepted source whose bridge pins differ from `nativeSource` or whose daemon
+   pins differ from `daemonSource` or `daemonPatchSha256` (it also checks the
+   format of that hash); and the `snitchwatch-system` image build refuses a pins
+   file that its verifier's `EXPECTED_PINS_SHA256` does not hash, or a daemon
+   patch that does not hash to `patchSha256` (`snitchwatch-system-verify.py`,
+   `snitchwatch-system-daemon-verify.py`, `snitchwatch-system-daemon-stage.py`).
+   The tool does
    not compare the trust files (`cosign.pub`, the containers `policy.json` and
    `registries.d/bazzite-tower.yaml`) with that commit; check them, because the
    refresh refuses a difference. The tool lists every file that still mentions

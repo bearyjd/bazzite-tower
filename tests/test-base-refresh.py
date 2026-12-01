@@ -60,6 +60,14 @@ class RefreshTests(unittest.TestCase):
         for key, field in [('commit', 'sourceCommit'), ('tree', 'sourceTree'), ('submoduleCommit', 'submoduleCommit')]:
             value[field] = self.policy['nativeSource'][key]
         write(accepted_pins, value)
+        # Same for the daemon pins: main may carry a new daemon patch before the
+        # policy accepts it, so the accepted fixture takes its identity from policy.
+        accepted_daemon = self.accepted / 'build_files/firewall/snitchwatch-system-daemon-pins.json'
+        value = json.loads(accepted_daemon.read_bytes())
+        for key in ['commit', 'tree']:
+            value['source' + key.title()] = self.policy['daemonSource'][key]
+        value['patchSha256'] = self.policy['daemonPatchSha256']
+        write(accepted_daemon, value)
         self.env = patch.dict(os.environ, {'CONTROL': str(self.root), 'GITHUB_REPOSITORY': 'bearyjd/bazzite-tower',
                       'GITHUB_REF': 'refs/heads/main', 'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_SHA': 'a' * 40,
                       'GITHUB_RUN_ID': '17', 'GITHUB_RUN_NUMBER': '2', 'GITHUB_RUN_ATTEMPT': '1',
@@ -264,6 +272,16 @@ class RefreshTests(unittest.TestCase):
         value = json.loads(path.read_bytes()); value['sourceCommit'] = 'e' * 40; write(path, value)
         with patch.object(r, 'command', side_effect=outputs), self.assertRaisesRegex(ValueError, 'accepted native source pins differ'):
             r.source(self.root, self.accepted)
+
+    def test_refresh_rejects_accepted_daemon_pins_that_differ_from_policy(self):
+        path = self.accepted / 'build_files/firewall/snitchwatch-system-daemon-pins.json'
+        original = json.loads(path.read_bytes())
+        for field, value in [('patchSha256', 'e' * 64), ('sourceCommit', 'e' * 40), ('sourceTree', 'e' * 40)]:
+            with self.subTest(field=field):
+                write(path, {**original, field: value})
+                outputs = [self.policy['sourceCommit'], self.policy['sourceTree'], '', self.policy['sourceCreated']]
+                with patch.object(r, 'command', side_effect=outputs), self.assertRaisesRegex(ValueError, 'accepted daemon source/patch differs'):
+                    r.source(self.root, self.accepted)
 
     def test_installed_trust_substitution_refused(self):
         installed = json.loads((self.data / 'installed.json').read_bytes())
@@ -527,20 +545,173 @@ class PolicySourceIdentity(unittest.TestCase):
 
     RefreshTests feed the policy value back in as mocked git output, so they
     cannot notice a wrong timestamp (a local wall-clock time stamped with Z
-    once shipped that way). This reads the real commit; it is skipped where
-    the accepted commit is not in the checkout (shallow clone).
+    once shipped that way) or daemon fields the accepted commit does not carry.
+    These read the real commit. Where it is not in the checkout (shallow clone)
+    they skip, except under GitHub Actions, where the workflows fetch it first
+    and its absence is a failure.
     """
-    def test_source_created_is_the_commit_time_in_utc(self):
-        root = Path(__file__).resolve().parents[1]
-        policy = json.loads((root / '.github/base-refresh-policy.json').read_text())
-        git = lambda *a: subprocess.run(['git', '-C', str(root), *a], text=True, capture_output=True)
+    root = ROOT
+
+    def accepted(self):
+        policy = json.loads((self.root / '.github/base-refresh-policy.json').read_text())
+        git = lambda *a: subprocess.run(['git', '-C', str(self.root), *a], text=True, capture_output=True)
         if git('cat-file', '-e', policy['sourceCommit'] + '^{commit}').returncode:
-            self.skipTest('accepted source commit is not present in this checkout')
+            message = 'accepted source commit is not present in this checkout'
+            if os.environ.get('GITHUB_ACTIONS') == 'true':
+                self.fail(message)
+            self.skipTest(message)
+        return policy, git
+
+    def test_daemon_pins_at_the_accepted_commit_match_the_policy(self):
+        policy, git = self.accepted()
+        shown = git('show', policy['sourceCommit'] + ':build_files/firewall/snitchwatch-system-daemon-pins.json')
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        pins = json.loads(shown.stdout)
+        self.assertEqual({'daemonSource': {'commit': pins['sourceCommit'], 'tree': pins['sourceTree']},
+                          'daemonPatchSha256': pins['patchSha256']},
+                         {key: policy[key] for key in ('daemonSource', 'daemonPatchSha256')})
+
+    def test_source_created_is_the_commit_time_in_utc(self):
+        policy, git = self.accepted()
         epoch = int(git('log', '-1', '--format=%ct', policy['sourceCommit']).stdout)
         from datetime import datetime, timezone
         expected = datetime.fromtimestamp(epoch, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         self.assertEqual(policy['sourceCreated'], expected)
         self.assertEqual(git('rev-parse', policy['sourceCommit'] + '^{tree}').stdout.strip(), policy['sourceTree'])
+
+
+def git_in(root, *args):
+    identity = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false']
+    return subprocess.run(['git', '-C', str(root), *identity, *args], text=True, capture_output=True, check=True).stdout.strip()
+
+
+def shims(directory, **bodies):
+    """A PATH whose first entry replaces the named commands with the given sh bodies."""
+    bin_dir = directory / 'bin'; bin_dir.mkdir()
+    for name, body in bodies.items():
+        (bin_dir / name).write_text('#!/bin/sh\n%s\n' % body)
+        (bin_dir / name).chmod(0o755)
+    return '%s%s%s' % (bin_dir, os.pathsep, os.environ['PATH'])
+
+
+class PolicySourceIdentityGuards(unittest.TestCase):
+    """The accepted-commit checks themselves, run against a synthetic repository."""
+    CHECK = 'test_daemon_pins_at_the_accepted_commit_match_the_policy'
+    PINS = {'sourceCommit': '2' * 40, 'sourceTree': '4' * 40, 'patchSha256': 'a' * 64}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.root = Path(tmp.name)
+        self.pins = self.root / 'build_files/firewall/snitchwatch-system-daemon-pins.json'
+        write(self.pins, self.PINS)
+        git_in(self.root, 'init', '-q'); git_in(self.root, 'add', '-A'); git_in(self.root, 'commit', '-q', '-m', 'accepted')
+        self.policy = {'sourceCommit': git_in(self.root, 'rev-parse', 'HEAD'),
+                       'daemonSource': {'commit': '2' * 40, 'tree': '4' * 40}, 'daemonPatchSha256': 'a' * 64}
+
+    def check(self, policy, ci):
+        write(self.root / '.github/base-refresh-policy.json', policy)
+        case = PolicySourceIdentity(self.CHECK); case.root = self.root
+        result = unittest.TestResult()
+        with patch.dict(os.environ, {'GITHUB_ACTIONS': 'true' if ci else ''}):
+            case.run(result)
+        self.assertEqual(result.errors, [])
+        return result
+
+    def test_matching_policy_passes_even_after_the_working_tree_pins_moved_on(self):
+        write(self.pins, {**self.PINS, 'patchSha256': 'f' * 64})
+        result = self.check(self.policy, ci=True)
+        self.assertEqual((result.testsRun, result.failures, result.skipped), (1, [], []))
+
+    def test_each_wrong_daemon_policy_value_fails(self):
+        wrong = {'patch hash': {'daemonPatchSha256': 'e' * 64},
+                 'daemon commit': {'daemonSource': {'commit': 'e' * 40, 'tree': '4' * 40}},
+                 'daemon tree': {'daemonSource': {'commit': '2' * 40, 'tree': 'e' * 40}}}
+        for name, change in wrong.items():
+            with self.subTest(name):
+                self.assertEqual(len(self.check({**self.policy, **change}, ci=True).failures), 1)
+
+    def test_missing_accepted_commit_fails_in_ci_and_skips_locally(self):
+        absent = {**self.policy, 'sourceCommit': 'e' * 40}
+        in_ci = self.check(absent, ci=True)
+        self.assertEqual((len(in_ci.failures), in_ci.skipped), (1, []))
+        self.assertIn('not present', in_ci.failures[0][1])
+        local = self.check(absent, ci=False)
+        self.assertEqual((local.failures, len(local.skipped)), ([], 1))
+
+
+class AcceptedSourceFetchedInCI(unittest.TestCase):
+    """CI checkouts are shallow, so each job running this file fetches the accepted commit first."""
+    STEP = 'Fetch the accepted source commit'
+
+    def callers(self):
+        found = {}
+        for path in sorted((ROOT / '.github/workflows').glob('*.yml')):
+            for job, body in yaml.safe_load(path.read_text())['jobs'].items():
+                steps = body.get('steps', [])
+                for index, step in enumerate(steps):
+                    if 'tests/test-base-refresh.py' in step.get('run', ''):
+                        found[(path.name, job)] = (steps[:index], step)
+        return found
+
+    def test_every_job_running_this_file_fetches_the_accepted_commit_first(self):
+        callers = self.callers()
+        self.assertEqual(set(callers), {('base-refresh.yml', 'resolve'), ('build.yml', 'release'), ('build.yml', 'verify')})
+        for name, (earlier, runner) in callers.items():
+            with self.subTest(job=name):
+                [fetch] = [s for s in earlier if s.get('name') == self.STEP]
+                [checkout] = [s for s in earlier if s.get('uses', '').startswith('actions/checkout@')]
+                self.assertLess(earlier.index(checkout), earlier.index(fetch))
+                self.assertEqual(fetch.get('working-directory'), checkout['with'].get('path'))
+                self.assertEqual(runner.get('working-directory'), checkout['with'].get('path'))
+                self.assertFalse(checkout['with']['persist-credentials'])
+                self.assertEqual(set(fetch) - {'working-directory'}, {'name', 'run'})
+
+    def script(self):
+        scripts = {s['run'] for earlier, _ in self.callers().values() for s in earlier if s.get('name') == self.STEP}
+        self.assertEqual(len(scripts), 1)
+        return scripts.pop()
+
+    def test_fetch_step_retries_three_times_and_fails_when_all_attempts_fail(self):
+        # GitHub's run shells: without `shell:`, and with `shell: bash` (base-refresh.yml defaults).
+        shells = (['bash', '-e'], ['bash', '--noprofile', '--norc', '-eo', 'pipefail'])
+        waits = ['sleep 5'] * 2
+        for failures, status, expected in [(0, 0, []), (1, 0, waits[:1]), (2, 0, waits), (3, 1, waits), (99, 1, waits)]:
+            for shell in shells:
+                with self.subTest(failures=failures, shell=shell[-1]):
+                    tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); work = Path(tmp.name)
+                    write(work / '.github/base-refresh-policy.json', {'sourceCommit': 'a' * 40})
+                    (work / 'step.sh').write_text(self.script())
+                    path = shims(work, git='echo "git $*" >> "$LOG"; [ "$(grep -c "^git " "$LOG")" -gt %d ]' % failures,
+                                 sleep='echo "sleep $*" >> "$LOG"')
+                    result = subprocess.run([*shell, 'step.sh'], cwd=work, capture_output=True, text=True,
+                                            env={**os.environ, 'PATH': path, 'LOG': str(work / 'log')})
+                    calls = (work / 'log').read_text().splitlines()
+                    self.assertEqual(result.returncode != 0, bool(status), result.stderr)
+                    fetch = 'git fetch --no-tags --depth=1 origin ' + 'a' * 40
+                    self.assertEqual([c for c in calls if c.startswith('git ')], [fetch] * min(failures + 1, 3))
+                    self.assertEqual([c for c in calls if c.startswith('sleep ')], expected)
+
+    def test_fetch_step_makes_the_accepted_commit_available_in_a_shallow_clone(self):
+        script = self.script()
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        origin = Path(tmp.name) / 'origin'; clone = Path(tmp.name) / 'clone'; origin.mkdir()
+        git_in(origin, 'init', '-q'); git_in(origin, 'config', 'uploadpack.allowReachableSHA1InWant', 'true')
+        git_in(origin, 'commit', '-q', '--allow-empty', '-m', 'accepted'); accepted = git_in(origin, 'rev-parse', 'HEAD')
+        git_in(origin, 'commit', '-q', '--allow-empty', '-m', 'tip'); tip = git_in(origin, 'rev-parse', 'HEAD')
+        git_in(origin, 'clone', '-q', '--depth', '1', origin.as_uri(), str(clone))
+        present = lambda: subprocess.run(['git', '-C', str(clone), 'cat-file', '-e', accepted + '^{commit}'],
+                                         capture_output=True).returncode == 0
+        env = {**os.environ, 'PATH': shims(Path(tmp.name), sleep=':')}  # no real waiting between attempts
+        def run(commit):
+            write(clone / '.github/base-refresh-policy.json', {'sourceCommit': commit})
+            return subprocess.run(['bash', '-e', '-c', script], cwd=clone, capture_output=True, text=True, env=env)
+        for bad in ['main', '', 'e' * 40]:
+            with self.subTest(refused=bad):
+                self.assertNotEqual(run(bad).returncode, 0)
+                self.assertFalse(present())
+        result = run(accepted)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(present())
+        self.assertEqual(git_in(clone, 'rev-parse', 'HEAD'), tip)
 
 
 class BaseVersionGrammar(unittest.TestCase):

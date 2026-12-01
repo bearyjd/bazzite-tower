@@ -20,8 +20,14 @@ FAKE_DAEMON = 'd' * 40
 PINS = 'build_files/firewall/snitchwatch-system-pins.json'
 VERIFY = 'build_files/firewall/snitchwatch-system-verify.py'
 POLICY = '.github/base-refresh-policy.json'
+DAEMON_PINS = 'build_files/firewall/snitchwatch-system-daemon-pins.json'
+DAEMON_VERIFY = 'build_files/firewall/snitchwatch-system-daemon-verify.py'
+DAEMON_PATCH = 'build_files/firewall/snitchwatch-system-daemon-shutdown.patch'
 FIX = 'tests/test-snitchwatch-image-build-fixtures/'
 OLD = '0' * 40
+MAIN_REF = 'refs/remotes/origin/main'
+PATCH_TEXT = 'daemon patch v1\n'
+DAEMON_HASH = hashlib.sha256(PATCH_TEXT.encode()).hexdigest()
 
 
 def manifest(args):
@@ -64,8 +70,21 @@ def pins_text(commit_, tree, sub, files, args):
 
 def policy_text(commit_, tree, created, native):
     d = {'schemaVersion': 1, 'sourceCommit': commit_, 'sourceTree': tree, 'sourceCreated': created,
-         'nativeSource': native, 'daemonSource': {'commit': '2' * 40, 'tree': '4' * 40}}
+         'nativeSource': native, 'daemonSource': {'commit': '2' * 40, 'tree': '4' * 40},
+         'daemonPatchSha256': DAEMON_HASH}
     return json.dumps(d, indent=2) + '\n'
+
+
+def daemon_pins_text(commit_='2' * 40, tree='4' * 40, **patch):
+    d = {'patchSha256': DAEMON_HASH, **patch, 'sourceCommit': commit_, 'sourceTree': tree}
+    return json.dumps(d, indent=2, sort_keys=True) + '\n'
+
+
+def put_daemon(repo, text, patch_text=PATCH_TEXT):
+    """Patch, daemon pins and the verifier constant that hashes them (a fully landed daemon change)."""
+    put(repo, DAEMON_PATCH, patch_text)
+    put(repo, DAEMON_PINS, text)
+    put(repo, DAEMON_VERIFY, "import sys\nEXPECTED_PINS_SHA256 = '%s'\n" % sha(text.encode()))
 
 
 class Base(unittest.TestCase):
@@ -89,6 +108,7 @@ class Base(unittest.TestCase):
         put(self.tower, VERIFY, "import sys\nEXPECTED_PINS_SHA256 = '%s'\nBINARY = 'x'\n" % ('9' * 64))
         put(self.tower, POLICY, policy_text(OLD, '3' * 40, '2026-01-01T00:00:00Z',
                                             {'commit': OLD, 'tree': '1' * 40, 'submoduleCommit': '2' * 40}))
+        put_daemon(self.tower, daemon_pins_text())
         self.base = commit(self.tower, 'base')
 
     def run_tool(self, *argv, ok=True):
@@ -96,6 +116,12 @@ class Base(unittest.TestCase):
         if ok:
             self.assertEqual(r.returncode, 0, r.stderr)
         return r
+
+    def merged(self, msg, **kw):
+        """Commit in the tower and advance refs/remotes/origin/main to it, as a merge to main would."""
+        sha_ = commit(self.tower, msg, **kw)
+        git(self.tower, 'update-ref', MAIN_REF, sha_)
+        return sha_
 
     def pins(self):
         return json.loads((self.tower / PINS).read_text())
@@ -214,6 +240,19 @@ class HardeningTests(Base):
         r = self.run_tool('pins', '--source', str(self.src), '--commit', self.sc, '--write', ok=False)
         self.assertRefused(r, 'expected exactly one', before)
 
+    def test_malformed_working_tree_pins_are_refused_without_a_traceback(self):
+        shapes = (('truncated', b'{bad'), ('not an object', b'[]\n'), ('not utf-8', b'{"a": "\xff"}'),
+                  ('utf-16 object', '{}'.encode('utf-16')))
+        for name, data in shapes:
+            with self.subTest(name):
+                (self.tower / PINS).write_bytes(data)
+                before = self.snapshot()
+                r = self.run_tool('pins', '--source', str(self.src), '--commit', self.sc, '--write', ok=False)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn('is not a JSON object', r.stderr)
+                self.assertNotIn('Traceback', r.stderr)
+                self.assertEqual(before, self.snapshot())
+
     def test_option_like_commit_is_refused(self):
         before = self.snapshot()
         r = self.run_tool('pins', '--source', str(self.src), '--commit=--output=/tmp/x', '--write', ok=False)
@@ -225,7 +264,7 @@ class HardeningTests(Base):
 class PolicyTests(Base):
     def land_pins(self):
         self.repin('--write')
-        return commit(self.tower, 'repin', date='2026-10-25T23:20:26-0400')
+        return self.merged('repin', date='2026-10-25T23:20:26-0400')
 
     def test_source_created_is_utc_not_local_wall_time(self):
         sha_ = self.land_pins()
@@ -240,7 +279,7 @@ class PolicyTests(Base):
         # tower commit whose pins JSON was not repinned to the policy nativeSource
         pol = json.loads((self.tower / POLICY).read_text()); pol['nativeSource']['commit'] = 'e' * 40
         put(self.tower, POLICY, json.dumps(pol, indent=2) + '\n')
-        sha_ = commit(self.tower, 'policy moved, pins did not')
+        sha_ = self.merged('policy moved, pins did not')
         before = self.snapshot()
         r = self.run_tool('policy', '--commit', sha_, '--write', ok=False)
         self.assertEqual(r.returncode, 2)
@@ -250,7 +289,7 @@ class PolicyTests(Base):
     def refuse_after(self, edit):
         self.land_pins()
         edit()
-        sha_ = commit(self.tower, 'edit')
+        sha_ = self.merged('edit')
         before = self.snapshot()
         r = self.run_tool('policy', '--commit', sha_, '--write', ok=False)
         self.assertEqual(r.returncode, 2, r.stdout)
@@ -292,7 +331,7 @@ class PolicyTests(Base):
     def test_dry_run_changes_nothing_and_lists_old_mentions(self):
         sha_ = self.land_pins()
         put(self.tower, 'docs/note.md', 'pinned at %s\n' % OLD)
-        sha_ = commit(self.tower, 'doc')
+        sha_ = self.merged('doc')
         before = self.snapshot()
         r = self.run_tool('policy', '--commit', sha_)
         self.assertEqual(before, self.snapshot())
@@ -304,6 +343,183 @@ class PolicyTests(Base):
         first = self.snapshot()
         self.run_tool('policy', '--commit', sha_, '--write')
         self.assertEqual(first, self.snapshot())
+
+
+class MainHistoryTests(Base):
+    """--commit must be a commit main itself pointed at, not one that only reached it through a merge."""
+
+    def pr_merge(self):
+        """Merge a two-commit PR branch into main; return (first PR commit, PR head, merge commit)."""
+        git(self.tower, 'checkout', '-q', '-b', 'feature')
+        self.repin('--write')
+        first = commit(self.tower, 'pr: repin')
+        put(self.tower, 'docs/pr.md', 'x\n')
+        head = commit(self.tower, 'pr: docs')
+        git(self.tower, 'checkout', '-q', 'main')
+        env = {'GIT_AUTHOR_DATE': '2026-10-26T00:00:00Z', 'GIT_COMMITTER_DATE': '2026-10-26T00:00:00Z',
+               'PATH': '/usr/bin:/bin', 'HOME': str(self.tower)}
+        git(self.tower, 'merge', '-q', '--no-ff', '-m', 'merge PR', 'feature', env=env)
+        merge = git(self.tower, 'rev-parse', 'HEAD').stdout.strip()
+        git(self.tower, 'update-ref', MAIN_REF, merge)
+        return first, head, merge
+
+    def assertRefused(self, sha_, *texts):
+        before = self.snapshot()
+        r = self.run_tool('policy', '--commit', sha_, '--write', ok=False)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        for text in texts:
+            self.assertIn(text, r.stderr)
+        self.assertEqual(before, self.snapshot())
+
+    def test_accepts_a_merge_commit_on_main(self):
+        merge = self.pr_merge()[2]
+        self.run_tool('policy', '--commit', merge, '--write')
+        self.assertEqual(json.loads((self.tower / POLICY).read_text())['sourceCommit'], merge)
+
+    def test_accepts_an_older_first_parent_commit_of_main(self):
+        merge = self.pr_merge()[2]
+        put(self.tower, 'docs/later.md', 'y\n')
+        self.merged('later')
+        self.run_tool('policy', '--commit', merge, '--write')
+        self.assertEqual(json.loads((self.tower / POLICY).read_text())['sourceCommit'], merge)
+
+    def test_refuses_commits_that_reached_main_through_a_second_parent(self):
+        first, head, _ = self.pr_merge()
+        for name, sha_ in (('intermediate PR commit', first), ('PR head', head)):
+            with self.subTest(name):
+                self.assertRefused(sha_, 'first-parent history of refs/remotes/origin/main', 'git fetch origin main')
+
+    def test_refuses_a_branch_only_commit(self):
+        self.repin('--write')
+        self.merged('repin')
+        git(self.tower, 'checkout', '-q', '-b', 'unmerged')
+        put(self.tower, 'docs/wip.md', 'z\n')
+        sha_ = commit(self.tower, 'not merged')
+        self.assertRefused(sha_, 'first-parent history of refs/remotes/origin/main', 'git fetch origin main')
+
+    def test_refuses_when_origin_main_is_missing(self):
+        merge = self.pr_merge()[2]
+        git(self.tower, 'update-ref', '-d', MAIN_REF)  # the local branch `main` must not stand in
+        self.assertRefused(merge, 'refs/remotes/origin/main is missing', 'git fetch origin main')
+
+    def test_refuses_lookalike_refs_when_origin_main_is_missing(self):
+        merge = self.pr_merge()[2]
+        git(self.tower, 'update-ref', '-d', MAIN_REF)
+        for kind in ('refs/heads/', 'refs/tags/'):
+            with self.subTest(kind):
+                git(self.tower, 'update-ref', kind + MAIN_REF, merge)  # short-name lookup would resolve this
+                self.assertRefused(merge, 'refs/remotes/origin/main is missing', 'git fetch origin main')
+                git(self.tower, 'update-ref', '-d', kind + MAIN_REF)
+
+
+class DaemonPolicyTests(Base):
+    NEW_PATCH = 'daemon patch v2\n'
+    NEW = sha(NEW_PATCH.encode())
+
+    def setUp(self):
+        super().setUp()
+        self.repin('--write')
+        self.merged('repin')
+
+    def land_daemon(self, text, patch_text=NEW_PATCH):
+        put_daemon(self.tower, text, patch_text)
+        return self.merged('daemon')
+
+    def policy(self):
+        return json.loads((self.tower / POLICY).read_text())
+
+    def assertRefused(self, sha_, *texts):
+        before = self.snapshot()
+        r = self.run_tool('policy', '--commit', sha_, '--write', ok=False)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        for text in texts:
+            self.assertIn(text, r.stderr)
+        self.assertEqual(before, self.snapshot())
+        return r
+
+    def test_sets_daemon_patch_hash_from_the_pins_at_commit(self):
+        sha_ = self.land_daemon(daemon_pins_text(patchSha256=self.NEW))
+        later = 'daemon patch v3\n'
+        put_daemon(self.tower, daemon_pins_text(patchSha256=sha(later.encode())), later)  # working tree must not be read
+        before = self.policy()
+        r = self.run_tool('policy', '--commit', sha_, '--write')
+        after = self.policy()
+        self.assertEqual(after['daemonPatchSha256'], self.NEW)
+        self.assertIn('daemonPatchSha256 %s -> %s' % (DAEMON_HASH, self.NEW), r.stdout)
+        moved = {k for k in after if after[k] != before[k]}
+        self.assertEqual(moved, {'sourceCommit', 'sourceTree', 'sourceCreated', 'daemonPatchSha256'})
+
+    def test_reports_an_unchanged_daemon_patch_hash(self):
+        sha_ = git(self.tower, 'rev-parse', 'HEAD').stdout.strip()
+        r = self.run_tool('policy', '--commit', sha_, '--write')
+        self.assertIn('daemonPatchSha256 %s -> %s' % (DAEMON_HASH, DAEMON_HASH), r.stdout)
+        self.assertEqual(self.policy()['daemonPatchSha256'], DAEMON_HASH)
+
+    def test_dry_run_reports_the_daemon_hash_move_and_changes_nothing(self):
+        sha_ = self.land_daemon(daemon_pins_text(patchSha256=self.NEW))
+        before = self.snapshot()
+        r = self.run_tool('policy', '--commit', sha_)
+        self.assertIn('daemonPatchSha256 %s -> %s' % (DAEMON_HASH, self.NEW), r.stdout)
+        self.assertEqual(before, self.snapshot())
+
+    def test_refuses_when_daemon_source_commit_differs(self):
+        sha_ = self.land_daemon(daemon_pins_text(commit_='e' * 40, patchSha256=self.NEW))
+        self.assertRefused(sha_, 'differ from policy daemonSource')
+
+    def test_refuses_when_daemon_source_tree_differs(self):
+        sha_ = self.land_daemon(daemon_pins_text(tree='e' * 40, patchSha256=self.NEW))
+        self.assertRefused(sha_, 'differ from policy daemonSource')
+
+    def test_refuses_half_landed_daemon_change(self):
+        put(self.tower, DAEMON_PATCH, self.NEW_PATCH)
+        put(self.tower, DAEMON_PINS, daemon_pins_text(patchSha256=self.NEW))  # verifier constant left behind
+        sha_ = self.merged('pins moved, daemon verifier did not')
+        self.assertRefused(sha_, 'EXPECTED_PINS_SHA256', 'snitchwatch-system-daemon-verify.py')
+
+    def test_refuses_malformed_daemon_patch_hash(self):
+        shapes = {'uppercase': 'B' * 64, 'short': 'b' * 63, 'long': 'b' * 65, 'not hex': 'g' * 64,
+                  'trailing newline': 'b' * 64 + '\n', 'number': 7, 'null': None}
+        for name, value in shapes.items():
+            with self.subTest(name):
+                self.assertRefused(self.land_daemon(daemon_pins_text(patchSha256=value)), 'not 64 lowercase hex')
+
+    def test_refuses_a_patch_file_that_does_not_hash_to_the_pinned_value(self):
+        sha_ = self.land_daemon(daemon_pins_text(patchSha256=self.NEW), 'daemon patch edited after pinning\n')
+        self.assertRefused(sha_, 'snitchwatch-system-daemon-shutdown.patch', 'does not hash to patchSha256')
+
+    def test_refuses_a_commit_without_the_patch_file(self):
+        put_daemon(self.tower, daemon_pins_text(patchSha256=self.NEW), self.NEW_PATCH)
+        (self.tower / DAEMON_PATCH).unlink()
+        self.assertRefused(self.merged('patch removed'), 'snitchwatch-system-daemon-shutdown.patch')
+
+    def test_hashes_the_patch_file_at_the_commit_not_the_working_tree(self):
+        sha_ = self.land_daemon(daemon_pins_text(patchSha256=self.NEW))
+        put(self.tower, DAEMON_PATCH, 'uncommitted edit\n')
+        self.run_tool('policy', '--commit', sha_, '--write')
+        self.assertEqual(self.policy()['daemonPatchSha256'], self.NEW)
+
+    def test_refuses_malformed_pins_json_without_a_traceback(self):
+        for rel in (DAEMON_PINS, PINS):
+            good = (self.tower / rel).read_bytes()
+            shapes = {'truncated': b'{bad', 'not an object': b'[]\n', 'not utf-8': b'{"a": "\xff"}', 'empty': b'',
+                      'utf-8 BOM': b'\xef\xbb\xbf' + good}
+            for name, data in shapes.items():
+                with self.subTest(pins=rel, shape=name):
+                    (self.tower / rel).write_bytes(data)
+                    sha_ = self.merged('malformed pins', add=True)
+                    (self.tower / rel).write_bytes(good)
+                    r = self.assertRefused(sha_, Path(rel).name, 'is not a JSON object')
+                    self.assertNotIn('Traceback', r.stderr)
+
+    def test_refuses_bridge_pins_missing_a_source_key(self):
+        pins = self.pins(); del pins['sourceTree']
+        put(self.tower, PINS, json.dumps(pins) + '\n')
+        r = self.assertRefused(self.merged('bridge key dropped'), 'differ from policy nativeSource')
+        self.assertNotIn('Traceback', r.stderr)
+
+    def test_refuses_missing_daemon_patch_hash(self):
+        text = json.dumps({'sourceCommit': '2' * 40, 'sourceTree': '4' * 40}, indent=2) + '\n'
+        self.assertRefused(self.land_daemon(text), 'not 64 lowercase hex')
 
 
 class ScannerSourceTests(Base):

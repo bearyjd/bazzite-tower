@@ -391,17 +391,21 @@ and was caught only by a VM cold-boot gate. Nothing here is implemented.
   `ci/base-refresh.py` compares the accepted source's patch hash with the policy's
   `daemonPatchSha256`.
 
-**Repin order is unresolved and must be designed first.** Changing the daemon pins'
-`patchSha256` in a PR that leaves the policy alone does not work:
-`tests/test-base-refresh.py` copies the working tree's daemon pins into its
-accepted-source fixture (only the bridge pins are rewritten from the policy).
-Reproduced on 2026-11-28 in a scratch clone: changing only that hash makes the test
-fail with `accepted daemon source/patch differs from policy`. It runs in `build.yml`
-and in `base-refresh`'s first job. Updating pins and policy together, as
-`docs/RUNBOOK.md` describes, makes `base-refresh` refuse every profile until
-`sourceCommit` moves to a commit carrying the patch. The design must either accept
-and schedule that window, or change the test fixture with review, without losing the
-mismatch refusal.
+**Repin order (owner chose this on 2026-12-01):** a PR may change the daemon patch
+and pins while the policy stays put, then one policy repin moves `sourceCommit`,
+`sourceTree`, `sourceCreated` and `daemonPatchSha256` together. Before that choice,
+`tests/test-base-refresh.py` copied the working tree's daemon pins into its
+accepted-source fixture, so a patch-only change failed with `accepted daemon
+source/patch differs from policy` (reproduced 2026-11-28). The fixture now takes the
+daemon source and patch hash from the policy, as it already did for the bridge pins,
+and a test covers the refusal for each of the three fields. `ci/repin-snitchwatch.py
+policy` sets `daemonPatchSha256` and refuses a `daemonSource` mismatch, a daemon
+verifier that does not hash those pins, a malformed patch hash or one the patch
+file does not hash to, or a commit outside the first-parent history of
+`origin/main`. `tests/test-base-refresh.py` compares the policy's daemon fields with
+the pins at `sourceCommit`, so a hand-edited mismatch there fails that test;
+`nativeSource` and trust-file differences are refused by `base-refresh`.
+`docs/RUNBOOK.md` describes the order; it has not yet been exercised in production.
 
 **A split is not a no-op**, even if the binary is identical: the shipped patch,
 manifest and provenance change, so there is a new image digest and readiness hashes
@@ -411,7 +415,7 @@ mechanics; no split or build was run.
 **Acceptance criteria:**
 
 1. A written, reviewed repin order that keeps every PR green and states any refresh
-   refusal window.
+   refusal window (see "Repin order" above).
 2. The split is produced by a tool or script, with no hand-edited hunks. Applying the
    runtime then the test patch to the pinned commit gives the same `git write-tree`
    as the combined patch. Keep the `snitchwatch-system-daemon-` name prefix, or
@@ -419,7 +423,8 @@ mechanics; no split or build was run.
 3. Runtime pins: new `patchSha256`; `patchedFiles` goes from 59 to 29 with those 29
    hashes unchanged; `EXPECTED_PINS_SHA256` in `-daemon-verify.py` is edited by hand
    (`ci/repin-snitchwatch.py` updates only the bridge verifier); the test's count
-   becomes 29; `daemonPatchSha256` is set by hand (the repin tool does not).
+   becomes 29; `daemonPatchSha256` moves only in the later policy repin
+   (`ci/repin-snitchwatch.py policy`).
 4. Test patch pins live in a separate file, not in the shipped daemon pins, so a
    test-only edit needs no daemon pin or policy repin. The gate
    copies both new files (`FACTORY_FILES`), applies the test patch after both

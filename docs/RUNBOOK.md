@@ -392,13 +392,27 @@ then update `EXPECTED_PINS_SHA256` in the corresponding
 `snitchwatch-system-verify.py` or `snitchwatch-system-daemon-verify.py` and rerun
 the relevant toolchain and verifier tests.
 
-A change to the daemon patch updates, in order: `patchSha256` and every
-`patchedFiles` hash in the daemon pins, `EXPECTED_PINS_SHA256` in
-`snitchwatch-system-daemon-verify.py`, `daemonPatchSha256` in
-`.github/base-refresh-policy.json` and the file count in
-`tests/test-snitchwatch-image-build-daemon.py`. Until the policy's accepted
-`sourceCommit` moves to a commit carrying that patch, `base-refresh` refuses
-("accepted daemon source/patch differs from policy").
+A daemon patch change lands in two PRs.
+
+1. The patch PR updates `patchSha256` and every `patchedFiles` hash in the daemon
+   pins, `EXPECTED_PINS_SHA256` in `snitchwatch-system-daemon-verify.py` and the
+   file count in `tests/test-snitchwatch-image-build-daemon.py`. It leaves
+   `.github/base-refresh-policy.json` alone. `base-refresh` keeps building the
+   previously accepted source, so the new daemon is not published yet.
+2. The policy repin PR runs `ci/repin-snitchwatch.py policy` for the merged commit
+   (see `docs/release-playbook.md`). It moves `sourceCommit`, `sourceTree`,
+   `sourceCreated` and `daemonPatchSha256` together.
+
+`base-refresh` still refuses an accepted source whose daemon pins differ from the
+policy ("accepted daemon source/patch differs from policy").
+`tests/test-base-refresh.py` also compares `daemonSource` and `daemonPatchSha256`
+with the daemon pins at `sourceCommit`. `build.yml` and `base-refresh.yml` fetch
+that commit before running it, and under GitHub Actions a missing commit fails the
+test (a local shallow clone skips it). It does not compare `nativeSource` or the
+trust files with that commit; `base-refresh` refuses those differences. Use the
+tool instead of editing the policy fields by hand. A refresh run already in flight
+when a policy PR merges is refused too; start a new run (a GitHub re-run keeps the
+old commit and is refused again).
 
 The patched daemon lowers GOMAXPROCS to 4 when the `GOMAXPROCS` variable is
 unset or empty (it never raises it; a set value is honored). `-workers` keeps

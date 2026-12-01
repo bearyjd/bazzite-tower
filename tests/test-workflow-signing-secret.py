@@ -18,6 +18,7 @@ WORDS = ('SIGNING_SECRET', 'COSIGN_PRIVATE_KEY')
 # Actions that build, log in or install the signer. Read as text: YAML drops the version comment.
 ALIGNED = ('sigstore/cosign-installer', 'docker/login-action', 'redhat-actions/buildah-build')
 PIN = re.compile(r'^[0-9a-f]{40} # v\d+\.\d+\.\d+$')
+COSIGN_V2 = re.compile(r'^v2\.\d+\.\d+$')
 
 
 def load(path):
@@ -86,6 +87,20 @@ class SigningActionPins(unittest.TestCase):
                 for name, pin in found:
                     self.assertRegex(pin, PIN, f'{name}: {action} needs a full SHA and "# vX.Y.Z"')
                 self.assertEqual(len({pin for _, pin in found}), 1, found)
+
+    def test_every_cosign_installer_selects_cosign_2(self):
+        # With no cosign-release the installer picks its own default, which would be cosign 3.
+        found = 0
+        for path in WORKFLOWS:
+            for name, job in (load(path).get('jobs') or {}).items():
+                for step in job.get('steps') or []:
+                    if not step.get('uses', '').startswith('sigstore/cosign-installer@'):
+                        continue
+                    found += 1
+                    release = str((step.get('with') or {}).get('cosign-release', ''))
+                    with self.subTest(workflow=path.name, job=name):
+                        self.assertRegex(release, COSIGN_V2, f'{path.name} job {name}: set cosign-release to v2.x.y')
+        self.assertTrue(found, 'no cosign-installer step found')
 
 
 if __name__ == '__main__':

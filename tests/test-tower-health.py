@@ -145,7 +145,9 @@ class Diagnostics(unittest.TestCase):
                 self.assertEqual(command, ["rpm", "-q", "kernel-core", "nvidia-driver", "kmod-nvidia", "linux-firmware", "microcode_ctl"])
         journals = [c for c in self.calls() if c[0] == "journalctl"]
         self.assertTrue(journals)
-        self.assertTrue(all("-b" in c and "-n" in c and (("-k" in c and any(x.startswith("--grep=") for x in c)) or ("-u" in c and "rasdaemon.service" in c)) for c in journals))
+        # The Update pipeline block adds exactly one more bounded read: the previous boot's finalize unit.
+        finalize = ["journalctl", "-b", "-1", "-u", "ostree-finalize-staged.service", "-o", "cat", "--no-pager", "-n", "50"]
+        self.assertTrue(all(c == finalize or ("-b" in c and "-n" in c and (("-k" in c and any(x.startswith("--grep=") for x in c)) or ("-u" in c and "rasdaemon.service" in c))) for c in journals))
 
     def health_with_ebpf_check(self, body, uid):
         """Run a copy of the script whose runtime-check path is a fixture (the shipped path is fixed)."""

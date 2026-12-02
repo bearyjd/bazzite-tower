@@ -152,7 +152,7 @@ class RefreshTests(unittest.TestCase):
     def test_valid_artifact_and_stable_alias_identity(self):
         proof, hashes = self.valid()
         self.assertEqual(proof['channels'], ['stable', 'latest'])
-        self.assertEqual(proof['sourceCommit'], 'a132fd8ee3ee4e24aa9bc435b93052ae7e55cc13')
+        self.assertEqual(proof['sourceCommit'], 'f271401de930ac6050050f8f38958ce0a9d6f459')
         self.assertEqual(set(hashes), r.FILES)
 
     def test_policy_schema_dest_ref_profile_fail_closed(self):

@@ -149,7 +149,7 @@ was pinned).
 | Indexer excludes applied | `balooctl6 config show excludeFilters` (expect `.gradle`, build/cache dirs) |
 | CPU power baseline | `cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference` (expect `balance_performance`); `cat /sys/firmware/acpi/platform_profile` (expect `balanced`); `systemctl is-active thermald` |
 | Virt stack up | `systemctl is-active virtqemud.socket` · `virsh -c qemu:///system list --all` |
-| Read-only image/host summary | `ujust tower-health` — booted/staged identity, running versions, failed services, RAS evidence and SELinux labels; `ujust tower-health --diagnostics` adds bounded current-boot/resume excerpts |
+| Read-only image/host summary | `ujust tower-health` — booted/staged identity, running versions, failed services, RAS evidence and SELinux labels; `ujust tower-health --diagnostics` adds bounded current-boot/resume excerpts. Unprivileged runs print one `Not running as root` line naming the root-only sections (RAS summary/errors, eBPF runtime, LUKS version, TPM2 keyslot); each shows `UNKNOWN (needs root)`, which means unavailable evidence, not healthy |
 | User services crash-looping unseen | `sudo ujust tower-health` "User services" lists the invoking user's failed units, `activating/auto-restart` loops (never `failed`) and `NRestarts` > 20 (name + count only); `UNKNOWN (user manager unreachable)` is not healthy; as root it uses `--user --machine=<user>@.host` (UNVERIFIED on a real host) and lists beyond 300 units report UNKNOWN. Manual: `systemctl --user list-units --all --type=service`, `systemctl --user show -p NRestarts <unit>` |
 | OpenSnitch is really using eBPF (not the silent `/proc` fallback) | `sudo /usr/libexec/bazzite-tower-opensnitch-ebpf-check --runtime [--detail]` — last line `RESULT: PASS\|WARN\|FAIL`; WARN `proc` = documented fallback; also shown by `sudo ujust tower-health` and both readiness helpers; see "Runtime check" below |
 | OpenSnitch legacy bridge readiness | `ujust opensnitch-readiness` — read-only check of the active daemon, fail-open config and verified user bridge at `127.0.0.1:50051`; see the OpenSnitch section below |
@@ -1120,7 +1120,7 @@ no enrollment, no `mokutil --import`, no key or kernel-argument change, no
 sudo prompt. The compartment design (`docs/prp/cloison-kvm-compartments.md`)
 assumes disk encryption and a trusted boot chain, so this makes that assumption
 visible. Run `sudo ujust tower-health` for full output; unprivileged runs report
-`UNKNOWN (needs root)` for the keyslot probe.
+`UNKNOWN (needs root)` for the keyslot probe (and one `Not running as root` header line).
 
 | Probe | Source | Meaning |
 |---|---|---|

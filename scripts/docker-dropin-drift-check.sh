@@ -35,5 +35,9 @@ if [[ "${rc}" -ne 0 ]]; then
     echo "  fix (owner, after reviewing the file): sudo rm ${local_copy} && sudo systemctl daemon-reload"
     exit 1
 fi
+if [[ ! -r "${shipped}" ]]; then
+    echo "OK (shipped copy unavailable, not compared): ${local_copy} has the \"-\" prefix; ${shipped} is missing or unreadable"
+    exit 0
+fi
 echo "OK: ${local_copy} matches the shipped drop-in"
 exit 0

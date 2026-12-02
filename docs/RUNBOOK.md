@@ -1450,7 +1450,9 @@ so a previously enabled optional service may remain enabled after switching to a
 newer image. Inspect with `ujust tower-health` and explicitly disable unwanted
 units. Anything intended as image policy belongs in `system_files/`.
 `scripts/docker-dropin-drift-check.sh` flags one known case, a local copy of the
-Docker `libvirt-forwarding.conf` drop-in that shadows the shipped one.
+Docker `libvirt-forwarding.conf` drop-in that shadows the shipped one. If the shipped
+`/usr/etc` copy is missing or unreadable it only checks the `-` prefix and prints
+`OK (shipped copy unavailable, not compared)`.
 
 ```bash
 sudo ostree admin config-diff | grep -E '^[AMD] '   # A = added locally, M = modified

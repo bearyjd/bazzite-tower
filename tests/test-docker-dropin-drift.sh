@@ -44,7 +44,9 @@ run_case identical-copy   0 '^OK' "${good}" "${good}"
 run_case shadow-no-prefix 1 '^WARN.*(prefix|"-")' "${bad}" "${good}"
 run_case shadow-differs   1 '^WARN.*(differs|shadow)' $'[Service]\n'"ExecStartPost=-${helper}"$'\nEnvironment=X=1' "${good}"
 run_case no-shipped-ref   1 '^WARN.*(prefix|"-")' "${bad}" -
-run_case no-shipped-ok    0 '^OK' "${good}" -
+run_case no-shipped-ok    0 '^OK \(shipped copy unavailable, not compared\)' "${good}" -
+run_case no-shipped-extra 0 '^OK \(shipped copy unavailable, not compared\)' $'[Service]\n'"ExecStartPost=-${helper}"$'\nEnvironment=X=1' -
+run_case identical-compared 0 '^OK: .*matches the shipped drop-in' "${good}" "${good}"
 
 # The unset-root default must target the real /etc without erroring.
 TOWER_ROOT='' bash "${check}" >/dev/null 2>&1

@@ -366,10 +366,10 @@ test-only edit costs a daemon pin and policy repin. **Do not simply strip the
 tests:** that undoes item 7, whose reason is a stall that shipped in a reviewed patch
 and was caught only by a VM cold-boot gate. Nothing here is implemented.
 
-**Evidence** (measured on 2026-11-28):
+**Evidence** (measured on 2026-11-28; size counts remeasured on 2026-12-01):
 
-- 8,586 lines, 59 files, 39 of them new. Runtime (non-test Go and `queue.h`): 29
-  files, 3,588 lines. Go tests: 27 files, 4,845 lines. C harness
+- 9,088 lines, 63 files, 41 of them new. Runtime (non-test Go and `queue.h`): 31
+  files, 3,784 lines. Go tests: 29 files, 5,151 lines. C harness
   (`netfilter/testdata/*.c`): 3 files, 153 lines. A split would shrink the shipped
   patch by about 58%.
 - It covers more than shutdown repair (for example `policy_journal.go`,
@@ -387,7 +387,7 @@ and was caught only by a VM cold-boot gate. Nothing here is implemented.
   `bazzite-tower-snitchwatch-common.py` readiness hashes the shipped patch.
   `tests/test-snitchwatch-daemon-patch.sh` derives its gofmt and netfilter test lists
   from `patchedFiles`; its workflow is path-filtered and not required.
-  `tests/test-snitchwatch-image-build-daemon.py` asserts the hash and 59 files.
+  `tests/test-snitchwatch-image-build-daemon.py` asserts the hash and 63 files.
   `ci/base-refresh.py` compares the accepted source's patch hash with the policy's
   `daemonPatchSha256`.
 

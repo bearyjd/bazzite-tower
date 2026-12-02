@@ -14,7 +14,7 @@
     "daemon/go.mod": "82a691d61203fc0e7ad836889444606b5f1152244b63b0e8027bf773a922871a",
     "daemon/go.sum": "1bd9973dbb5bf74576a99d3c2625b314f180dd649963ebcef51df7753e85b596"
   },
-  "patchSha256": "ad9a804d5a667bbc456df1ab4ad32af72ee2e868a7a0e79a21603271010e2eb2",
+  "patchSha256": "1f8300f3675c252d3272f5e12bfc5f3e46d3b438892cb5a3c10f0fba21cd159f",
   "patchedFiles": {
     "daemon/drop_while_asking_test.go": "acae364ef2421fb1dcc5a15ca6228129743ebd8afb7f968c59f17a596b15655d",
     "daemon/firewall/nftables/chains.go": "bc26d889f83d4f2a14d19f8ec4ebe39d66dc2cae2d95e41627d2acb0fe0b6825",
@@ -67,14 +67,18 @@
     "daemon/shutdown_signal_test.go": "42f5800c15c9c61d43f39dff3099b270f6ce9204b04ef7685e8af5bc53931e97",
     "daemon/statistics/default_event_test.go": "7b72e67bfff8cc823373d2f3538f052a304552c8b309c13675aa5e1c7eb4137c",
     "daemon/statistics/stats.go": "2799f000f3205f996fe68b570f6f679a8ae0c63b5bd26e3d63f4e73ee983db87",
-    "daemon/ui/client.go": "290137358b6c275f6e95ecaa60c4b11d637671b7d1d1851a6bd30c26f0564ec0",
+    "daemon/ui/alerts.go": "5169ac7f824b62cae595d64a1e735c77aaa3db28c9584f6ab12ce352563fe1b6",
+    "daemon/ui/client.go": "fd81282e652c77f702a7e984913c961ef9fb632f16f538cbf611685e9ac96f8f",
     "daemon/ui/client_asking_test.go": "1bb07f716ebf78159fa0adf1fe8d27bcf8eda4b5c3c729713d2bb79307687fc4",
+    "daemon/ui/client_locking_test.go": "944655eaaaedaa9b0494868e8a698c19f15ac40581ef7482393ecca0316869a7",
     "daemon/ui/client_shutdown_test.go": "e3f4dfb768a93ace66125aa5fe18a67db09066dd41af5dd7757993c82e703615",
     "daemon/ui/config/config.go": "cc5eeb25abdb1f10b7e800e1a3de2d52ca1292ede7f480cebaeeb23eb0f330ac",
     "daemon/ui/drop_while_asking_test.go": "bb7006322f2814ab07b89ef2a19cebfda940da8e22085e6443ad4277f0cb09c6",
     "daemon/ui/notification_policy.go": "adacab49f88b9fe82d1fa07094ce2dcd162ecd7fe8d89e4332ed1d7f22792d85",
     "daemon/ui/notification_policy_test.go": "c6f0088b8837972b7afd202fbcb4f15a091a16e23b666641ca810472a70bee41",
-    "daemon/ui/notifications.go": "9e245ad7d945048df82b7c1d5675f39e9d4e0a9c12f8cb50a7568a0b86413248"
+    "daemon/ui/notifications.go": "68508524db0ad5a0e80236d6abb58909ecb1ff95f6a4eb35640c0a1b40ed390f",
+    "daemon/ui/notifications_tasks.go": "d0ab6fc91fcd865759f96d4d019c3ac62d699d96c092a07790e45ec372f3feee",
+    "daemon/ui/subscribe_disconnect_test.go": "f07a82281d0ac2b48e29482bf7a80eb48c439df3fe6335ab0faae6059a89bde1"
   },
   "protoSourceSha256": "62de7d3661c33558daeae1092cd7eb98cdc05179695f5d41f166b1c8f7ffbd06",
   "protocVersion": "libprotoc 33.5",

@@ -994,7 +994,7 @@ index ac4cf7ae..f1e5af33 100644
  	}
  }
 diff --git a/daemon/netfilter/queue.h b/daemon/netfilter/queue.h
-index 9c06aab7..d80761c8 100644
+index 9c06aab7..6b91effa 100644
 --- a/daemon/netfilter/queue.h
 +++ b/daemon/netfilter/queue.h
 @@ -8,6 +8,8 @@
@@ -1091,6 +1091,10 @@ index 9c06aab7..d80761c8 100644
 -    char buf[4096] __attribute__ ((aligned));
 -    int rcvd, opt = 1;
 -
+-    setsockopt(fd, SOL_NETLINK, NETLINK_NO_ENOBUFS, &opt, sizeof(int));
+-
+-    while ((rcvd = recv(fd, buf, sizeof(buf), 0)) >= 0) {
+-        if (stop == 1) {
 +// Process-wide count of nfq_handle_packet() failures the readers ignore.
 +static unsigned long nfq_failed_packets = 0;
 +
@@ -1103,13 +1107,9 @@ index 9c06aab7..d80761c8 100644
 +    char buf[8192] __attribute__ ((aligned));
 +    int opt = 1;
 +    struct pollfd fds[2] = {{.fd = fd, .events = POLLIN}, {.fd = wake_fd, .events = POLLIN}};
--    setsockopt(fd, SOL_NETLINK, NETLINK_NO_ENOBUFS, &opt, sizeof(int));
 +    // Without NO_ENOBUFS a full socket buffer ends the reader with ENOBUFS.
 +    if (setsockopt(fd, SOL_NETLINK, NETLINK_NO_ENOBUFS, &opt, sizeof(int)) < 0)
 +        fprintf(stderr, "nfqueue reader: NETLINK_NO_ENOBUFS failed (errno %d); a full socket buffer will end the reader\n", errno);
--
--    while ((rcvd = recv(fd, buf, sizeof(buf), 0)) >= 0) {
--        if (stop == 1) {
 +    for (;;) {
 +        int ready = poll(fds, 2, -1);
 +        if (ready < 0) {
@@ -2088,8 +2088,29 @@ index 3719c333..2ec25272 100644
  	s.Events = append(s.Events, NewEvent(con, match))
  
  	s.newEvents = true
+diff --git a/daemon/ui/alerts.go b/daemon/ui/alerts.go
+index 1496979a..5a587227 100644
+--- a/daemon/ui/alerts.go
++++ b/daemon/ui/alerts.go
+@@ -116,13 +116,11 @@ func (c *Client) alertsDispatcher() {
+ }
+ 
+ func (c *Client) dispatchAlert(pbAlert protocol.Alert) {
+-	c.RLock()
+-	isDisconnected := c.client == nil
+-	c.RUnlock()
+-	if isDisconnected {
++	client := c.uiClient()
++	if client == nil {
+ 		return
+ 	}
+ 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+-	c.client.PostAlert(ctx, &pbAlert, grpc.UseCompressor(gzip.Name))
++	client.PostAlert(ctx, &pbAlert, grpc.UseCompressor(gzip.Name))
+ 	cancel()
+ }
 diff --git a/daemon/ui/client.go b/daemon/ui/client.go
-index b4d6845b..63476cae 100644
+index b4d6845b..944670db 100644
 --- a/daemon/ui/client.go
 +++ b/daemon/ui/client.go
 @@ -1,6 +1,7 @@
@@ -2116,7 +2137,21 @@ index b4d6845b..63476cae 100644
  	configFile             = "/etc/opensnitchd/default-config.json"
  	dummyOperator, _       = rule.NewOperator(rule.Simple, false, rule.OpTrue, "", make([]rule.Operator, 0))
  	clientDisconnectedRule = rule.Create("ui.client.disconnected", "", true, false, false, rule.Allow, rule.Once, dummyOperator)
-@@ -133,6 +138,18 @@ func (c *Client) InterceptUnknown() bool {
+@@ -105,10 +110,13 @@ func NewClient(socketPath, localConfigFile string, stats *statistics.Statistics,
+ 
+ // Connect starts the connection poller
+ func (c *Client) Connect() {
++	c.Lock()
+ 	if c.isPolling {
++		c.Unlock()
+ 		return
+ 	}
+ 	c.isPolling = true
++	c.Unlock()
+ 	go c.poller()
+ }
+ 
+@@ -133,6 +141,18 @@ func (c *Client) InterceptUnknown() bool {
  	return c.config.InterceptUnknown
  }
  
@@ -2135,11 +2170,37 @@ index b4d6845b..63476cae 100644
  // GetFirewallType returns the firewall to use
  func (c *Client) GetFirewallType() string {
  	c.RLock()
-@@ -175,14 +192,26 @@ func (c *Client) Connected() bool {
+@@ -175,14 +195,52 @@ func (c *Client) Connected() bool {
  	return true
  }
  
 -//GetIsAsking returns the isAsking flag
++// uiClient returns the current UI client, nil while disconnected. Callers
++// use the returned value, never c.client, so a concurrent disconnect cannot
++// change it between the nil check and the call.
++func (c *Client) uiClient() protocol.UIClient {
++	c.RLock()
++	defer c.RUnlock()
++	return c.client
++}
++
++// notificationsStream returns the current notifications stream.
++func (c *Client) notificationsStream() protocol.UI_NotificationsClient {
++	c.RLock()
++	defer c.RUnlock()
++	return c.streamNotifications
++}
++
++// connState returns the connection state for logs.
++func (c *Client) connState() string {
++	c.RLock()
++	defer c.RUnlock()
++	if c.con == nil {
++		return "disconnected"
++	}
++	return c.con.GetState().String()
++}
++
 +// GetIsAsking returns the isAsking flag
  func (c *Client) GetIsAsking() bool {
  	c.RLock()
@@ -2164,10 +2225,68 @@ index b4d6845b..63476cae 100644
  func (c *Client) SetIsAsking(flag bool) {
  	c.Lock()
  	defer c.Unlock()
-@@ -358,24 +387,42 @@ func (c *Client) ping(ts time.Time) (err error) {
+@@ -218,7 +276,7 @@ func (c *Client) poller() {
+ 			if c.Connected() == true {
+ 				// if the client is connected and ready, send a ping
+ 				if err := c.ping(time.Now()); err != nil {
+-					log.Debug("Error while pinging UI service: %s, state: %v", err, c.con.GetState())
++					log.Debug("Error while pinging UI service: %s, state: %v", err, c.connState())
+ 				}
+ 			}
+ 
+@@ -252,8 +310,11 @@ func (c *Client) connect() (err error) {
+ 		return
+ 	}
+ 
+-	if c.con != nil {
+-		if c.con.GetState() == connectivity.TransientFailure || c.con.GetState() == connectivity.Shutdown {
++	c.RLock()
++	con := c.con
++	c.RUnlock()
++	if con != nil {
++		if con.GetState() == connectivity.TransientFailure || con.GetState() == connectivity.Shutdown {
+ 			c.disconnect()
+ 		} else {
+ 			return
+@@ -265,10 +326,6 @@ func (c *Client) connect() (err error) {
+ 		c.disconnect()
+ 		return err
+ 	}
+-
+-	if c.client == nil {
+-		c.client = protocol.NewUIClient(c.con)
+-	}
+ 	return nil
+ }
+ 
+@@ -298,6 +355,9 @@ func (c *Client) openSocket() (err error) {
+ 
+ 		c.con, err = grpc.Dial(c.socketPath, dialOption, grpc.WithKeepaliveParams(kacp))
+ 	}
++	if err == nil {
++		c.client = protocol.NewUIClient(c.con)
++	}
+ 
+ 	return err
+ }
+@@ -326,6 +386,11 @@ func (c *Client) ping(ts time.Time) (err error) {
+ 	c.Lock()
+ 	defer c.Unlock()
+ 
++	// A disconnect can clear c.client after the Connected() check above.
++	if c.client == nil {
++		return fmt.Errorf("service is not connected")
++	}
++
+ 	serializedStats := c.stats.Serialize()
+ 	if serializedStats == nil {
+ 		log.Trace("client, no stats")
+@@ -358,24 +423,43 @@ func (c *Client) ping(ts time.Time) (err error) {
  // Ask sends a request to the server, with the values of a connection to be
  // allowed or denied.
  func (c *Client) Ask(con *conman.Connection) *rule.Rule {
+-	if c.client == nil {
+-		return nil
 +	r, _ := c.AskWithError(con)
 +	return r
 +}
@@ -2181,8 +2300,8 @@ index b4d6845b..63476cae 100644
 +	if c.clientCtx.Err() != nil {
 +		return nil, c.clientCtx.Err()
 +	}
- 	if c.client == nil {
--		return nil
++	client := c.uiClient()
++	if client == nil {
 +		return nil, fmt.Errorf("UI client unavailable")
  	}
  
@@ -2191,7 +2310,8 @@ index b4d6845b..63476cae 100644
 +	// The interactive deadline is daemon policy, not a shutdown timeout.
 +	ctx, cancel := context.WithTimeout(c.clientCtx, time.Second*120)
  	defer cancel()
- 	reply, err := c.client.AskRule(ctx, con.Serialize())
+-	reply, err := c.client.AskRule(ctx, con.Serialize())
++	reply, err := client.AskRule(ctx, con.Serialize())
  	if err != nil {
 +		if c.clientCtx.Err() == context.Canceled && (status.Code(err) == codes.Canceled || errors.Is(err, context.Canceled)) {
 +			log.Debug("Rule request canceled during client shutdown")
@@ -2233,7 +2353,7 @@ index d325f79b..9f8fe1bf 100644
  
  // Parse determines if the given configuration is ok.
 diff --git a/daemon/ui/notifications.go b/daemon/ui/notifications.go
-index 424bf3a5..2ec64d0b 100644
+index 424bf3a5..6844589f 100644
 --- a/daemon/ui/notifications.go
 +++ b/daemon/ui/notifications.go
 @@ -91,9 +91,13 @@ func (c *Client) handleActionChangeConfig(stream protocol.UI_NotificationsClient
@@ -2297,6 +2417,82 @@ index 424bf3a5..2ec64d0b 100644
  	switch {
  	case ntf.Type == protocol.Action_TASK_START:
  		c.handleActionTaskStart(stream, ntf)
+@@ -350,7 +363,15 @@ func (c *Client) Subscribe() {
+ 	ctx, cancel := context.WithTimeout(context.Background(), time.Second*10)
+ 	defer cancel()
+ 
+-	clientCfg, err := c.client.Subscribe(ctx, c.getClientConfig())
++	// A disconnect can clear c.client before this goroutine runs.
++	c.RLock()
++	client := c.client
++	c.RUnlock()
++	if client == nil {
++		log.Debug("Subscribe: UI client disconnected")
++		return
++	}
++	clientCfg, err := client.Subscribe(ctx, c.getClientConfig())
+ 	if err != nil {
+ 		log.Error("Subscribing to GUI %s", err)
+ 		// When connecting to the GUI via TCP, sometimes the notifications channel is
+@@ -380,14 +401,20 @@ func (c *Client) listenForNotifications() {
+ 	// open the stream channel
+ 	streamReply := &protocol.NotificationReply{Id: 0, Code: protocol.NotificationReplyCode_OK}
+ 	c.Lock()
+-	c.streamNotifications, err = c.client.Notifications(ctx)
++	if c.client == nil {
++		c.Unlock()
++		log.Debug("listenForNotifications: UI client disconnected")
++		return
++	}
++	stream, err := c.client.Notifications(ctx)
++	c.streamNotifications = stream
+ 	c.Unlock()
+ 	if err != nil {
+ 		log.Error("establishing notifications channel %s", err)
+ 		return
+ 	}
+ 	// send the first notification
+-	if err := c.streamNotifications.Send(streamReply); err != nil {
++	if err := stream.Send(streamReply); err != nil {
+ 		log.Error("sending notification HELLO %s", err)
+ 		return
+ 	}
+@@ -397,7 +424,7 @@ func (c *Client) listenForNotifications() {
+ 		case <-c.clientCtx.Done():
+ 			goto Exit
+ 		default:
+-			ntf, err := c.streamNotifications.Recv()
++			ntf, err := stream.Recv()
+ 			if err == io.EOF {
+ 				log.Warning("notification channel closed by the server")
+ 				goto Exit
+@@ -410,11 +437,11 @@ func (c *Client) listenForNotifications() {
+ 				log.Debug("Server ordered to close notifications")
+ 				goto Exit
+ 			}
+-			c.handleNotification(c.streamNotifications, ntf)
++			c.handleNotification(stream, ntf)
+ 		}
+ 	}
+ Exit:
+-	c.streamNotifications.CloseSend()
++	stream.CloseSend()
+ 	log.Info("Stop receiving notifications")
+ 	c.disconnect()
+ 	if TaskMgr != nil {
+diff --git a/daemon/ui/notifications_tasks.go b/daemon/ui/notifications_tasks.go
+index d812e93e..fa49b3d0 100644
+--- a/daemon/ui/notifications_tasks.go
++++ b/daemon/ui/notifications_tasks.go
+@@ -25,7 +25,7 @@ func (c *Client) monitorTaskManager(tm *tasks.TaskManager) {
+ 			go c.monitorTaskEvents(
+ 				taskEvent.Ctx,
+ 				taskEvent.Name,
+-				c.streamNotifications,
++				c.notificationsStream(),
+ 				0,
+ 				taskEvent.Task.GetID(),
+ 				taskEvent.Task.Results(),
 diff --git a/daemon/drop_while_asking_test.go b/daemon/drop_while_asking_test.go
 new file mode 100644
 index 00000000..c2f64e01
@@ -3635,7 +3831,7 @@ index 00000000..2a607d64
 +}
 diff --git a/daemon/netfilter/testdata/queue_run.c b/daemon/netfilter/testdata/queue_run.c
 new file mode 100644
-index 00000000..7621d2e5
+index 00000000..b71d7139
 --- /dev/null
 +++ b/daemon/netfilter/testdata/queue_run.c
 @@ -0,0 +1,48 @@
@@ -8125,6 +8321,179 @@ index 00000000..27146ae7
 +		}
 +	}
 +}
+diff --git a/daemon/ui/client_locking_test.go b/daemon/ui/client_locking_test.go
+new file mode 100644
+index 00000000..2cc31ca1
+--- /dev/null
++++ b/daemon/ui/client_locking_test.go
+@@ -0,0 +1,167 @@
++package ui
++
++import (
++	"context"
++	"errors"
++	"os"
++	"path/filepath"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/evilsocket/opensnitch/daemon/conman"
++	"github.com/evilsocket/opensnitch/daemon/log"
++	"github.com/evilsocket/opensnitch/daemon/netstat"
++	"github.com/evilsocket/opensnitch/daemon/procmon"
++	"github.com/evilsocket/opensnitch/daemon/ui/protocol"
++	"google.golang.org/grpc"
++)
++
++// connect() and disconnect() change c.client and c.con, and Connect() and the
++// poller change c.isPolling, while other goroutines read them. A reader must
++// copy the field under the lock and use only that copy. The race tests below
++// fail under -race (the harness runs ./ui with it) when a reader goes back to
++// the shared field; without -race they only catch the nil a disconnect leaves
++// between a check and a use.
++
++type lockingUI struct{ protocol.UIClient }
++
++func (lockingUI) AskRule(context.Context, *protocol.Connection, ...grpc.CallOption) (*protocol.Rule, error) {
++	return nil, errors.New("UI unavailable")
++}
++
++func (lockingUI) PostAlert(context.Context, *protocol.Alert, ...grpc.CallOption) (*protocol.MsgResponse, error) {
++	return &protocol.MsgResponse{}, nil
++}
++
++func discardLogs(t *testing.T) {
++	t.Helper()
++	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	previous := log.Output
++	log.Output = null
++	t.Cleanup(func() {
++		log.Output = previous
++		null.Close()
++	})
++}
++
++// churnUIClient disconnects and reinstalls the UI client until stop is closed,
++// as the poller and a failed Subscribe do. It returns when it has stopped.
++func churnUIClient(c *Client) (stop func()) {
++	quit := make(chan struct{})
++	done := make(chan struct{})
++	go func() {
++		defer close(done)
++		for {
++			select {
++			case <-quit:
++				return
++			default:
++			}
++			c.disconnect()
++			c.Lock()
++			c.client = lockingUI{}
++			c.Unlock()
++		}
++	}()
++	return func() {
++		close(quit)
++		<-done
++	}
++}
++
++func TestAskWithErrorRacesDisconnect(t *testing.T) {
++	discardLogs(t)
++	c := newSubscribeTestClient(t)
++	c.client = lockingUI{}
++	con := &conman.Connection{Entry: &netstat.Entry{}, Process: procmon.NewProcessEmpty(0, "locking-test")}
++	stop := churnUIClient(c)
++	defer stop()
++	for i := 0; i < 1000; i++ {
++		callWithoutPanic(t, "AskWithError", func() {
++			// Either way the caller gets an error and applies the default action.
++			if r, err := c.AskWithError(con); r != nil || err == nil {
++				t.Fatalf("AskWithError = %v, %v; want no rule and an error", r, err)
++			}
++		})
++	}
++}
++
++func TestDispatchAlertRacesDisconnect(t *testing.T) {
++	c := newSubscribeTestClient(t)
++	c.client = lockingUI{}
++	stop := churnUIClient(c)
++	defer stop()
++	for i := 0; i < 1000; i++ {
++		callWithoutPanic(t, "dispatchAlert", func() { c.dispatchAlert(protocol.Alert{}) })
++	}
++}
++
++// With no socket path each poller exits at once and clears c.isPolling.
++func TestConcurrentConnectRaces(t *testing.T) {
++	c := newSubscribeTestClient(t)
++	gate := make(chan struct{})
++	var wg sync.WaitGroup
++	for i := 0; i < 8; i++ {
++		wg.Add(1)
++		go func() {
++			defer wg.Done()
++			<-gate
++			c.Connect()
++		}()
++	}
++	close(gate)
++	wg.Wait()
++	deadline := time.Now().Add(5 * time.Second)
++	for {
++		c.RLock()
++		polling := c.isPolling
++		c.RUnlock()
++		if !polling {
++			return
++		}
++		if time.Now().After(deadline) {
++			t.Fatal("the poller did not exit")
++		}
++		time.Sleep(time.Millisecond)
++	}
++}
++
++// Probabilistic: connect() and a concurrent disconnect() only overlap on some
++// runs, so a pass does not prove the absence of the race; a failure under
++// -race does prove it. The socket does not exist, so dials never connect.
++func TestConnectRacesDisconnectProbabilistic(t *testing.T) {
++	c := newSubscribeTestClient(t)
++	c.isUnixSocket = true
++	c.unixSockPrefix = "unix"
++	c.socketPath = filepath.Join(t.TempDir(), "absent.sock")
++	quit := make(chan struct{})
++	done := make(chan struct{})
++	go func() {
++		defer close(done)
++		for {
++			select {
++			case <-quit:
++				return
++			default:
++				c.disconnect()
++			}
++		}
++	}()
++	for i := 0; i < 200; i++ {
++		callWithoutPanic(t, "connect", func() { c.connect() })
++	}
++	close(quit)
++	<-done
++	c.disconnect()
++}
++
++func TestConnStateWithoutConnection(t *testing.T) {
++	c := &Client{}
++	if got := c.connState(); got != "disconnected" {
++		t.Fatalf("connState() = %q, want disconnected", got)
++	}
++}
 diff --git a/daemon/ui/client_shutdown_test.go b/daemon/ui/client_shutdown_test.go
 new file mode 100644
 index 00000000..225eb35d
@@ -8582,5 +8951,138 @@ index 00000000..e3994db4
 +		if len(stream.replies) != 1 || stream.replies[0].Code != protocol.NotificationReplyCode_ERROR {
 +			t.Errorf("want one error reply, got %v", stream.replies)
 +		}
++	}
++}
+diff --git a/daemon/ui/subscribe_disconnect_test.go b/daemon/ui/subscribe_disconnect_test.go
+new file mode 100644
+index 00000000..6260ded4
+--- /dev/null
++++ b/daemon/ui/subscribe_disconnect_test.go
+@@ -0,0 +1,127 @@
++package ui
++
++import (
++	"context"
++	"net"
++	"runtime/debug"
++	"testing"
++	"time"
++
++	"github.com/evilsocket/opensnitch/daemon/conman"
++	"github.com/evilsocket/opensnitch/daemon/log/loggers"
++	"github.com/evilsocket/opensnitch/daemon/netstat"
++	"github.com/evilsocket/opensnitch/daemon/procmon"
++	"github.com/evilsocket/opensnitch/daemon/rule"
++	"github.com/evilsocket/opensnitch/daemon/statistics"
++	"github.com/evilsocket/opensnitch/daemon/ui/protocol"
++	"google.golang.org/grpc"
++	"google.golang.org/grpc/test/bufconn"
++)
++
++// onStatusChange(true) runs Subscribe in its own goroutine, and the poller (or
++// a failed Subscribe) can disconnect, which sets c.client to nil, before or
++// while it runs. The shipped daemon crashed on that with a nil pointer
++// dereference in Subscribe and in listenForNotifications (2026-11-26/27).
++// A disconnected client must make Subscribe return, not crash the daemon.
++
++func callWithoutPanic(t *testing.T, name string, fn func()) {
++	t.Helper()
++	defer func() {
++		if r := recover(); r != nil {
++			t.Fatalf("%s panicked after the UI client was disconnected: %v\n%s", name, r, debug.Stack())
++		}
++	}()
++	fn()
++}
++
++func newSubscribeTestClient(t *testing.T) *Client {
++	t.Helper()
++	rules, err := rule.NewLoader(false)
++	if err != nil {
++		t.Fatal(err)
++	}
++	ctx, stop := context.WithCancel(context.Background())
++	t.Cleanup(stop)
++	return &Client{rules: rules, clientCtx: ctx, clientCancel: stop}
++}
++
++func TestSubscribeAfterDisconnectDoesNotPanic(t *testing.T) {
++	c := newSubscribeTestClient(t)
++	c.disconnect()
++	callWithoutPanic(t, "Subscribe", c.Subscribe)
++}
++
++type disconnectOnSubscribeServer struct {
++	protocol.UnimplementedUIServer
++	client *Client
++}
++
++// Subscribe answers the daemon, but the disconnect lands first: the daemon
++// sees a successful reply and then a nil c.client when it opens the
++// notifications stream.
++func (s *disconnectOnSubscribeServer) Subscribe(ctx context.Context, cfg *protocol.ClientConfig) (*protocol.ClientConfig, error) {
++	s.client.disconnect()
++	return &protocol.ClientConfig{}, nil
++}
++
++func TestSubscribeDisconnectedBeforeNotificationsDoesNotPanic(t *testing.T) {
++	listener := bufconn.Listen(1024 * 1024)
++	defer listener.Close()
++	server := grpc.NewServer()
++	defer server.Stop()
++	c := newSubscribeTestClient(t)
++	protocol.RegisterUIServer(server, &disconnectOnSubscribeServer{client: c})
++	go server.Serve(listener)
++	dialctx, cancel := context.WithTimeout(context.Background(), time.Second)
++	defer cancel()
++	conn, err := grpc.DialContext(dialctx, "bufnet", grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }), grpc.WithInsecure(), grpc.WithBlock())
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer conn.Close()
++	c.Lock()
++	c.client = protocol.NewUIClient(conn)
++	c.Unlock()
++	callWithoutPanic(t, "Subscribe", c.Subscribe)
++}
++
++// pendingStats returns statistics holding an unsent event, so ping has
++// something to send instead of returning early.
++func pendingStats(rules *rule.Loader) *statistics.Statistics {
++	stats := statistics.New(rules)
++	stats.SetLoggers(&loggers.LoggerManager{})
++	stats.SetLimits(statistics.StatsConfig{Workers: 1})
++	con := &conman.Connection{Entry: &netstat.Entry{}, Process: procmon.NewProcessEmpty(0, "ping-test")}
++	// The only worker takes the second event after it has recorded the first.
++	stats.OnDefaultActionEvent(con, rule.Allow)
++	stats.OnDefaultActionEvent(con, rule.Allow)
++	return stats
++}
++
++// ping checks Connected() without keeping the lock, so c.client can be nil by
++// the time it takes the lock. It must report that, not crash the daemon.
++func TestPingWithoutUIClientDoesNotPanic(t *testing.T) {
++	listener := bufconn.Listen(1024 * 1024)
++	defer listener.Close()
++	server := grpc.NewServer()
++	defer server.Stop()
++	protocol.RegisterUIServer(server, &protocol.UnimplementedUIServer{})
++	go server.Serve(listener)
++	dialctx, cancel := context.WithTimeout(context.Background(), time.Second)
++	defer cancel()
++	conn, err := grpc.DialContext(dialctx, "bufnet", grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }), grpc.WithInsecure(), grpc.WithBlock())
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer conn.Close()
++	c := newSubscribeTestClient(t)
++	c.stats = pendingStats(c.rules)
++	c.con = conn
++	if !c.Connected() {
++		t.Fatal("test connection is not ready")
++	}
++	callWithoutPanic(t, "ping", func() { err = c.ping(time.Now()) })
++	if err == nil || err.Error() != "service is not connected" {
++		t.Fatalf("ping error = %v, want service is not connected", err)
 +	}
 +}

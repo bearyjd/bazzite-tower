@@ -1025,6 +1025,50 @@ Status: the pinned value is Docker's documented release-key fingerprint as recal
 the author; it was never fetched live from a sandbox, but CI built all three image
 variants with it (PR #240).
 
+## Disk-mount prompt for the system disk
+
+**What happened (2026-12-01).** The system btrfs spans two LUKS devices. The mount
+table names only one, so udisks showed the other member as an unmounted disk. A
+password approved in Dolphin made udisks follow fstab and mount the read-only root
+subvolume over `/` and `home` over `/var/home`, repeatedly. New systemd sandboxes
+then saw a `/` without `/etc` ("Failed to set up mount namespacing") and the staged
+update was lost until reboot.
+
+**What the image does now.** `/usr/share/polkit-1/rules.d/48-bazzite-tower-udisks-mounted-btrfs.rules`
+answers `NO` (no prompt) for udisks `filesystem-mount-system`, `filesystem-mount-other-seat`
+and `filesystem-fstab` when the target is btrfs and `/sys/fs/btrfs/<fsid>` exists (the
+kernel creates it only for a mounted filesystem). It names no UUID and never grants
+anything: if a detail key is missing, the UUID is malformed, or the helper fails, the
+rule returns nothing and polkit asks for an admin password as before. The plain
+`filesystem-mount` action (USB sticks, SD cards) is not named, so those mount as before.
+Offline logic test: `tests/test-udisks-mounted-btrfs-polkit-rule.sh` (mocked polkit
+engine, CI). It does not prove real polkitd behaviour.
+
+**Verify on the laptop (after the image is deployed).**
+
+```bash
+# Expect "not authorized" and NO password dialog:
+pkcheck --action-id org.freedesktop.udisks2.filesystem-mount-system --process $$ \
+  --detail id.type btrfs --detail id.uuid "$(findmnt -no UUID /)"; echo rc=$?
+# Control, a UUID that is not mounted: expect it to still ask for authentication:
+pkcheck --action-id org.freedesktop.udisks2.filesystem-mount-system --process $$ \
+  --detail id.type btrfs --detail id.uuid 00000000-0000-0000-0000-000000000000 -u; echo rc=$?
+journalctl -u polkit -b 0 | tail   # no spawn / sandbox errors from the rule
+```
+
+Then plug a USB stick and mount it from Dolphin: it must work as before. If the first
+command still prompts, polkitd's sandbox blocked the helper or the detail keys differ:
+the rule fails open to today's behaviour, so use the local mitigation below.
+
+**Optional local hide (not in the repo, keeps the UUID off GitHub).** A file in
+`/etc/udev/rules.d/` setting `ENV{UDISKS_IGNORE}="1"` for the system filesystem UUID
+hides the device from file managers; confirm with `udisksctl info -b <dev>` showing
+`HintIgnore: true`.
+
+**Rollback.** Revert the change, or create an empty
+`/etc/polkit-1/rules.d/48-bazzite-tower-udisks-mounted-btrfs.rules` (same name, `/etc`
+wins), or `sudo bootc rollback`.
+
 ## Common issues
 
 | Symptom | Cause | Fix |

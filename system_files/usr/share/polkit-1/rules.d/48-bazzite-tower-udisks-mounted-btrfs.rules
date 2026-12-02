@@ -1,0 +1,51 @@
+// Deny udisks mounting a btrfs member device whose filesystem is ALREADY mounted.
+//
+// Incident (2026-12-01): one btrfs spans two LUKS devices (dm-0, dm-1) and is
+// mounted at / and /var/home. udisks lists the member that is not named in the
+// mount table as unmounted (HintSystem=true, HintIgnore=false), so a file
+// manager offered to mount it. After a password prompt udisks followed fstab and
+// mounted the read-only root subvolume over "/" and the home subvolume over
+// /var/home repeatedly; new systemd sandboxes then saw an /etc-less "/" and the
+// staged OS update was lost. See docs/RUNBOOK.md "Disk-mount prompt for the
+// system disk".
+//
+// The kernel creates /sys/fs/btrfs/<fsid> only while that filesystem is
+// mounted, so "directory exists" means "already mounted". The rule is generic:
+// it names no UUID and no device.
+//
+// Scope: ONLY the three actions below, ONLY for id.type == btrfs. The plain
+// org.freedesktop.udisks2.filesystem-mount action (removable / USB / SD media,
+// HintSystem=false) is never named, so ordinary mounting by the logged-in user
+// is untouched.
+//
+// Fail safe: this rule can only ever return NO or nothing; it never grants
+// anything. If a detail key is missing or malformed, or polkit.spawn fails for
+// any reason (non-zero exit = not mounted, sandbox denial, missing binary), the
+// rule returns undefined and polkit falls through to today's behaviour (the
+// action's own AUTH_ADMIN default). Only a successful `test -d` on a strictly
+// validated UUID path produces NO.
+//
+// Sorts before 50-* so no later rule can have answered first. Override on a host
+// with an empty same-named file in /etc/polkit-1/rules.d/.
+polkit.addRule(function(action, subject) {
+    var id = action.id;
+    if (id != "org.freedesktop.udisks2.filesystem-mount-system" &&
+        id != "org.freedesktop.udisks2.filesystem-mount-other-seat" &&
+        id != "org.freedesktop.udisks2.filesystem-fstab") {
+        return;
+    }
+    if (action.lookup("id.type") != "btrfs") {
+        return;
+    }
+    var uuid = action.lookup("id.uuid");
+    if (typeof uuid != "string" ||
+        !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(uuid)) {
+        return;
+    }
+    try {
+        polkit.spawn(["/usr/bin/test", "-d", "/sys/fs/btrfs/" + uuid.toLowerCase()]);
+    } catch (e) {
+        return;
+    }
+    return polkit.Result.NO;
+});

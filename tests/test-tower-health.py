@@ -221,8 +221,40 @@ class Diagnostics(unittest.TestCase):
         self.assertNotIn("svirt_tmpfs_t", result.stdout)
         self.assertIn("Local configuration path", result.stdout)
 
+    NOTICE = "Not running as root"
+
+    def test_nonroot_prints_one_actionable_notice_and_skips_ras(self):
+        output = self.health("--diagnostics")
+        notices = [l for l in output.splitlines() if l.startswith(self.NOTICE)]
+        self.assertEqual(len(notices), 1)
+        notice = notices[0]
+        self.assertIn("ujust tower-health", notice)
+        self.assertIn("UNKNOWN", notice)
+        self.assertLess(output.index(self.NOTICE), output.index("Deployment and running versions"))
+        for tool in (["ras-mc-ctl", "--summary"], ["ras-mc-ctl", "--errors"]):
+            self.assertNotIn(tool, self.calls())
+        for label in ("RAS recorded summary", "Decoded recorded RAS errors"):
+            line = output.splitlines().index(next(l for l in output.splitlines() if label in l))
+            verdict = output.splitlines()[line + 1].strip()
+            self.assertTrue(verdict.startswith("UNKNOWN (needs root"), verdict)
+            self.assertNotIn("PASS", verdict)
+        self.assertNotIn("Corrected error fixture", output)
+
+    def test_root_has_no_notice_and_runs_ras_probes(self):
+        self.env["MOCK_ID"] = "0"
+        output = self.health("--diagnostics")
+        self.assertNotIn(self.NOTICE, output)
+        self.assertNotIn("needs root; see", output)
+        self.assertIn(["ras-mc-ctl", "--summary"], self.calls())
+        self.assertIn(["ras-mc-ctl", "--errors"], self.calls())
+        self.assertIn("Corrected error fixture", output)
+
     def test_explicit_diagnostics_are_bounded(self):
         self.assertNotIn("Decoded recorded RAS errors", self.health())
+        self.assertIn("Decoded recorded RAS errors", self.health("--diagnostics"))
+        self.assertNotIn(["ras-mc-ctl", "--errors"], self.calls())  # non-root: skipped, see nonroot tests
+        self.trace.unlink()
+        self.env["MOCK_ID"] = "0"
         self.assertIn("Decoded recorded RAS errors", self.health("--diagnostics"))
         self.assertIn(["ras-mc-ctl", "--errors"], self.calls())
         result = subprocess.run(["/bin/bash", str(HEALTH), "--unknown"], env=self.env, capture_output=True)

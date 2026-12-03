@@ -149,7 +149,7 @@ was pinned).
 | Indexer excludes applied | `balooctl6 config show excludeFilters` (expect `.gradle`, build/cache dirs) |
 | CPU power baseline | `cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference` (expect `balance_performance`); `cat /sys/firmware/acpi/platform_profile` (expect `balanced`); `systemctl is-active thermald` |
 | Virt stack up | `systemctl is-active virtqemud.socket` · `virsh -c qemu:///system list --all` |
-| Read-only image/host summary | `ujust tower-health` — booted/staged identity, running versions, failed services, RAS evidence and SELinux labels; `ujust tower-health --diagnostics` adds bounded current-boot/resume excerpts. Unprivileged runs print one `Not running as root` line naming the root-only sections (RAS summary/errors, eBPF runtime, LUKS version, TPM2 keyslot); each shows `UNKNOWN (needs root)`, which means unavailable evidence, not healthy |
+| Read-only image/host summary | `ujust tower-health` — booted/staged identity, an "Update pipeline" block (staged age, last finalize; see "Update pipeline"), running versions, failed services, RAS evidence and SELinux labels; `ujust tower-health --diagnostics` adds bounded current-boot/resume excerpts. Unprivileged runs print one `Not running as root` line naming the root-only sections (RAS summary/errors, eBPF runtime, LUKS version, TPM2 keyslot); each shows `UNKNOWN (needs root)`, which means unavailable evidence, not healthy |
 | User services crash-looping unseen | `sudo ujust tower-health` "User services" lists the invoking user's failed units, `activating/auto-restart` loops (never `failed`) and `NRestarts` > 20 (name + count only); `UNKNOWN (user manager unreachable)` is not healthy; as root it uses `--user --machine=<user>@.host` (UNVERIFIED on a real host) and lists beyond 300 units report UNKNOWN. Manual: `systemctl --user list-units --all --type=service`, `systemctl --user show -p NRestarts <unit>` |
 | OpenSnitch is really using eBPF (not the silent `/proc` fallback) | `sudo /usr/libexec/bazzite-tower-opensnitch-ebpf-check --runtime [--detail]` — last line `RESULT: PASS\|WARN\|FAIL`; WARN `proc` = documented fallback; also shown by `sudo ujust tower-health` and both readiness helpers; see "Runtime check" below |
 | OpenSnitch legacy bridge readiness | `ujust opensnitch-readiness` — read-only check of the active daemon, fail-open config and verified user bridge at `127.0.0.1:50051`; see the OpenSnitch section below |
@@ -205,8 +205,10 @@ Logs: `journalctl -u docker-libvirt-forwarding.service -b`. An existing machine 
 have a leftover `/etc/libvirt/hooks/network.disabled` from the earlier workaround.
 
 Known limits:
-- The default lock is the helper script file itself, so any local user who can open it
-  can hold the lock (equivalent to the old `/run` lock file).
+- The lock is `/run/docker-libvirt-forwarding.lock` (root-only, mode 0600, opened read-only
+  after creation), so an unprivileged user cannot hold it. A wedged root holder still makes a
+  run wait 30s and exit 1; docker.service ignores that (`ExecStartPost=-`). SELinux
+  acceptance of the read-only fd inherited by iptables is unverified on a real host.
 - The service is not sandboxed; hardening directives need real-host testing
   (`NoNewPrivileges` may break SELinux transitions).
 - The service shows `failed` when offline (the helper exits 1 with no default route).
@@ -431,6 +433,10 @@ Run `ujust opensnitch-readiness` for the image's selected profile. The legacy
 profile retains the [release-install contract](../README.md#opensnitch-application-firewall).
 System readiness requires an explicit privileged read for cross-account
 process inspection: run `sudo ujust snitchwatch-system-readiness`.
+The competing-bridge scan identifies a process by its kernel-resolved
+`/proc/<pid>/exe` name only; argv[0] is caller-controlled and ignored, so a
+renamed decoy (`exec -a snitchwatch-bridge ...`) no longer blocks readiness or
+migration. A hit names the PID; listener checks still cover sockets.
 It verifies immutable provenance, service/socket ownership,
 permissions, token access, resolved service hardening and the shipped
 `allow` policy with `ProcMonitorMethod` `ebpf` (and the pinned `Ebpf.ModulesPath`)
@@ -952,7 +958,7 @@ anything is built on it, runs `gh attestation verify
 oci://ghcr.io/ublue-os/bazzite-nvidia-open@sha256:... --repo ublue-os/bazzite
 --signer-workflow ublue-os/bazzite/.github/workflows/build.yml --cert-oidc-issuer
 https://token.actions.githubusercontent.com --source-ref refs/heads/main
---deny-self-hosted-runners` (default predicate: SLSA `https://slsa.dev/provenance/v1`).
+--deny-self-hosted-runners` (default predicate: SLSA `https://slsa.dev/provenance/v1`). `--repo` and `--source-ref` match exactly; `gh` turns `--signer-workflow` into a prefix match, so it narrows the signer to workflows under that path rather than pinning one file.
 Upstream publishes no key-based cosign signature for current digests, only this keyless
 GitHub build-provenance attestation, so the earlier pinned-key check was removed. The
 identity constants live in `ci/base-refresh.py` (`UPSTREAM_*`), not in the policy. The
@@ -1080,6 +1086,50 @@ mismatch: got <x>, want <y>`. Recovery is a reviewed PR:
 Status: the pinned value is Docker's documented release-key fingerprint as recalled by
 the author; it was never fetched live from a sandbox, but CI built all three image
 variants with it (PR #240).
+
+## Disk-mount prompt for the system disk
+
+**What happened (2026-12-01).** The system btrfs spans two LUKS devices. The mount
+table names only one, so udisks showed the other member as an unmounted disk. A
+password approved in Dolphin made udisks follow fstab and mount the read-only root
+subvolume over `/` and `home` over `/var/home`, repeatedly. New systemd sandboxes
+then saw a `/` without `/etc` ("Failed to set up mount namespacing") and the staged
+update was lost until reboot.
+
+**What the image does now.** `/usr/share/polkit-1/rules.d/48-bazzite-tower-udisks-mounted-btrfs.rules`
+answers `NO` (no prompt) for udisks `filesystem-mount-system`, `filesystem-mount-other-seat`
+and `filesystem-fstab` when the target is btrfs and `/sys/fs/btrfs/<fsid>` exists (the
+kernel creates it only for a mounted filesystem). It names no UUID and never grants
+anything: if a detail key is missing, the UUID is malformed, or the helper fails, the
+rule returns nothing and polkit asks for an admin password as before. The plain
+`filesystem-mount` action (USB sticks, SD cards) is not named, so those mount as before.
+Offline logic test: `tests/test-udisks-mounted-btrfs-polkit-rule.sh` (mocked polkit
+engine, CI). It does not prove real polkitd behaviour.
+
+**Verify on the laptop (after the image is deployed).**
+
+```bash
+# Expect "not authorized" and NO password dialog:
+pkcheck --action-id org.freedesktop.udisks2.filesystem-mount-system --process $$ \
+  --detail id.type btrfs --detail id.uuid "$(findmnt -no UUID /)"; echo rc=$?
+# Control, a UUID that is not mounted: expect it to still ask for authentication:
+pkcheck --action-id org.freedesktop.udisks2.filesystem-mount-system --process $$ \
+  --detail id.type btrfs --detail id.uuid 00000000-0000-0000-0000-000000000000 -u; echo rc=$?
+journalctl -u polkit -b 0 | tail   # no spawn / sandbox errors from the rule
+```
+
+Then plug a USB stick and mount it from Dolphin: it must work as before. If the first
+command still prompts, polkitd's sandbox blocked the helper or the detail keys differ:
+the rule fails open to today's behaviour, so use the local mitigation below.
+
+**Optional local hide (not in the repo, keeps the UUID off GitHub).** A file in
+`/etc/udev/rules.d/` setting `ENV{UDISKS_IGNORE}="1"` for the system filesystem UUID
+hides the device from file managers; confirm with `udisksctl info -b <dev>` showing
+`HintIgnore: true`.
+
+**Rollback.** Revert the change, or create an empty
+`/etc/polkit-1/rules.d/48-bazzite-tower-udisks-mounted-btrfs.rules` (same name, `/etc`
+wins), or `sudo bootc rollback`.
 
 ## Common issues
 
@@ -1216,6 +1266,28 @@ enrollment changes PCR 7 and falls back to the passphrase; re-enroll with
 
 Offline tests: `tests/test-tower-health-boot-chain.py` (fixtures for every
 state above, including the root and non-root paths).
+
+## Update pipeline
+
+`ujust tower-health` prints an "Update pipeline" block after the boot-chain baseline.
+It makes a lost or stuck staged update visible: on 2026-12-01 `ostree-finalize-staged`
+failed at shutdown (`/etc: No such file or directory`, `226/NAMESPACE`) and the only
+trace was a journal line. It is network-free and changes nothing.
+
+| Probe | Source | Meaning |
+|---|---|---|
+| Staged deployment | `rpm-ostree status --json` (a `staged` entry) and the mtime of `/run/ostree/staged-deployment` | `PASS` nothing staged, or staged for 3 days or less; `WARN` staged for more than 3 days (reboot or investigate); `UNKNOWN` rpm-ostree unusable or the marker unreadable |
+| Last finalize | `journalctl -b -1 -u ostree-finalize-staged.service` (last 50 lines) | `WARN` failure text (`Failed to set up mount namespacing`, `Failed with result`, `226/NAMESPACE`, `No such file or directory`); `PASS` `Deactivated successfully` with no failure text; `UNKNOWN` no previous boot, no record (nothing was staged), denied or probe failure |
+
+`UNKNOWN` is unavailable evidence, never a pass. Manual cross-check:
+`rpm-ostree status` and `sudo journalctl -b -1 -u ostree-finalize-staged.service`.
+The 3-day threshold is a reporting choice, not hardware tuning. A registry-staleness
+check (`--check-registry`) is deliberately not implemented: it would break the
+helper's no-network contract. UNVERIFIED until run on the laptop: whether the
+previous-boot journal is readable without root (it is probably `UNKNOWN` unprivileged),
+and that the marker mtime means "staged since".
+
+Offline tests: `tests/test-tower-health-update.py`.
 
 ### Known kernel log noise (observed, not faults)
 
@@ -1590,6 +1662,7 @@ leaves those tags on last-good.
 - `base-refresh.yml` (daily) publishes `:latest`/`:stable` and `:snitchwatch-system`
   from the policy-pinned source. It files no issue; failures show in the Actions run.
 - `build.yml` (`main`) publishes only the opt-in `:latest-kernel` channel.
+- PR checks: the source-safety gate runs in the `source-gates` job in parallel with the image builds ('Validate source safety contracts (pull request)'). The required `Verify image (...)` contexts need both it and the build legs, so a gate failure is visible on `source-gates` minutes in, while the required contexts report when the legs finish.
 
 Guard workflows open — and later auto-close — labelled tracking issues:
 
@@ -1624,7 +1697,7 @@ OBSERVED (owner-authorised run from the sandbox, 2026-11-26): all 16 pinned path
 |---|---|---|
 | `GITHUB_TOKEN` | auto | GHCR push; open/close tracking issues (provided by Actions) |
 | `SIGNING_SECRET` | required for default-branch image release | cosign private key — signs image digests and SBOM attestations in `build.yml`; image publication fails if absent. ISO sign-blob remains optional. |
-| `BUMP_TOKEN` | optional | fine-grained PAT or app token (contents + pull requests write) so `base-bump.yml` can open the weekly base-bump PR with CI running; without it the workflow does nothing (PRs from `GITHUB_TOKEN` do not trigger `build.yml`) |
+| `BUMP_TOKEN` | optional | fine-grained PAT or app token (contents + pull requests write) so `base-bump.yml` can open the weekly base-bump PR with CI running; without it the workflow does nothing (PRs from `GITHUB_TOKEN` do not trigger `build.yml`). The existing-PR lookup ignores fork PRs, so a fork PR reusing the `base-bump/<digest>` branch name cannot suppress the weekly bump |
 | `S3_PROVIDER`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_ENDPOINT`, `S3_BUCKET_NAME` | optional | rclone upload of disk/ISO artifacts (`build-disk.yml`, `build-iso.yml`). Unset → artifact-only |
 <!-- END AUTO-GENERATED:secrets -->
 
@@ -1690,5 +1763,7 @@ sudo bootc switch --enforce-container-sigpolicy ghcr.io/bearyjd/bazzite-tower@sh
 - `build-disk.yml` (dispatch) → qcow2 via bootc-image-builder → artifact or S3.
 - `build-iso.yml` (dispatch, Sun 08:00 UTC) → titanoboa live/installer ISO,
   Secure-Boot-bootable (live boot verified 2026-06-04; install to disk not recorded
-  as verified) → checksum + cosign sign-blob → artifact or S3. Build internals:
+  as verified) → checksum + cosign sign-blob → artifact or S3. Both workflows first
+  resolve `:latest` to a digest and `cosign verify` it against `cosign.pub`; a failed
+  verification stops the job before any media is built or signed. Build internals:
   [docs/CODEMAPS/iso-build.md](./CODEMAPS/iso-build.md).

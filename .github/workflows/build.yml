@@ -30,10 +30,111 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The source safety gate runs once, in parallel with the image builds, instead
+  # of serially in front of every `verify` leg (~126 s on the critical
+  # snitchwatch-system leg). `verify-required` needs it, so no required context
+  # can pass without it; `release` runs the same steps inline (YAML aliases).
+  source-gates:
+    name: Validate source safety contracts (pull request)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Prove exact checked-out source head
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_HEAD" ]]
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          [[ "$tree" =~ ^[0-9a-f]{40}$ ]]
+          echo "VERIFIED_SOURCE_HEAD=$EXPECTED_HEAD" >> "$GITHUB_STEP_SUMMARY"
+          echo "VERIFIED_SOURCE_TREE=$tree" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install workflow static-check dependency
+        run: sudo apt-get update -qq && sudo apt-get install -y python3-yaml
+
+      # Anchored steps are defined once here and reused by `release` below.
+      - &install-just
+        name: Install just
+        env:
+          JUST_VERSION: "1.40.0"
+          JUST_SHA256: 181b91d0ceebe8a57723fb648ed2ce1a44d849438ce2e658339df4f8db5f1263
+        run: |
+          set -euo pipefail
+          curl -fsSL -o just.tgz "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${JUST_SHA256}  just.tgz" | sha256sum -c -
+          sudo tar -xzf just.tgz -C /usr/local/bin just
+          rm just.tgz
+          just --version
+
+      # The checkout is shallow; tests/test-base-refresh.py reads the policy's
+      # accepted commit and fails here without it. Anonymous: the repo is public.
+      - &fetch-accepted-source
+        name: Fetch the accepted source commit
+        run: |
+          set -euo pipefail
+          sha="$(python3 -c 'import json;print(json.load(open(".github/base-refresh-policy.json"))["sourceCommit"])')"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          for attempt in 1 2 3; do
+            if git fetch --no-tags --depth=1 origin "$sha"; then exit 0; fi
+            echo "fetch attempt $attempt of 3 failed" >&2
+            if [[ "$attempt" -lt 3 ]]; then sleep 5; fi
+          done
+          exit 1
+
+      - &validate-source-safety
+        name: Validate source safety contracts
+        run: |
+          tests/check-supply-chain.sh
+          tests/test-rpm-inventory-spdx.sh
+          tests/test-firstboot-no-docker.sh
+          tests/test-docker-ce-gpg-pin.sh
+          tests/test-tower-health.sh
+          tests/test-opensnitch-readiness.sh
+          tests/test-snitchwatch-system.sh
+          tests/test-snitchwatch-toolchain.sh
+          python3 tests/test-r13-publication.py
+          python3 tests/test-base-refresh.py
+          python3 tests/test-koji-head-check.py
+          python3 tests/test-workflow-signing-secret.py
+          python3 tests/test-build-disk-workflow.py
+          python3 tests/test-media-workflows.py
+          tests/test-verify-media-source.sh
+          python3 tests/test-build-workflow-job-names.py
+          python3 tests/test-ci-speed.py
+          python3 tests/test-snitchwatch-gate.py
+          python3 tests/test-snitchwatch-image-build.py
+          python3 tests/test-snitchwatch-image-build-daemon.py
+          python3 tests/test-snitchwatch-image-stages.py
+          python3 tests/test-snitchwatch-ebpf.py
+          python3 tests/test-snitchwatch-ebpf-legacy.py
+          python3 tests/test-opensnitch-ebpf-runtime.py
+          python3 tests/test-snitchwatch-resources.py
+          python3 tests/test-smoke-motd-tag.py
+          python3 tests/test-snitchwatch-deny.py
+          python3 tests/test-repin-snitchwatch.py
+          python3 tests/test-endpoint-events-packages.py
+          python3 tests/test-agent-token-report.py
+          tests/test-titanoboa-pin.sh
+          tests/test-just-format-scope.sh
+          tests/test-container-templates.sh
+          tests/test-docker-libvirt-forwarding.sh
+          tests/test-libvirt-polkit-rule.sh
+          tests/test-udisks-mounted-btrfs-polkit-rule.sh
+          tests/test-docker-libvirt-forwarding-hooks.sh
   # Required contexts are dependency gates over the build matrix.
   verify-required:
     name: Verify image (${{ matrix.variant }})
-    needs: [verify]
+    needs: [verify, source-gates]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     permissions: {}
@@ -41,12 +142,14 @@ jobs:
       matrix:
         variant: [safe-pin, latest-kernel, snitchwatch-system]
     steps:
-      - name: Require the selected verification dependency to succeed
+      - name: Require the selected verification dependencies to succeed
         env:
           BUILD_RESULT: ${{ needs.verify.result }}
+          GATES_RESULT: ${{ needs.source-gates.result }}
         run: |
           set -euo pipefail
           [[ "$BUILD_RESULT" == success ]]
+          [[ "$GATES_RESULT" == success ]]
   verify:
     name: Build and test image (${{ matrix.variant }})
     if: github.event_name == 'pull_request'
@@ -103,75 +206,6 @@ jobs:
 
       - name: Maximize build space
         uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
-
-      - name: Install workflow static-check dependency
-        run: sudo apt-get update -qq && sudo apt-get install -y python3-yaml
-
-      # Anchored steps are defined once here and reused by `release` below.
-      - &install-just
-        name: Install just
-        env:
-          JUST_VERSION: "1.40.0"
-          JUST_SHA256: 181b91d0ceebe8a57723fb648ed2ce1a44d849438ce2e658339df4f8db5f1263
-        run: |
-          set -euo pipefail
-          curl -fsSL -o just.tgz "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz"
-          echo "${JUST_SHA256}  just.tgz" | sha256sum -c -
-          sudo tar -xzf just.tgz -C /usr/local/bin just
-          rm just.tgz
-          just --version
-
-      # The checkout is shallow; tests/test-base-refresh.py reads the policy's
-      # accepted commit and fails here without it. Anonymous: the repo is public.
-      - &fetch-accepted-source
-        name: Fetch the accepted source commit
-        run: |
-          set -euo pipefail
-          sha="$(python3 -c 'import json;print(json.load(open(".github/base-refresh-policy.json"))["sourceCommit"])')"
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          for attempt in 1 2 3; do
-            if git fetch --no-tags --depth=1 origin "$sha"; then exit 0; fi
-            echo "fetch attempt $attempt of 3 failed" >&2
-            if [[ "$attempt" -lt 3 ]]; then sleep 5; fi
-          done
-          exit 1
-
-      - &validate-source-safety
-        name: Validate source safety contracts
-        run: |
-          tests/check-supply-chain.sh
-          tests/test-rpm-inventory-spdx.sh
-          tests/test-firstboot-no-docker.sh
-          tests/test-docker-ce-gpg-pin.sh
-          tests/test-tower-health.sh
-          tests/test-opensnitch-readiness.sh
-          tests/test-snitchwatch-system.sh
-          tests/test-snitchwatch-toolchain.sh
-          python3 tests/test-r13-publication.py
-          python3 tests/test-base-refresh.py
-          python3 tests/test-koji-head-check.py
-          python3 tests/test-workflow-signing-secret.py
-          python3 tests/test-build-disk-workflow.py
-          python3 tests/test-build-workflow-job-names.py
-          python3 tests/test-snitchwatch-gate.py
-          python3 tests/test-snitchwatch-image-build.py
-          python3 tests/test-snitchwatch-image-build-daemon.py
-          python3 tests/test-snitchwatch-image-stages.py
-          python3 tests/test-snitchwatch-ebpf.py
-          python3 tests/test-snitchwatch-ebpf-legacy.py
-          python3 tests/test-opensnitch-ebpf-runtime.py
-          python3 tests/test-snitchwatch-resources.py
-          python3 tests/test-smoke-motd-tag.py
-          python3 tests/test-snitchwatch-deny.py
-          python3 tests/test-repin-snitchwatch.py
-          python3 tests/test-endpoint-events-packages.py
-          python3 tests/test-agent-token-report.py
-          tests/test-titanoboa-pin.sh
-          tests/test-just-format-scope.sh
-          tests/test-container-templates.sh
-          tests/test-docker-libvirt-forwarding.sh
-          tests/test-libvirt-polkit-rule.sh
-          tests/test-docker-libvirt-forwarding-hooks.sh
 
       # A local-only tag avoids metadata/publish semantics while ensuring the
       # smoke and runtime checks exercise the exact image this job built.

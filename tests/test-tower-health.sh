@@ -23,10 +23,17 @@ if grep -Ev '^[[:space:]]*#' "${script}" | grep -Eq 'systemctl[[:space:]]+(enabl
     exit 1
 fi
 grep -q 'Boot-chain baseline' "${script}"
+grep -q 'Update pipeline' "${script}"
+# The default run is network-free: no registry or HTTP client may appear in executable code.
+if grep -Ev '^[[:space:]]*#' "${script}" | grep -Eq '(^|[[:space:]])(skopeo|curl|wget)([[:space:]]|$)'; then
+    echo "tower-health must not use the network" >&2
+    exit 1
+fi
 if grep -Ev '^[[:space:]]*#' "${script}" | grep -Eq 'cryptenroll|mokutil[[:space:]]+--import|cryptsetup[[:space:]]+(luksAddKey|luksFormat|open|luksOpen)'; then
     echo "tower-health boot-chain probes must not enroll, import or open anything" >&2
     exit 1
 fi
 python3 "${repo_root}/tests/test-tower-health.py"
 python3 "${repo_root}/tests/test-tower-health-boot-chain.py"
+python3 "${repo_root}/tests/test-tower-health-update.py"
 echo "tower-health reporting and targeted repair fixtures: pass"

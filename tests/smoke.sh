@@ -103,6 +103,29 @@ check "no leftover wheel-YES libvirt rule (old 50-libvirt-wheel.rules)" \
     test ! -e /etc/polkit-1/rules.d/50-libvirt-wheel.rules
 check "no other /etc polkit rule grants libvirt manage YES" \
     bash -c '! grep -rlE "unix\.manage" /etc/polkit-1/rules.d 2>/dev/null | grep -q .'
+# Polkit: udisks must not mount a member of an already-mounted btrfs (incident
+# 2026-12-01: a file manager mounted the system disk's other LUKS member over /).
+# Generic rule, no UUID; it may only deny, never grant.
+udisks_rule=/usr/share/polkit-1/rules.d/48-bazzite-tower-udisks-mounted-btrfs.rules
+udisks_policy=/usr/share/polkit-1/actions/org.freedesktop.UDisks2.policy
+check "udisks mounted-btrfs polkit rule present" test -f "${udisks_rule}"
+for udisks_action in filesystem-mount-system filesystem-mount-other-seat filesystem-fstab; do
+    check "udisks rule names ${udisks_action}" \
+        grep -q "org.freedesktop.udisks2.${udisks_action}\"" "${udisks_rule}"
+    check "udisks policy still defines ${udisks_action} (rename would fail open)" \
+        grep -q "action id=\"org.freedesktop.udisks2.${udisks_action}\"" "${udisks_policy}"
+done
+# Neither a grant nor the plain (USB/removable) mount action may appear in an
+# executable (non-comment) line; a missing file must fail, not pass vacuously.
+check "udisks rule only denies and never names the plain filesystem-mount action" \
+    bash -c '[[ -f "$1" ]] && ! grep -v "^[[:space:]]*//" "$1" | grep -Eq "Result\.(YES|AUTH_)|filesystem-mount\""' _ "${udisks_rule}"
+check "udisks rule returns Result.NO" grep -q 'polkit.Result.NO' "${udisks_rule}"
+check "udisks rule contains no hardcoded UUID" \
+    bash -c '! grep -v "^[[:space:]]*//" "$1" | grep -Eq "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"' _ "${udisks_rule}"
+check "udisks rule helper /usr/bin/test exists" test -x /usr/bin/test
+# Ours must be the lexically first rule file mentioning filesystem-mount-system.
+check "udisks rule is the lexically first rule file mentioning filesystem-mount-system" \
+    bash -c 'export LC_ALL=C; f=$(grep -lE "udisks2\.filesystem-mount-system" /etc/polkit-1/rules.d/*.rules /usr/share/polkit-1/rules.d/*.rules 2>/dev/null | xargs -r -n1 basename | sort | head -1); [[ "$f" == 48-bazzite-tower-udisks-mounted-btrfs.rules ]]'
 # The tooling we install must actually be on PATH.
 check "qemu-system-x86_64 present" command -v qemu-system-x86_64
 check "virsh present"              command -v virsh
@@ -428,6 +451,8 @@ check "Docker/libvirt forwarding tags owned rules" \
     grep -qx 'comment_prefix=bazzite-tower-libvirt-forwarding' /usr/local/libexec/docker-libvirt-forwarding
 check "Docker/libvirt forwarding uses a bounded whole-helper lock" \
     grep -qx 'if ! flock -w 30 9; then' /usr/local/libexec/docker-libvirt-forwarding
+check "Docker/libvirt forwarding lock is a root-only /run file, not the helper itself" \
+    bash -c "grep -qF ':-/run/docker-libvirt-forwarding.lock}' /usr/local/libexec/docker-libvirt-forwarding && ! grep -q BASH_SOURCE /usr/local/libexec/docker-libvirt-forwarding"
 # Intent changed (not weakened): the libvirt network hook was replaced by a
 # systemd path unit because virtnetworkd_t cannot exec hooks under SELinux.
 check_enabled "docker-libvirt-forwarding.path"
@@ -720,6 +745,7 @@ check "Cockpit loopback socket drop-in resets wildcard listener" \
     grep -qx 'ListenStream=' /etc/systemd/system/cockpit.socket.d/10-loopback.conf
 check "tower-health helper is executable" test -x /usr/libexec/bazzite-tower-health
 check "tower-health helper has the boot-chain baseline section" grep -q 'Boot-chain baseline' /usr/libexec/bazzite-tower-health
+check "tower-health helper has the update-pipeline section" grep -q 'Update pipeline' /usr/libexec/bazzite-tower-health
 
 echo "== MOTD rebrand =="
 # Guards against the upstream image-info.json (which the login MOTD reads

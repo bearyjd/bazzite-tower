@@ -101,7 +101,9 @@ jobs:
               || echo "::warning::could not arm auto-merge (is 'Allow auto-merge' enabled?); a human merges."
           }
 
-          existing=$(gh pr list --head "${branch}" --state all --json number,state --jq '.[0] | select(.) | "\(.number) \(.state)"')
+          # Same-repo PRs only: `--head` matches the branch name alone, so a fork PR
+          # (open or closed) with the predictable name must not pass for ours.
+          existing=$(gh pr list --head "${branch}" --state all --json number,state,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)] | .[0] | select(.) | "\(.number) \(.state)"')
           if [[ -n "${existing}" ]]; then
             echo "A PR for ${branch} already exists (${existing})."
             if [[ "${existing##* }" == "OPEN" ]]; then arm "${branch}"; fi
@@ -109,8 +111,8 @@ jobs:
           fi
 
           # Supersede older unmerged bump PRs: they edit the same Containerfile line.
-          gh pr list --state open --json number,headRefName \
-            --jq '.[] | select(.headRefName | startswith("base-bump/")) | .number' \
+          gh pr list --state open --json number,headRefName,isCrossRepository \
+            --jq '.[] | select((.isCrossRepository | not) and (.headRefName | startswith("base-bump/"))) | .number' \
             | while read -r old; do
                 gh pr merge --disable-auto "${old}" || true
                 gh pr close "${old}" --comment "Superseded by a newer upstream digest (${branch})."

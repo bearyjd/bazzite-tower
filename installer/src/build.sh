@@ -6,7 +6,13 @@
 set -exo pipefail
 { export PS4='+( ${BASH_SOURCE}:${LINENO} ): '; } 2>/dev/null
 
-INSTALL_IMAGE="${INSTALL_IMAGE:-ghcr.io/bearyjd/bazzite-tower:latest}"
+# Fail closed: only a digest reference (verified by ci/verify-media-source.sh
+# before the build) may be embedded; a mutable tag is never pulled.
+INSTALL_IMAGE="${INSTALL_IMAGE:?INSTALL_IMAGE must be a verified repo@sha256 digest reference}"
+if ! [[ "${INSTALL_IMAGE}" =~ ^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$ ]]; then
+    echo "INSTALL_IMAGE must be a repo@sha256:<64 hex> digest reference, got: ${INSTALL_IMAGE}" >&2
+    exit 1
+fi
 
 # /root is a symlink on these images; make sure its target exists.
 mkdir -p "$(realpath /root)"

@@ -31,6 +31,7 @@ WORKFLOW = '.github/workflows/base-refresh.yml'
 PREDICATE = 'https://github.com/bearyjd/bazzite-tower/attestations/base-refresh/v1'
 FILES = {'image.oci.tar', 'rpms.tsv', 'sbom.json', 'build-provenance.json', 'installed.json'}
 # Pinned upstream identity for `gh attestation verify` (keyless SLSA build provenance). Code, not policy: the mutable policy only picks the mode.
+# --repo and --source-ref match exactly; gh turns --signer-workflow into an unanchored prefix match, so it narrows the signer, it does not pin one file.
 UPSTREAM_OWNER = 'ublue-os'
 UPSTREAM_REPO = 'ublue-os/bazzite'
 UPSTREAM_SIGNER_WORKFLOW = 'ublue-os/bazzite/.github/workflows/build.yml'

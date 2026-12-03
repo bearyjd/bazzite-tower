@@ -149,7 +149,7 @@ was pinned).
 | Indexer excludes applied | `balooctl6 config show excludeFilters` (expect `.gradle`, build/cache dirs) |
 | CPU power baseline | `cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference` (expect `balance_performance`); `cat /sys/firmware/acpi/platform_profile` (expect `balanced`); `systemctl is-active thermald` |
 | Virt stack up | `systemctl is-active virtqemud.socket` · `virsh -c qemu:///system list --all` |
-| Read-only image/host summary | `ujust tower-health` — booted/staged identity, running versions, failed services, RAS evidence and SELinux labels; `ujust tower-health --diagnostics` adds bounded current-boot/resume excerpts |
+| Read-only image/host summary | `ujust tower-health` — booted/staged identity, running versions, failed services, RAS evidence and SELinux labels; `ujust tower-health --diagnostics` adds bounded current-boot/resume excerpts. Unprivileged runs print one `Not running as root` line naming the root-only sections (RAS summary/errors, eBPF runtime, LUKS version, TPM2 keyslot); each shows `UNKNOWN (needs root)`, which means unavailable evidence, not healthy |
 | User services crash-looping unseen | `sudo ujust tower-health` "User services" lists the invoking user's failed units, `activating/auto-restart` loops (never `failed`) and `NRestarts` > 20 (name + count only); `UNKNOWN (user manager unreachable)` is not healthy; as root it uses `--user --machine=<user>@.host` (UNVERIFIED on a real host) and lists beyond 300 units report UNKNOWN. Manual: `systemctl --user list-units --all --type=service`, `systemctl --user show -p NRestarts <unit>` |
 | OpenSnitch is really using eBPF (not the silent `/proc` fallback) | `sudo /usr/libexec/bazzite-tower-opensnitch-ebpf-check --runtime [--detail]` — last line `RESULT: PASS\|WARN\|FAIL`; WARN `proc` = documented fallback; also shown by `sudo ujust tower-health` and both readiness helpers; see "Runtime check" below |
 | OpenSnitch legacy bridge readiness | `ujust opensnitch-readiness` — read-only check of the active daemon, fail-open config and verified user bridge at `127.0.0.1:50051`; see the OpenSnitch section below |
@@ -192,6 +192,14 @@ are harmless and are pruned at the next run. To verify, with Docker running:
    show the pair for its bridge.
 4. `sudo virsh net-destroy <name>`, wait ~4s; those rules should be gone.
 5. `sudo ausearch -m avc -ts recent | grep -i virt` — expect nothing about the helper.
+6. `bash scripts/docker-dropin-drift-check.sh` (read-only; also a section of
+   `tower-diagnostic.sh`) — expect `OK`. `WARN` means a local
+   `/etc/systemd/system/docker.service.d/libvirt-forwarding.conf` shadows the shipped
+   drop-in (it survives the `/etc` 3-way merge) or lacks the `-` prefix on
+   `ExecStartPost`, so a helper failure would fail `docker.service`. After reviewing
+   the file: `sudo rm` it and `sudo systemctl daemon-reload`, then confirm with
+   `systemctl cat docker.service | grep ExecStartPost` (expect `-`). The check never
+   changes anything.
 
 Logs: `journalctl -u docker-libvirt-forwarding.service -b`. An existing machine may
 have a leftover `/etc/libvirt/hooks/network.disabled` from the earlier workaround.
@@ -810,7 +818,8 @@ It reads `ProcMonitorMethod` from `/etc/opensnitchd/default-config.json`,
 counts `anon_inode:bpf_link` fds of the `opensnitch.service` MainPID and scans
 `/var/log/opensnitchd.log` from the unit's start (taken from systemd as an epoch,
 so timezone-independent; log stamps are read as UTC when the config says
-`"LogUTC": true`, else as local time). The last line is
+`"LogUTC": true`, else as local time; the daemon colours its log file, so well-formed
+ANSI colour codes before a stamp are skipped). The last line is
 `RESULT: PASS|WARN|FAIL: <reason>`; exit 0 for PASS/WARN, 1 for FAIL, 2 usage.
 Every exit path of `--runtime` ends in such a line (an unexpected error is
 `RESULT: FAIL: internal error (<type>)`). Wrappers must parse ONLY the final
@@ -1145,7 +1154,7 @@ no enrollment, no `mokutil --import`, no key or kernel-argument change, no
 sudo prompt. The compartment design (`docs/prp/cloison-kvm-compartments.md`)
 assumes disk encryption and a trusted boot chain, so this makes that assumption
 visible. Run `sudo ujust tower-health` for full output; unprivileged runs report
-`UNKNOWN (needs root)` for the keyslot probe.
+`UNKNOWN (needs root)` for the keyslot probe (and one `Not running as root` header line).
 
 | Probe | Source | Meaning |
 |---|---|---|
@@ -1466,6 +1475,10 @@ also persist across bootc rebases. It silently shadows whatever the image ships,
 so a previously enabled optional service may remain enabled after switching to a
 newer image. Inspect with `ujust tower-health` and explicitly disable unwanted
 units. Anything intended as image policy belongs in `system_files/`.
+`scripts/docker-dropin-drift-check.sh` flags one known case, a local copy of the
+Docker `libvirt-forwarding.conf` drop-in that shadows the shipped one. If the shipped
+`/usr/etc` copy is missing or unreadable it only checks the `-` prefix and prints
+`OK (shipped copy unavailable, not compared)`.
 
 ```bash
 sudo ostree admin config-diff | grep -E '^[AMD] '   # A = added locally, M = modified

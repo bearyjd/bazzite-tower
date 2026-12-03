@@ -791,15 +791,19 @@ Operating the system candidate:
   carries only its raw stderr lines.
 - Blocklists are admitted in subscription order up to a 2,000,000-host total
   (bridge `AGGREGATE_MAX_HOSTS`, pinned commit). A list past the cap is not
-  enforced: its rules are removed and it shows an `OVER_LIMIT` NotEnforced
-  status ("Over the total blocklist size limit"). Remove a list to make room.
+  enforced: its rules are removed and it shows a NotEnforced status with the
+  reason "Over the total blocklist size limit". Remove a list to make room.
 - A blocklist rule takes effect only once the daemon has loaded it, which can
   lag the bridge's "installed" status (and follows every daemon restart).
-  Confirm with `grep -E '(domains|ips) loaded' /var/log/opensnitchd.log`
-  (`N domains loaded, D duplicated, "<file>"`). A byte-budget refusal logs
-  `blocklist "…" refused by the byte budget`, is retried, and leaves the rule
-  enabled but with nothing loaded (a list already loaded keeps its old content).
-  Restart with `sudo systemctl restart opensnitch.service`.
+  The shipped `LogLevel` is 2 (IMPORTANT), which drops the daemon's Info line
+  `N domains loaded, D duplicated, "<file>"`, so a healthy load logs nothing.
+  To confirm, set `"LogLevel": 1` in `/etc/opensnitchd/default-config.json`,
+  run `sudo systemctl restart opensnitch.service`, then
+  `grep -E '(domains|ips) loaded' /var/log/opensnitchd.log`; restore 2 after.
+  Warning/Error lines still appear at level 2: `has no usable … entries`, and
+  `blocklist "…" refused by the byte budget`, which is retried and leaves the
+  rule enabled but with nothing loaded (a list already loaded keeps its old
+  content).
 - If a netfilter queue reader stops while its queue is still bound, the daemon
   logs `netfilter queue reader N stopped: …`, leaves through its normal
   cleanup and exits 1. systemd restarts it after `RestartSec=30`; until then

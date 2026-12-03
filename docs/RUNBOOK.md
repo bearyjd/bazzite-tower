@@ -149,7 +149,7 @@ was pinned).
 | Indexer excludes applied | `balooctl6 config show excludeFilters` (expect `.gradle`, build/cache dirs) |
 | CPU power baseline | `cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference` (expect `balance_performance`); `cat /sys/firmware/acpi/platform_profile` (expect `balanced`); `systemctl is-active thermald` |
 | Virt stack up | `systemctl is-active virtqemud.socket` · `virsh -c qemu:///system list --all` |
-| Read-only image/host summary | `ujust tower-health` — booted/staged identity, running versions, failed services, RAS evidence and SELinux labels; `ujust tower-health --diagnostics` adds bounded current-boot/resume excerpts. Unprivileged runs print one `Not running as root` line naming the root-only sections (RAS summary/errors, eBPF runtime, LUKS version, TPM2 keyslot); each shows `UNKNOWN (needs root)`, which means unavailable evidence, not healthy |
+| Read-only image/host summary | `ujust tower-health` — booted/staged identity, an "Update pipeline" block (staged age, last finalize; see "Update pipeline"), running versions, failed services, RAS evidence and SELinux labels; `ujust tower-health --diagnostics` adds bounded current-boot/resume excerpts. Unprivileged runs print one `Not running as root` line naming the root-only sections (RAS summary/errors, eBPF runtime, LUKS version, TPM2 keyslot); each shows `UNKNOWN (needs root)`, which means unavailable evidence, not healthy |
 | User services crash-looping unseen | `sudo ujust tower-health` "User services" lists the invoking user's failed units, `activating/auto-restart` loops (never `failed`) and `NRestarts` > 20 (name + count only); `UNKNOWN (user manager unreachable)` is not healthy; as root it uses `--user --machine=<user>@.host` (UNVERIFIED on a real host) and lists beyond 300 units report UNKNOWN. Manual: `systemctl --user list-units --all --type=service`, `systemctl --user show -p NRestarts <unit>` |
 | OpenSnitch is really using eBPF (not the silent `/proc` fallback) | `sudo /usr/libexec/bazzite-tower-opensnitch-ebpf-check --runtime [--detail]` — last line `RESULT: PASS\|WARN\|FAIL`; WARN `proc` = documented fallback; also shown by `sudo ujust tower-health` and both readiness helpers; see "Runtime check" below |
 | OpenSnitch legacy bridge readiness | `ujust opensnitch-readiness` — read-only check of the active daemon, fail-open config and verified user bridge at `127.0.0.1:50051`; see the OpenSnitch section below |
@@ -205,8 +205,10 @@ Logs: `journalctl -u docker-libvirt-forwarding.service -b`. An existing machine 
 have a leftover `/etc/libvirt/hooks/network.disabled` from the earlier workaround.
 
 Known limits:
-- The default lock is the helper script file itself, so any local user who can open it
-  can hold the lock (equivalent to the old `/run` lock file).
+- The lock is `/run/docker-libvirt-forwarding.lock` (root-only, mode 0600, opened read-only
+  after creation), so an unprivileged user cannot hold it. A wedged root holder still makes a
+  run wait 30s and exit 1; docker.service ignores that (`ExecStartPost=-`). SELinux
+  acceptance of the read-only fd inherited by iptables is unverified on a real host.
 - The service is not sandboxed; hardening directives need real-host testing
   (`NoNewPrivileges` may break SELinux transitions).
 - The service shows `failed` when offline (the helper exits 1 with no default route).
@@ -1170,6 +1172,28 @@ enrollment changes PCR 7 and falls back to the passphrase; re-enroll with
 Offline tests: `tests/test-tower-health-boot-chain.py` (fixtures for every
 state above, including the root and non-root paths).
 
+## Update pipeline
+
+`ujust tower-health` prints an "Update pipeline" block after the boot-chain baseline.
+It makes a lost or stuck staged update visible: on 2026-12-01 `ostree-finalize-staged`
+failed at shutdown (`/etc: No such file or directory`, `226/NAMESPACE`) and the only
+trace was a journal line. It is network-free and changes nothing.
+
+| Probe | Source | Meaning |
+|---|---|---|
+| Staged deployment | `rpm-ostree status --json` (a `staged` entry) and the mtime of `/run/ostree/staged-deployment` | `PASS` nothing staged, or staged for 3 days or less; `WARN` staged for more than 3 days (reboot or investigate); `UNKNOWN` rpm-ostree unusable or the marker unreadable |
+| Last finalize | `journalctl -b -1 -u ostree-finalize-staged.service` (last 50 lines) | `WARN` failure text (`Failed to set up mount namespacing`, `Failed with result`, `226/NAMESPACE`, `No such file or directory`); `PASS` `Deactivated successfully` with no failure text; `UNKNOWN` no previous boot, no record (nothing was staged), denied or probe failure |
+
+`UNKNOWN` is unavailable evidence, never a pass. Manual cross-check:
+`rpm-ostree status` and `sudo journalctl -b -1 -u ostree-finalize-staged.service`.
+The 3-day threshold is a reporting choice, not hardware tuning. A registry-staleness
+check (`--check-registry`) is deliberately not implemented: it would break the
+helper's no-network contract. UNVERIFIED until run on the laptop: whether the
+previous-boot journal is readable without root (it is probably `UNKNOWN` unprivileged),
+and that the marker mtime means "staged since".
+
+Offline tests: `tests/test-tower-health-update.py`.
+
 ### Known kernel log noise (observed, not faults)
 
 Seen on this laptop in `journalctl -k`, 2026-11-24. None was investigated and none
@@ -1643,5 +1667,7 @@ sudo bootc switch --enforce-container-sigpolicy ghcr.io/bearyjd/bazzite-tower@sh
 - `build-disk.yml` (dispatch) → qcow2 via bootc-image-builder → artifact or S3.
 - `build-iso.yml` (dispatch, Sun 08:00 UTC) → titanoboa live/installer ISO,
   Secure-Boot-bootable (live boot verified 2026-06-04; install to disk not recorded
-  as verified) → checksum + cosign sign-blob → artifact or S3. Build internals:
+  as verified) → checksum + cosign sign-blob → artifact or S3. Both workflows first
+  resolve `:latest` to a digest and `cosign verify` it against `cosign.pub`; a failed
+  verification stops the job before any media is built or signed. Build internals:
   [docs/CODEMAPS/iso-build.md](./CODEMAPS/iso-build.md).

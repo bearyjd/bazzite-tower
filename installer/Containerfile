@@ -5,9 +5,13 @@
 # initramfs, livesys, EFI in /boot/efi). titanoboa consumes THIS image, not the
 # plain bazzite-tower image — see installer/src/build.sh and the README.
 #
+# BASE_IMAGE must be a cosign-verified `repo@sha256:` reference (no default, no
+# tag): it is both the live base and the offline install image, and src/build.sh
+# refuses anything else. ci/verify-media-source.sh produces it.
+#
 # Build (privileged; titanoboa's build steps need these):
 #   sudo podman build --cap-add sys_admin --security-opt label=disable --squash \
-#     --build-arg BASE_IMAGE=ghcr.io/bearyjd/bazzite-tower:latest \
+#     --build-arg BASE_IMAGE="$(ci/verify-media-source.sh ghcr.io/bearyjd/bazzite-tower latest cosign.pub)" \
 #     -t localhost/bazzite-tower-payload:latest installer/
 #
 # STATUS: minimal first cut. The live ISO booted to the KDE desktop under
@@ -17,9 +21,10 @@
 # production"). Bazzite polish (branding, secureboot UX, bootloader-restore,
 # steam-deck) is intentionally omitted. The vanilla-kernel swap is kept:
 # src/build.sh runs src/titanoboa_hook_preinitramfs.sh for Secure Boot.
-ARG BASE_IMAGE=ghcr.io/bearyjd/bazzite-tower:latest
+ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
+ARG BASE_IMAGE
 COPY ./src /src
 RUN --mount=type=cache,target=/var/tmp/libdnf5,id=libdnf5 \
-    /src/build.sh
+    INSTALL_IMAGE="${BASE_IMAGE}" /src/build.sh
 RUN rm -fr /src

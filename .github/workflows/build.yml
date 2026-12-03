@@ -152,6 +152,8 @@ jobs:
           python3 tests/test-koji-head-check.py
           python3 tests/test-workflow-signing-secret.py
           python3 tests/test-build-disk-workflow.py
+          python3 tests/test-media-workflows.py
+          tests/test-verify-media-source.sh
           python3 tests/test-build-workflow-job-names.py
           python3 tests/test-snitchwatch-gate.py
           python3 tests/test-snitchwatch-image-build.py

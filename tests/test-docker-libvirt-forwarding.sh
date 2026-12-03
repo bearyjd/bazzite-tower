@@ -192,56 +192,65 @@ if NAT_SCENARIO=default MOCK_DOCKER_USER_AVAILABLE=0 \
     exit 1
 fi
 [[ ! -s "${tmp}/rules" ]]
-# Production locking (no lock-path override) must not leak a writable fd 9 to
-# children such as iptables/ip; the lock is a read-only fd of the helper itself.
+# Lock hardening (HP-8/F3): the lock lives in a root-only file, never on the
+# world-readable helper. The override only moves the path; creation and the
+# read-only fd are the same code as production.
 install -m 0755 /dev/stdin "${tmp}/bin/iptables-fdprobe" <<'EOF2'
 #!/usr/bin/env bash
 flags=$(awk '/^flags:/ { print $2 }' /proc/self/fdinfo/9 2>/dev/null || true)
 printf '%s\n' "${flags:-none}" >> "${MOCK_FD_LOG:?}"
 exec "$(dirname "$0")/iptables" "$@"
 EOF2
+rm -f "${tmp}/lock"
 : > "${tmp}/rules"
 : > "${tmp}/iptables.log"
 : > "${tmp}/fd.log"
 NAT_SCENARIO=default VIRSH_BIN="${tmp}/bin/virsh" IP_BIN="${tmp}/bin/ip" \
     IPTABLES_BIN="${tmp}/bin/iptables-fdprobe" MOCK_FD_LOG="${tmp}/fd.log" \
-    MOCK_IPTABLES_STATE="${tmp}/rules" MOCK_IPTABLES_LOG="${tmp}/iptables.log" "${helper}"
+    MOCK_IPTABLES_STATE="${tmp}/rules" MOCK_IPTABLES_LOG="${tmp}/iptables.log" \
+    DOCKER_LIBVIRT_FORWARDING_LOCK="${tmp}/lock" "${helper}"
 [[ -s "${tmp}/fd.log" ]]
+[[ "$(stat -c %a "${tmp}/lock")" == 600 ]] || { echo "lock file must be created mode 0600" >&2; exit 1; }
 while IFS= read -r flags; do
     [[ "${flags}" != none ]] || continue
     (( (8#${flags} & 3) == 0 )) || { echo "child inherited a writable fd 9" >&2; exit 1; }
 done < "${tmp}/fd.log"
 grep -qv '^none$' "${tmp}/fd.log" || { echo "fd 9 not inherited; probe is vacuous" >&2; exit 1; }
 
-# Production lock (no override): the lock target is the helper file itself.
-# Run a copy so the contention is on the copy, hold it, and require the helper
-# to wait instead of applying rules until the holder releases.
+# Holding a lock on the (world-readable) helper itself must not stall it.
 helper_copy="${tmp}/helper-copy"
 install -m 0755 "${helper}" "${helper_copy}"
 : > "${tmp}/rules"
 : > "${tmp}/iptables.log"
-rm -f "${tmp}/prod-held"
-sentinel="${tmp}/prod-release"
-: > "${sentinel}"
-# The holder keeps the lock until the sentinel file is removed (no timing).
-# shellcheck disable=SC2016 # The child shell expands its positional arguments.
-flock "${helper_copy}" bash -c 'touch "$1"; while [[ -e "$2" ]]; do sleep 0.05; done' _ "${tmp}/prod-held" "${sentinel}" &
+rm -f "${tmp}/self-held"
+# shellcheck disable=SC2016 # The child shell expands its positional argument.
+flock "${helper_copy}" bash -c 'touch "$1"; sleep 5' _ "${tmp}/self-held" &
 lock_holder=$!
-while [[ ! -e "${tmp}/prod-held" ]]; do sleep 0.01; done
+while [[ ! -e "${tmp}/self-held" ]]; do sleep 0.01; done
 NAT_SCENARIO=default VIRSH_BIN="${tmp}/bin/virsh" IP_BIN="${tmp}/bin/ip" \
     IPTABLES_BIN="${tmp}/bin/iptables" \
-    MOCK_IPTABLES_STATE="${tmp}/rules" MOCK_IPTABLES_LOG="${tmp}/iptables.log" "${helper_copy}" &
-waiter=$!
-for _ in $(seq 20); do
-    kill -0 "${waiter}" 2>/dev/null || { echo "helper did not wait for the production lock" >&2; exit 1; }
-    [[ ! -s "${tmp}/rules" ]] || { echo "helper applied rules while the lock was held" >&2; exit 1; }
-    sleep 0.05
-done
-rm -f "${sentinel}"
-wait "${lock_holder}"
-wait "${waiter}"
-grep -Fqx -- "${rule_outbound}" "${tmp}/rules" || { echo "rules missing after lock release" >&2; exit 1; }
-grep -Fqx -- "${rule_return}" "${tmp}/rules" || { echo "return rule missing after lock release" >&2; exit 1; }
+    MOCK_IPTABLES_STATE="${tmp}/rules" MOCK_IPTABLES_LOG="${tmp}/iptables.log" \
+    DOCKER_LIBVIRT_FORWARDING_LOCK="${tmp}/lock" timeout 4 "${helper_copy}" \
+    || { echo "a lock on the helper file must not block reconciliation" >&2; exit 1; }
+kill "${lock_holder}" 2>/dev/null || true
+wait "${lock_holder}" 2>/dev/null || true
+grep -Fqx -- "${rule_outbound}" "${tmp}/rules" || { echo "rules missing while helper file was locked" >&2; exit 1; }
+
+# Production default: a root-only /run path, not the helper file.
+# shellcheck disable=SC2016 # Literal helper source text.
+grep -qx 'lock_path=${DOCKER_LIBVIRT_FORWARDING_LOCK:-/run/docker-libvirt-forwarding.lock}' "${helper}" \
+    || { echo "default lock path must be /run/docker-libvirt-forwarding.lock" >&2; exit 1; }
+! grep -q 'BASH_SOURCE' "${helper}" || { echo "helper must not lock itself" >&2; exit 1; }
+
+# Unusable lock path: fail safe (exit 1, no rules), never hang.
+: > "${tmp}/rules"
+if NAT_SCENARIO=default VIRSH_BIN="${tmp}/bin/virsh" IP_BIN="${tmp}/bin/ip" \
+    IPTABLES_BIN="${tmp}/bin/iptables" MOCK_IPTABLES_STATE="${tmp}/rules" MOCK_IPTABLES_LOG="${tmp}/iptables.log" \
+    DOCKER_LIBVIRT_FORWARDING_LOCK="${tmp}/no-such-dir/lock" timeout 4 "${helper}" 2>"${tmp}/err.log"; then
+    echo "helper must fail when the lock cannot be created" >&2; exit 1
+fi
+grep -qF 'unable to open lock file' "${tmp}/err.log" || { echo "lock failure not reported" >&2; exit 1; }
+[[ ! -s "${tmp}/rules" ]]
 
 # A wildcard-looking bridge name must never reach iptables.
 : > "${tmp}/rules"

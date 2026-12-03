@@ -423,6 +423,10 @@ Run `ujust opensnitch-readiness` for the image's selected profile. The legacy
 profile retains the [release-install contract](../README.md#opensnitch-application-firewall).
 System readiness requires an explicit privileged read for cross-account
 process inspection: run `sudo ujust snitchwatch-system-readiness`.
+The competing-bridge scan identifies a process by its kernel-resolved
+`/proc/<pid>/exe` name only; argv[0] is caller-controlled and ignored, so a
+renamed decoy (`exec -a snitchwatch-bridge ...`) no longer blocks readiness or
+migration. A hit names the PID; listener checks still cover sockets.
 It verifies immutable provenance, service/socket ownership,
 permissions, token access, resolved service hardening and the shipped
 `allow` policy with `ProcMonitorMethod` `ebpf` (and the pinned `Ebpf.ModulesPath`)

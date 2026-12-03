@@ -122,7 +122,7 @@ socket sets and all existing network, device, filesystem, persistence, IPC
 environment, bus and override checks retain their refusal rules. The actual
 installed branch metadata fixture and behavioral cases live in
 `tests/fixtures/r13-installed-branch-metadata.json` and
-`tests/test-snitchwatch-system.py`. These offline checks do not establish actual
+`tests/test-snitchwatch-system.py` (including the fake-`/proc` process-identity case: resolved `exe` decides, argv[0] is ignored). These offline checks do not establish actual
 Wayland/X11 sandbox authority or runtime/release acceptance.
 
 Any other `FIREWALL_DAEMON` value fails the build (the Portmaster spike was removed).

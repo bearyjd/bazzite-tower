@@ -11,7 +11,10 @@ grep -q 'systemctl is-enabled' "${script}"
 grep -q 'systemctl is-active' "${script}"
 grep -q 'fwupdmgr --version' "${script}"
 grep -q 'mokutil --sb-state' "${script}"
-if grep -Ev '^[[:space:]]*#' "${script}" | grep -Eq '(^|[[:space:]])sudo([[:space:]]|$)'; then
+# Executable code only: comments and pure literal echo lines (no expansion, quote,
+# separator or substitution, so they cannot run anything) are text, e.g. the
+# non-root hint that tells the operator which command to rerun.
+if grep -Ev '^[[:space:]]*#|^[[:space:]]*echo "[^"$`;|&\\]*"$' "${script}" | grep -Eq '(^|[[:space:]])sudo([[:space:]]|$)'; then
     echo "tower-health must not require sudo" >&2
     exit 1
 fi

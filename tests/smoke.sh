@@ -428,6 +428,8 @@ check "Docker/libvirt forwarding tags owned rules" \
     grep -qx 'comment_prefix=bazzite-tower-libvirt-forwarding' /usr/local/libexec/docker-libvirt-forwarding
 check "Docker/libvirt forwarding uses a bounded whole-helper lock" \
     grep -qx 'if ! flock -w 30 9; then' /usr/local/libexec/docker-libvirt-forwarding
+check "Docker/libvirt forwarding lock is a root-only /run file, not the helper itself" \
+    bash -c "grep -qF ':-/run/docker-libvirt-forwarding.lock}' /usr/local/libexec/docker-libvirt-forwarding && ! grep -q BASH_SOURCE /usr/local/libexec/docker-libvirt-forwarding"
 # Intent changed (not weakened): the libvirt network hook was replaced by a
 # systemd path unit because virtnetworkd_t cannot exec hooks under SELinux.
 check_enabled "docker-libvirt-forwarding.path"

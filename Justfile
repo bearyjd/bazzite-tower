@@ -303,10 +303,13 @@ build-iso-live $base_image=("ghcr.io/bearyjd/" + image_name) $tag=default_tag:
     _sudo_keepalive=$!
     trap 'kill "${_sudo_keepalive}" 2>/dev/null || true' EXIT
     mkdir -p "${PWD}/output"
-    # Live-ISO payload (live session + Anaconda) built FROM the base image.
+    # Resolve the tag to a digest and cosign-verify it (needs cosign + network);
+    # the payload is built from that digest only, never the mutable tag.
+    source_image="$(ci/verify-media-source.sh "${base_image}" "${tag}" cosign.pub)"
+    # Live-ISO payload (live session + Anaconda) built FROM the verified image.
     sudo podman build \
         --cap-add sys_admin --security-opt label=disable --squash \
-        --build-arg BASE_IMAGE="${base_image}:${tag}" \
+        --build-arg BASE_IMAGE="${source_image}" \
         -t "localhost/bazzite-tower-payload:${tag}" installer/
     work="$(mktemp -d)"
     git init -q "$work/titanoboa"
@@ -559,6 +562,7 @@ test-ci:
     bash tests/test-base-diff.sh
     bash tests/test-base-bump.sh
     bash tests/test-base-watch-state.sh
+    bash tests/test-verify-media-source.sh
     python3 tests/test-base-bump-guard.py
     python3 tests/test-koji-head-check.py
 

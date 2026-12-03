@@ -442,6 +442,77 @@ bc_tpm
 bc_tpm_keyslot
 echo "  WARN = not enabled (visibility only, nothing was changed); UNKNOWN = not determinable here."
 
+# Update pipeline: observation only, no network. Catches a staged update that was lost
+# (the 2026-12-01 ostree-finalize-staged /etc over-mount left only a journal line) or
+# is stuck. Empty, denied or unrecognized evidence is UNKNOWN, never PASS.
+upd_staged_max_days=3
+
+# Prints "staged" or "none"; nonzero when rpm-ostree output is unusable.
+upd_staged_state() {
+    timeout 8s rpm-ostree status --json 2>/dev/null | head -c 2097153 | python3 -c '
+import json, sys
+try:
+    data = sys.stdin.read(2097153)
+    if len(data) > 2097152:
+        raise ValueError("input exceeds 2 MiB")
+    deployments = json.loads(data)["deployments"]
+    if not isinstance(deployments, list):
+        raise ValueError("bad deployments")
+    print("staged" if any(d.get("staged") is True for d in deployments) else "none")
+except Exception:
+    sys.exit(1)
+'
+}
+
+upd_staged() {
+    local marker="$bc_root/run/ostree/staged-deployment" state mtime now age
+    if ! available rpm-ostree || ! available python3 || ! available timeout; then
+        bc_report "Staged deployment" "UNKNOWN (rpm-ostree/python3/timeout unavailable)"
+    elif ! state=$(upd_staged_state) || [[ -z "$state" ]]; then
+        bc_report "Staged deployment" "UNKNOWN (rpm-ostree status failed, denied or unparseable)"
+    elif [[ "$state" == none ]]; then
+        bc_report "Staged deployment" "PASS nothing staged"
+    elif ! available stat || [[ ! -e "$marker" ]] || ! mtime=$(stat -c %Y -- "$marker" 2>/dev/null) || [[ ! "$mtime" =~ ^[0-9]+$ ]]; then
+        bc_report "Staged deployment" "UNKNOWN (staged, but its age is unreadable: no /run/ostree/staged-deployment)"
+    else
+        printf -v now '%(%s)T' -1
+        age=$(( now - mtime ))
+        if (( age < 0 )); then
+            bc_report "Staged deployment" "UNKNOWN (staged marker is dated in the future; clock skew?)"
+        elif (( age > upd_staged_max_days * 86400 )); then
+            bc_report "Staged deployment" "WARN staged $(( age / 86400 ))d $(( age % 86400 / 3600 ))h ago (> ${upd_staged_max_days}d): reboot or investigate"
+        else
+            bc_report "Staged deployment" "PASS staged $(( age / 86400 ))d $(( age % 86400 / 3600 ))h ago (<= ${upd_staged_max_days}d)"
+        fi
+    fi
+}
+
+upd_finalize() {
+    local out rc
+    if ! available journalctl || ! available timeout; then
+        bc_report "Last finalize" "UNKNOWN (journalctl/timeout unavailable)"
+        return
+    fi
+    out=$(timeout 8s journalctl -b -1 -u ostree-finalize-staged.service -o cat --no-pager -n 50 2>&1 | head -c 12289; rc=$?; printf '.'; exit "$rc")
+    rc=$?
+    out=${out%.}
+    if grep -Eqi 'Failed to set up mount namespacing|Failed at step|Failed with result|226/NAMESPACE|No such file or directory' <<<"$out"; then
+        bc_report "Last finalize" "WARN previous boot's ostree-finalize-staged reported a failure: a staged update may have been lost"
+    elif (( rc != 0 )) || grep -Eqi 'permission denied|access denied|not seeing messages|No journal files' <<<"$out"; then
+        bc_report "Last finalize" "UNKNOWN (previous-boot journal unreadable or probe failed; may need root or the systemd-journal group)"
+    elif grep -q 'Deactivated successfully' <<<"$out"; then
+        bc_report "Last finalize" "PASS previous boot's ostree-finalize-staged deactivated successfully"
+    else
+        bc_report "Last finalize" "UNKNOWN (no finalize result recorded for the previous boot: nothing staged, no previous boot or unreadable; not a pass)"
+    fi
+}
+
+echo
+echo "== Update pipeline (observation only) =="
+upd_staged
+upd_finalize
+echo "  WARN = lost or stalled update evidence (visibility only, nothing was changed); UNKNOWN = not determinable here."
+
 if "$diagnostics"; then
     echo
     echo "== Bounded fresh-boot / resume excerpts (current boot only) =="

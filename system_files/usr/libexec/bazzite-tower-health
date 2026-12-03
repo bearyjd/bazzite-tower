@@ -17,6 +17,21 @@ fi
 
 available() { command -v "$1" >/dev/null 2>&1; }
 
+# True only for uid 0; an unreadable uid counts as not root. Reused by other checks.
+is_root() { [[ "$(id -u 2>/dev/null)" == 0 ]]; }
+
+# Root-only probe that is reported as unavailable evidence, not run, when unprivileged.
+needs_root_probe() {
+    local label="$1"
+    shift
+    if is_root; then
+        probe "$label" "$@"
+    else
+        printf '  %s:\n' "$label"
+        echo "    UNKNOWN (needs root; see the 'Not running as root' line at the top)"
+    fi
+}
+
 # Bound both command duration and bytes before formatting. Failed/partial probes
 # are never presented as a clean bill of health. No temporary files are written.
 probe() {
@@ -106,7 +121,7 @@ ebpf_check=/usr/libexec/bazzite-tower-opensnitch-ebpf-check
 ebpf_runtime() {
     local output rc result
     echo "  OpenSnitch eBPF runtime (is the daemon really using eBPF):"
-    if [[ "$(id -u 2>/dev/null)" != 0 ]]; then
+    if ! is_root; then
         echo "    UNKNOWN (needs root; run $ebpf_check --runtime as root)"
         return
     fi
@@ -136,7 +151,7 @@ us_cmd=()
 # --machine=<user>@.host for SUDO_USER (or the PKEXEC_UID owner). Root alone has no target.
 us_resolve() {
     local user=${SUDO_USER:-}
-    if [[ "$(id -u 2>/dev/null)" != 0 ]]; then
+    if ! is_root; then
         us_cmd=(systemctl --user)
         return 0
     fi
@@ -223,6 +238,9 @@ label_status() {
 
 echo "== bazzite-tower health (reporting only) =="
 echo "UNKNOWN means unavailable evidence, never healthy. No network or state changes."
+if ! is_root; then
+    echo "Not running as root: RAS, OpenSnitch eBPF runtime, LUKS version and TPM2 keyslot show UNKNOWN (needs root). Rerun as root: sudo ujust tower-health"
+fi
 echo
 echo "== Deployment and running versions =="
 image_identity
@@ -251,7 +269,7 @@ us_report
 echo
 echo "== MCE / memory evidence =="
 probe "Kernel HardwareCorrupted (kB; not a full hardware verdict)" awk '/^HardwareCorrupted:/ {found=1; print} END {if (!found) exit 1}' /proc/meminfo
-probe "RAS recorded summary (database lifetime, not necessarily this boot)" ras-mc-ctl --summary
+needs_root_probe "RAS recorded summary (database lifetime, not necessarily this boot)" ras-mc-ctl --summary
 probe "Recent matching kernel evidence, current boot (last 12 matches)" journalctl -k -b 0 --no-pager -o cat -n 12 --grep='mce:|Machine check|Hardware Error|EDAC|Memory failure|RAS:|[Ss]oft.offlin'
 probe "Decoded rasdaemon journal evidence, current boot (last 12 records)" journalctl -u rasdaemon.service -b 0 --no-pager -o cat -n 12
 echo "  Zero EDAC/HardwareCorrupted counts do not exclude DRAM faults. Corrected does not mean harmless."
@@ -402,7 +420,7 @@ bc_tpm_keyslot() {
         bc_report "TPM2 LUKS keyslot" "WARN no usable TPM2, nothing can be enrolled"
     elif [[ -z "$bc_crypt_backing" ]]; then
         bc_report "TPM2 LUKS keyslot" "UNKNOWN (no LUKS backing device identified)"
-    elif [[ "$(id -u 2>/dev/null)" != 0 ]]; then
+    elif ! is_root; then
         bc_report "TPM2 LUKS keyslot" "UNKNOWN (needs root; rerun tower-health as root)"
     elif ! available cryptsetup || ! dump=$(timeout 8s cryptsetup luksDump "$bc_crypt_backing" 2>/dev/null); then
         bc_report "TPM2 LUKS keyslot" "UNKNOWN (luksDump failed or cryptsetup missing)"
@@ -430,7 +448,7 @@ if "$diagnostics"; then
     echo "  Last matching records only; absence is not proof of a successful resume."
     probe "Kernel resume/GPU/audio/firmware evidence (last 20 matches)" journalctl -k -b 0 --no-pager -o short-monotonic -n 20 --grep='PM: suspend|PM: resume|suspend entry|suspend exit|i915.*(error|fail|reset|timeout)|NVRM:|nvidia.*(error|fail)|iwlwifi.*(firmware|error)|sof.*(error|fail)|microcode:'
     probe "Suspend unit outcome" systemctl show systemd-suspend.service -p ActiveState -p Result -p ExecMainStatus
-    probe "Decoded recorded RAS errors (bounded display)" ras-mc-ctl --errors
+    needs_root_probe "Decoded recorded RAS errors (bounded display)" ras-mc-ctl --errors
 fi
 
 echo

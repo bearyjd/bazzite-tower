@@ -51,6 +51,9 @@ hr "RPM-OSTREE"
 rpm-ostree status 2>/dev/null
 echo "layered/local packages (empty = clean):"; rpm-ostree status -v 2>/dev/null | grep -iE "LayeredPackages|LocalPackages" || echo "  none"
 
+hr "DOCKER DROP-IN DRIFT (read-only)"
+bash "$(dirname "${BASH_SOURCE[0]}")/docker-dropin-drift-check.sh"
+
 hr "TOP CPU"
 ps aux --sort=-%cpu | head -10 | awk '{printf "  %-9s %5s%% %5s%% %s\n",$1,$3,$4,$11}'
 

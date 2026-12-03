@@ -831,7 +831,7 @@ class WorkflowCacheSettings(unittest.TestCase):
     def test_new_stage_tests_run_in_both_source_safety_blocks(self):
         import yaml
         jobs = yaml.safe_load((ROOT / '.github/workflows/build.yml').read_text())['jobs']
-        for job in ('verify', 'release'):
+        for job in ('source-gates', 'release'):
             [step] = [s for s in jobs[job]['steps'] if s.get('name') == 'Validate source safety contracts']
             self.assertEqual(step['run'].splitlines().count('python3 tests/test-snitchwatch-image-stages.py'), 1, job)
 

@@ -654,7 +654,7 @@ class AcceptedSourceFetchedInCI(unittest.TestCase):
 
     def test_every_job_running_this_file_fetches_the_accepted_commit_first(self):
         callers = self.callers()
-        self.assertEqual(set(callers), {('base-refresh.yml', 'resolve'), ('build.yml', 'release'), ('build.yml', 'verify')})
+        self.assertEqual(set(callers), {('base-refresh.yml', 'resolve'), ('build.yml', 'release'), ('build.yml', 'source-gates')})
         for name, (earlier, runner) in callers.items():
             with self.subTest(job=name):
                 [fetch] = [s for s in earlier if s.get('name') == self.STEP]

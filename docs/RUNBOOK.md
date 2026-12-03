@@ -1571,6 +1571,7 @@ leaves those tags on last-good.
 - `base-refresh.yml` (daily) publishes `:latest`/`:stable` and `:snitchwatch-system`
   from the policy-pinned source. It files no issue; failures show in the Actions run.
 - `build.yml` (`main`) publishes only the opt-in `:latest-kernel` channel.
+- PR checks: the source-safety gate runs in the `source-gates` job in parallel with the image builds ('Validate source safety contracts (pull request)'). The required `Verify image (...)` contexts need both it and the build legs, so a gate failure is visible on `source-gates` minutes in, while the required contexts report when the legs finish.
 
 Guard workflows open — and later auto-close — labelled tracking issues:
 

@@ -127,7 +127,7 @@ index 08c08a2e..54e7a06a 100644
  	for _, fwCfg := range n.SysConfig.SystemRules {
  		for _, chain := range fwCfg.Chains {
 diff --git a/daemon/main.go b/daemon/main.go
-index eff9220b..320f2558 100644
+index eff9220b..4ef3ea7e 100644
 --- a/daemon/main.go
 +++ b/daemon/main.go
 @@ -23,8 +23,8 @@
@@ -217,7 +217,7 @@ index eff9220b..320f2558 100644
  		})
  	}()
  }
-@@ -286,6 +319,32 @@ Exit:
+@@ -286,10 +319,100 @@ Exit:
  	log.Debug("worker #%d exit", id)
  }
  
@@ -247,10 +247,79 @@ index eff9220b..320f2558 100644
 +	return finished
 +}
 +
++// workerHandoffBuffer is wrkChan's capacity. The primary queue's C reader
++// waits for each verdict before it reads the next packet, and dispatchPackets
++// is wrkChan's only sender, so at most one packet is ever waiting for a
++// worker: one slot is enough, and a larger buffer would never fill. With the
++// slot, the dispatcher parks the packet and goes straight back to its
++// receive, even when every worker is busy. Unbuffered, it stayed blocked on
++// the busy workers, and when one finally took the packet the dispatcher was
++// only runnable: the next packet could arrive before it ran again, find no
++// receiver, and be accepted unchecked when deliverPacket's 1 ms budget ran out.
++// The wait for a free worker is unchanged: the packet's callback still waits
++// for its verdict exactly as before.
++const workerHandoffBuffer = 1
++
++func newWorkerChannel() chan netfilter.Packet {
++	return make(chan netfilter.Packet, workerHandoffBuffer)
++}
++
++// handoffTimeoutLogInterval is how often the hand-off timeout counts are
++// checked; a line is written only when a count changed, so a flood adds at
++// most one line per queue per interval to the log file.
++const handoffTimeoutLogInterval = 10 * time.Second
++
++// handoffCounter names one queue's running count of hand-off timeouts.
++type handoffCounter struct {
++	queue string
++	count func() uint64
++}
++
++// reportHandoffTimeouts writes each counter's running total to logf on every
++// tick after which it changed, until done closes. The counters are read off
++// the packet path, so reporting never delays a verdict.
++func reportHandoffTimeouts(done <-chan struct{}, tick <-chan time.Time, logf func(string, ...interface{}), counters ...handoffCounter) {
++	last := make([]uint64, len(counters))
++	for {
++		select {
++		case <-done:
++			return
++		case <-tick:
++		}
++		logHandoffTimeoutChanges(last, logf, counters)
++	}
++}
++
++// logHandoffTimeoutChanges logs each counter whose total differs from last
++// and records the new total there.
++func logHandoffTimeoutChanges(last []uint64, logf func(string, ...interface{}), counters []handoffCounter) {
++	for i, c := range counters {
++		if n := c.count(); n != last[i] {
++			last[i] = n
++			logf("hand-off timeouts: %s queue %d since start (each packet accepted without a rule check)", c.queue, n)
++		}
++	}
++}
++
++// startHandoffTimeoutReport runs reportHandoffTimeouts on its own goroutine.
++// Nothing waits for it at shutdown.
++func startHandoffTimeoutReport(done <-chan struct{}, counters ...handoffCounter) {
++	go func() {
++		ticker := time.NewTicker(handoffTimeoutLogInterval)
++		defer ticker.Stop()
++		reportHandoffTimeouts(done, ticker.C, log.Warning, counters...)
++	}()
++}
++
  func setupWorkers() {
  	log.Debug("Starting %d workers ...", workers)
  	// setup the workers
-@@ -368,11 +427,57 @@ func initSystemdResolvedMonitor() {
+-	wrkChan = make(chan netfilter.Packet)
++	wrkChan = newWorkerChannel()
+ 	for i := 0; i < workers; i++ {
+ 		go worker(i)
+ 	}
+@@ -368,11 +491,57 @@ func initSystemdResolvedMonitor() {
  	}()
  }
  
@@ -310,7 +379,7 @@ index eff9220b..320f2558 100644
  	if resolvMonitor != nil {
  		resolvMonitor.Close()
  	}
-@@ -418,30 +523,48 @@ func onPacket(packet netfilter.Packet) {
+@@ -418,30 +587,48 @@ func onPacket(packet netfilter.Packet) {
  	}
  
  	// search a match in preloaded rules
@@ -367,7 +436,7 @@ index eff9220b..320f2558 100644
  	if r == nil {
  		// no rule matched
  		// Note that as soon as we set a verdict on a packet, the next packet in the netfilter queue
-@@ -449,37 +572,34 @@ func acceptOrDeny(packet *netfilter.Packet, con *conman.Connection) *rule.Rule {
+@@ -449,37 +636,34 @@ func acceptOrDeny(packet *netfilter.Packet, con *conman.Connection) *rule.Rule {
  
  		// send a request to the UI client if
  		// 1) connected and running and 2) we are not already asking
@@ -425,7 +494,7 @@ index eff9220b..320f2558 100644
  		}
  		packet = &pkt
  
-@@ -489,11 +609,13 @@ func acceptOrDeny(packet *netfilter.Packet, con *conman.Connection) *rule.Rule {
+@@ -489,11 +673,13 @@ func acceptOrDeny(packet *netfilter.Packet, con *conman.Connection) *rule.Rule {
  			con.DstHost = dns.HostOr(con.DstIP, con.DstHost)
  		}
  
@@ -443,7 +512,7 @@ index eff9220b..320f2558 100644
  		}
  		ok := false
  		pers := ""
-@@ -530,10 +652,12 @@ func acceptOrDeny(packet *netfilter.Packet, con *conman.Connection) *rule.Rule {
+@@ -530,10 +716,12 @@ func acceptOrDeny(packet *netfilter.Packet, con *conman.Connection) *rule.Rule {
  	}
  	if packet == nil {
  		log.Debug("Packet nil after processing rules")
@@ -457,7 +526,7 @@ index eff9220b..320f2558 100644
  		applyDefaultAction(packet, con)
  		ruleName := log.Green(r.Name)
  		log.Info("DISABLED (%s) %s %s -> %s:%d (%s)", uiClient.DefaultAction(), log.Bold(log.Green("✔")), log.Bold(con.Process.Path), log.Bold(con.To()), con.DstPort, ruleName)
-@@ -554,7 +678,27 @@ func acceptOrDeny(packet *netfilter.Packet, con *conman.Connection) *rule.Rule {
+@@ -554,7 +742,27 @@ func acceptOrDeny(packet *netfilter.Packet, con *conman.Connection) *rule.Rule {
  		log.Debug("%s %s -> %d:%s => %s:%d, mark: %x (%s)", log.Bold(log.Red("✘")), log.Bold(con.Process.Path), con.SrcPort, log.Bold(con.SrcIP.String()), log.Bold(con.To()), con.DstPort, packet.Mark, log.Red(r.Name))
  	}
  
@@ -486,7 +555,7 @@ index eff9220b..320f2558 100644
  }
  
  func main() {
-@@ -574,6 +718,7 @@ func main() {
+@@ -574,6 +782,7 @@ func main() {
  	setupLogging()
  	setupProfiling()
  	setupSignals()
@@ -494,7 +563,7 @@ index eff9220b..320f2558 100644
  
  	log.Important("Starting %s v%s", core.Name, core.Version)
  
-@@ -611,6 +756,12 @@ func main() {
+@@ -611,6 +820,14 @@ func main() {
  
  	setupWorkers()
  	setupQueues(qNum)
@@ -504,10 +573,12 @@ index eff9220b..320f2558 100644
 +	// deliverPacket waits 1 ms per packet and then accepts it without a rule
 +	// check, so dispatch starts with the queue.
 +	dispatched := dispatchPackets(ctx.Done(), pktChan, wrkChan)
++	startHandoffTimeoutReport(ctx.Done(),
++		handoffCounter{"primary", queue.HandoffTimeouts}, handoffCounter{"repeat", repeatQueue.HandoffTimeouts})
  
  	// queue and firewall rules should be ready by now
  
-@@ -665,19 +816,11 @@ func main() {
+@@ -665,19 +882,11 @@ func main() {
  	initSystemdResolvedMonitor()
  
  	log.Info("Running on netfilter queue #%d ...", queueNum)
@@ -639,7 +710,7 @@ index 3795c2ca..6bae1a04 100644
  
  // IsIPv4 returns if the packet is IPv4
 diff --git a/daemon/netfilter/queue.go b/daemon/netfilter/queue.go
-index ac4cf7ae..f1e5af33 100644
+index ac4cf7ae..4555332a 100644
 --- a/daemon/netfilter/queue.go
 +++ b/daemon/netfilter/queue.go
 @@ -13,6 +13,7 @@ import (
@@ -660,7 +731,7 @@ index ac4cf7ae..f1e5af33 100644
  	queueIndexLock = sync.RWMutex{}
  
  	gopacketDecodeOptions = gopacket.DecodeOptions{Lazy: true, NoCopy: true}
-@@ -55,27 +57,49 @@ type VerdictContainerC C.verdictContainer
+@@ -55,27 +57,52 @@ type VerdictContainerC C.verdictContainer
  // A channel where the intercepted packets will be received.
  // The ID of the queue.
  type Queue struct {
@@ -679,6 +750,9 @@ index ac4cf7ae..f1e5af33 100644
 +	wakeWrite int
 +	// deliveryTimeout bounds the wait for a worker; zero means DefaultDeliveryTimeout.
 +	deliveryTimeout time.Duration
++	// handoffTimeouts counts packets accepted because no worker took them
++	// within deliveryTimeout.
++	handoffTimeouts atomic.Uint64
  }
  
 +// DefaultDeliveryTimeout is upstream's hand-off budget: a packet that no worker
@@ -723,7 +797,7 @@ index ac4cf7ae..f1e5af33 100644
  
  	return q, nil
  }
-@@ -83,7 +107,7 @@ func NewQueue(queueID uint16) (q *Queue, err error) {
+@@ -83,7 +110,7 @@ func NewQueue(queueID uint16) (q *Queue, err error) {
  func (q *Queue) create(queueID uint16) (err error) {
  	var ret C.int
  
@@ -732,7 +806,7 @@ index ac4cf7ae..f1e5af33 100644
  		return fmt.Errorf("Error opening Queue handle: %v", err)
  	} else if ret, err = C.nfq_unbind_pf(q.h, AF_INET); err != nil || ret < 0 {
  		errmsg := fmt.Errorf("Error %d unbinding existing q handler from AF_INET protocol family: %v", ret, err)
-@@ -98,12 +122,11 @@ func (q *Queue) create(queueID uint16) (err error) {
+@@ -98,12 +125,11 @@ func (q *Queue) create(queueID uint16) (err error) {
  	} else if ret, err := C.nfq_bind_pf(q.h, AF_INET6); err != nil || ret < 0 {
  		return fmt.Errorf("Error (%d) binding to AF_INET6 protocol family: %v", ret, err)
  	} else if q.qh, err = C.CreateQueue(q.h, C.uint16_t(queueID), C.uint32_t(q.idx)); err != nil || q.qh == nil {
@@ -746,7 +820,7 @@ index ac4cf7ae..f1e5af33 100644
  	queueIndexLock.Unlock()
  
  	return nil
-@@ -111,62 +134,106 @@ func (q *Queue) create(queueID uint16) (err error) {
+@@ -111,62 +137,106 @@ func (q *Queue) create(queueID uint16) (err error) {
  
  func (q *Queue) setup() (err error) {
  	var ret C.int
@@ -852,12 +926,12 @@ index ac4cf7ae..f1e5af33 100644
 +		if q.wakeRead >= 0 {
 +			_ = unix.Close(q.wakeRead)
 +			q.wakeRead = -1
- 		}
--		os.Exit(0)
++		}
 +		if q.wakeWrite >= 0 {
 +			_ = unix.Close(q.wakeWrite)
 +			q.wakeWrite = -1
-+		}
+ 		}
+-		os.Exit(0)
 +		close(q.packets)
  	})
 +}
@@ -882,7 +956,7 @@ index ac4cf7ae..f1e5af33 100644
  	}
  
  	q.closeNfq()
-@@ -174,9 +241,10 @@ func (q *Queue) destroy() {
+@@ -174,10 +244,20 @@ func (q *Queue) destroy() {
  
  func (q *Queue) closeNfq() {
  	if q.h != nil {
@@ -892,10 +966,20 @@ index ac4cf7ae..f1e5af33 100644
 +			log.Warning("Queue.destroy() idx=%d, nfq_close() not closed: %d (%v)", q.idx, ret, err)
  		}
 +		q.h = nil
++	}
++}
++
++// HandoffTimeouts returns how many packets this queue has accepted without a
++// rule check because no worker took them within the hand-off budget.
++func (q *Queue) HandoffTimeouts() uint64 {
++	if q == nil {
++		return 0
  	}
++	return q.handoffTimeouts.Load()
  }
  
-@@ -193,19 +261,34 @@ func go_callback(queueID C.int, data *C.uchar, length C.int, mark C.uint, idx ui
+ // Packets return the list of enqueued packets.
+@@ -193,19 +273,34 @@ func go_callback(queueID C.int, data *C.uchar, length C.int, mark C.uint, idx ui
  	(*vc).data = nil
  	(*vc).mark_set = 0
  	(*vc).length = 0
@@ -932,7 +1016,7 @@ index ac4cf7ae..f1e5af33 100644
  		Mark:            uint32(mark),
  		UID:             uid,
  		NetworkProtocol: xdata[0] >> 4, // first 4 bits is the version
-@@ -222,25 +305,44 @@ func go_callback(queueID C.int, data *C.uchar, length C.int, mark C.uint, idx ui
+@@ -222,25 +317,47 @@ func go_callback(queueID C.int, data *C.uchar, length C.int, mark C.uint, idx ui
  
  	p.Packet = packet
  
@@ -989,6 +1073,9 @@ index ac4cf7ae..f1e5af33 100644
 -	case <-time.After(1 * time.Millisecond):
 -		fmt.Fprintf(os.Stderr, "Timed out while sending packet to queue channel %d\n", idx)
 +	case <-timer.C:
++		// Counted only: main's reporter writes the totals to the log file off
++		// this path, so the fail-open verdict is not held for a file write.
++		q.handoffTimeouts.Add(1)
 +		fmt.Fprintf(os.Stderr, "Timed out while sending packet to queue channel %d\n", q.idx)
 +		return fallback
  	}
@@ -3624,10 +3711,10 @@ index 00000000..00fa0a9a
 +}
 diff --git a/daemon/netfilter/requeue_handoff_test.go b/daemon/netfilter/requeue_handoff_test.go
 new file mode 100644
-index 00000000..0a597355
+index 00000000..b32e9cd5
 --- /dev/null
 +++ b/daemon/netfilter/requeue_handoff_test.go
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,134 @@
 +package netfilter
 +
 +import (
@@ -3686,6 +3773,38 @@ index 00000000..0a597355
 +	go func() { result <- q.deliverPacket(handoffPacket(q.lifetime.stop, 0x45)) }()
 +	if got := awaitVerdict(t, result, 500*time.Millisecond); got.Verdict != NF_ACCEPT {
 +		t.Fatalf("default queue should fail open, got %d", got.Verdict)
++	}
++}
++
++// SW-3 (H1): every hand-off timeout is counted and still fails open; a packet
++// a worker took, or one released by shutdown, is not counted.
++func TestHandoffTimeoutIsCountedAndStillAccepts(t *testing.T) {
++	q := &Queue{packets: make(chan Packet), lifetime: newQueueLifetime()}
++	for i := uint64(1); i <= 3; i++ {
++		if got := q.deliverPacket(handoffPacket(q.lifetime.stop, 0x45)); got.Verdict != NF_ACCEPT {
++			t.Fatalf("timeout %d: verdict %d, want the unchanged fail-open NF_ACCEPT", i, got.Verdict)
++		}
++		if got := q.HandoffTimeouts(); got != i {
++			t.Fatalf("after %d timeouts HandoffTimeouts() = %d", i, got)
++		}
++	}
++	result := make(chan VerdictContainer, 1)
++	go func() { result <- q.deliverPacket(handoffPacket(q.lifetime.stop, 0x45)) }()
++	worker := <-q.packets
++	worker.SetVerdict(NF_DROP)
++	if got := awaitVerdict(t, result, 2*time.Second); got.Verdict != NF_DROP {
++		t.Fatalf("worker verdict lost: got %d", got.Verdict)
++	}
++	close(q.lifetime.stop) // the daemon is stopping
++	if got := q.deliverPacket(handoffPacket(q.lifetime.stop, 0x45)); got.Verdict != NF_ACCEPT {
++		t.Fatalf("stopped queue: verdict %d", got.Verdict)
++	}
++	if got := q.HandoffTimeouts(); got != 3 {
++		t.Fatalf("a delivered or shutdown-released packet was counted: %d, want 3", got)
++	}
++	var none *Queue
++	if none.HandoffTimeouts() != 0 {
++		t.Fatal("nil queue (no repeat queue) must report 0")
 +	}
 +}
 +
@@ -4123,16 +4242,21 @@ index 00000000..7ab5c46a
 +}
 diff --git a/daemon/packet_dispatch_test.go b/daemon/packet_dispatch_test.go
 new file mode 100644
-index 00000000..31a3b43f
+index 00000000..7bbe484c
 --- /dev/null
 +++ b/daemon/packet_dispatch_test.go
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,302 @@
 +package main
 +
 +import (
++	"fmt"
 +	"go/ast"
 +	"go/parser"
 +	"go/token"
++	"runtime"
++	"strings"
++	"sync"
++	"sync/atomic"
 +	"testing"
 +	"time"
 +
@@ -4167,6 +4291,190 @@ index 00000000..31a3b43f
 +	case <-finished:
 +	case <-time.After(time.Second):
 +		t.Fatal("dispatcher kept shutdown waiting on busy workers")
++	}
++}
++
++// The production worker channel, full: the dispatcher holds the next packet
++// and must still stop.
++func TestDispatchStopsWhileWorkerBufferIsFull(t *testing.T) {
++	done, packets, workers := make(chan struct{}), make(chan netfilter.Packet), newWorkerChannel()
++	for len(workers) < cap(workers) {
++		workers <- netfilter.Packet{}
++	}
++	finished := dispatchPackets(done, packets, workers)
++	packets <- netfilter.Packet{} // held: the buffer is full and no worker reads it
++	close(done)
++	select {
++	case <-finished:
++	case <-time.After(time.Second):
++		t.Fatal("dispatcher kept shutdown waiting on a full worker buffer")
++	}
++}
++
++func TestSetupWorkersUsesOneSlotHandoffBuffer(t *testing.T) {
++	saved, savedChan := workers, wrkChan
++	defer func() { workers, wrkChan = saved, savedChan }()
++	workers = 0 // no worker goroutines: only the channel is under test
++	setupWorkers()
++	if cap(wrkChan) != 1 {
++		t.Fatalf("wrkChan capacity %d, want 1 (one primary packet in flight at a time)", cap(wrkChan))
++	}
++}
++
++// SW-3: with every worker busy the dispatcher must not sit on the packet it
++// holds. When a late worker takes that packet and its verdict is set, the
++// reader delivers the next packet at once; if the dispatcher has not run again
++// by then, the packet finds no receiver and deliverPacket accepts it unchecked
++// after 1 ms. GOMAXPROCS(1) keeps the woken dispatcher from running until the
++// late worker blocks, which makes that race deterministic: the next packet
++// must be taken without any wait at all.
++func TestLateWorkerFindsDispatcherReadyForTheNextPacket(t *testing.T) {
++	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
++	const busyWorkers = 16 // the -workers default
++	done, packets, wrk := make(chan struct{}), make(chan netfilter.Packet), newWorkerChannel()
++	defer close(done)
++	dispatchPackets(done, packets, wrk)
++	deliver := func(mark uint32) {
++		t.Helper()
++		select {
++		case packets <- netfilter.Packet{Mark: mark}:
++		case <-time.After(time.Second):
++			t.Fatalf("dispatcher did not take packet %d", mark)
++		}
++	}
++	var holding sync.WaitGroup
++	release, next := make(chan struct{}), make(chan bool, 1)
++	for i := 0; i < busyWorkers; i++ {
++		holding.Add(1)
++		go func() {
++			select {
++			case <-wrk:
++			case <-done:
++				return
++			}
++			holding.Done()
++			select {
++			case <-release:
++			case <-done:
++				return
++			}
++			// The late worker takes the held packet; its verdict is set and the
++			// reader hands over the next packet before anything else runs.
++			if p := <-wrk; p.Mark != 100 {
++				t.Errorf("late worker got packet %d, want the held packet 100", p.Mark)
++			}
++			select {
++			case packets <- netfilter.Packet{Mark: 101}:
++				next <- true
++			default:
++				next <- false
++			}
++		}()
++	}
++	for i := 0; i < busyWorkers; i++ {
++		deliver(uint32(i + 1))
++	}
++	holding.Wait()
++	// Every worker is busy: the dispatcher now holds packet 100. Let it park
++	// wherever it parks, then free one worker, late.
++	deliver(100)
++	time.Sleep(20 * time.Millisecond)
++	release <- struct{}{}
++	select {
++	case ok := <-next:
++		if !ok {
++			t.Fatal("next packet found no dispatcher receiving: deliverPacket would accept it unchecked after 1 ms")
++		}
++	case <-time.After(time.Second):
++		t.Fatal("late worker never reported")
++	}
++}
++
++type handoffLog struct {
++	mu    sync.Mutex
++	lines []string
++}
++
++func (l *handoffLog) logf(format string, args ...interface{}) {
++	l.mu.Lock()
++	defer l.mu.Unlock()
++	l.lines = append(l.lines, fmt.Sprintf(format, args...))
++}
++
++func (l *handoffLog) take() []string {
++	l.mu.Lock()
++	defer l.mu.Unlock()
++	lines := l.lines
++	l.lines = nil
++	return lines
++}
++
++// SW-3 (H1): the running count reaches the log file, once per check per queue
++// however many timeouts happen in between, and only when it moved.
++func TestHandoffTimeoutChangesAreCountedAndRateLimited(t *testing.T) {
++	var primary, repeat atomic.Uint64
++	counters := []handoffCounter{{"primary", primary.Load}, {"repeat", repeat.Load}}
++	last, out := make([]uint64, len(counters)), &handoffLog{}
++	check := func() []string {
++		logHandoffTimeoutChanges(last, out.logf, counters)
++		return out.take()
++	}
++	if lines := check(); len(lines) != 0 {
++		t.Fatalf("no timeouts yet, but logged %q", lines)
++	}
++	for i := 0; i < 100000; i++ { // a flood between two checks
++		primary.Add(1)
++	}
++	want := "hand-off timeouts: primary queue 100000 since start (each packet accepted without a rule check)"
++	if lines := check(); len(lines) != 1 || lines[0] != want {
++		t.Fatalf("flood logged %q, want exactly [%q]", lines, want)
++	}
++	if lines := check(); len(lines) != 0 {
++		t.Fatalf("unchanged count logged again: %q", lines)
++	}
++	repeat.Add(1)
++	primary.Add(2)
++	lines := check()
++	if len(lines) != 2 || !strings.Contains(lines[0], "primary queue 100002 ") || !strings.Contains(lines[1], "repeat queue 1 ") {
++		t.Fatalf("running totals per queue: got %q", lines)
++	}
++}
++
++// The reporter checks only on a tick and stops when done closes.
++func TestHandoffTimeoutReporterLogsOnTickAndStops(t *testing.T) {
++	var primary atomic.Uint64
++	primary.Store(5)
++	done, tick, out := make(chan struct{}), make(chan time.Time), &handoffLog{}
++	finished := make(chan struct{})
++	go func() {
++		defer close(finished)
++		reportHandoffTimeouts(done, tick, out.logf, handoffCounter{"primary", primary.Load})
++	}()
++	time.Sleep(20 * time.Millisecond)
++	if lines := out.take(); len(lines) != 0 {
++		t.Fatalf("logged before any tick: %q", lines)
++	}
++	tick <- time.Time{}
++	deadline := time.Now().Add(time.Second)
++	var lines []string
++	for len(lines) == 0 && time.Now().Before(deadline) {
++		time.Sleep(time.Millisecond)
++		lines = out.take()
++	}
++	if len(lines) != 1 || !strings.Contains(lines[0], "primary queue 5 ") {
++		t.Fatalf("after one tick: %q", lines)
++	}
++	close(done)
++	select {
++	case <-finished:
++	case <-time.After(time.Second):
++		t.Fatal("reporter did not stop when done closed")
++	}
++}
++
++func TestHandoffTimeoutReportIntervalBoundsLogGrowth(t *testing.T) {
++	if handoffTimeoutLogInterval < 10*time.Second {
++		t.Fatalf("hand-off timeout report interval %v: at most 2 lines per 10 s keeps a flood from filling the disk", handoffTimeoutLogInterval)
 +	}
 +}
 +

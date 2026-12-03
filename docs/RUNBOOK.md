@@ -796,6 +796,32 @@ Operating the system candidate:
   `DefaultAction`. Verified on the r4 VM (2026-10-08 UTC) by closing
   the queue socket: the daemon exited 1 within 0.4 s and restarted 30 s
   later; 44 of 45 test requests during the gap succeeded.
+- Explicit deny rules can still leak through the primary queue's hand-off.
+  The C reader gives each new-connection packet 1 ms to reach a worker; on
+  timeout it accepts the packet before any rule lookup (fail-open, upstream
+  behaviour), and conntrack then passes the whole connection. The host journal
+  holds 165 such lines, all on queue channel 1 (the primary queue), from
+  2026-11-25 to 2026-11-29 with no attacker (re-counted 2026-12-03). The daemon
+  patch with `patchSha256` `ec33677b…` gives the worker channel a one-packet
+  buffer, which removes the known cause (the dispatcher stuck behind busy
+  workers). The timeout and its accept remain. Keeping fail-open or returning
+  `NF_DROP` on that timeout is an **open owner decision**: fail-closed costs a
+  new-connection stall per timeout, about 1 s for TCP and 1-5 s for DNS.
+  - Any image: count the journal lines. This count is authoritative.
+    `journalctl -u opensnitch | grep -c 'Timed out while sending packet to queue channel'`
+    (channel 1 is the primary queue).
+  - Images whose shipped patch carries the counter
+    (`sha256sum /usr/share/snitchwatch/daemon/opensnitch-shutdown-repair.patch`
+    gives `ec33677b…`, or a later repin that keeps it) also write
+    `grep 'hand-off timeouts:' /var/log/opensnitchd.log | tail -n 3`.
+    Each line is warning level, so the shipped `LogLevel` 2 writes it. It gives
+    one queue's total since the daemon started. Only `primary` lines mean
+    explicit denies may have been skipped. `repeat` lines are 1 s requeue
+    timeouts for connections that matched no rule; they bypass only the
+    `DefaultAction`. A line is written only when a total changed, at most once
+    per queue per 10 s, so a flood cannot fill the disk. A missing line covers
+    only time up to the last 10 s check: timeouts in the last stretch before
+    the daemon exits are never written. Older images never write this line.
 - Before the 22-file and later daemon patches, a daemon stop during reboot could log
   `Queue.destroy() idx=1, nfq_destroy_queue() not closed: -1`. The queue was
   unbound anyway; a stale verdict error confused libnfnetlink. The patch now

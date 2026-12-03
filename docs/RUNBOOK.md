@@ -789,6 +789,17 @@ Operating the system candidate:
 
 - OpenSnitch writes its main log to `/var/log/opensnitchd.log`; the journal
   carries only its raw stderr lines.
+- Blocklists are admitted in subscription order up to a 2,000,000-host total
+  (bridge `AGGREGATE_MAX_HOSTS`, pinned commit). A list past the cap is not
+  enforced: its rules are removed and it shows an `OVER_LIMIT` NotEnforced
+  status ("Over the total blocklist size limit"). Remove a list to make room.
+- A blocklist rule takes effect only once the daemon has loaded it, which can
+  lag the bridge's "installed" status (and follows every daemon restart).
+  Confirm with `grep -E '(domains|ips) loaded' /var/log/opensnitchd.log`
+  (`N domains loaded, D duplicated, "<file>"`). A byte-budget refusal logs
+  `blocklist "…" refused by the byte budget`, is retried, and leaves the rule
+  enabled but with nothing loaded (a list already loaded keeps its old content).
+  Restart with `sudo systemctl restart opensnitch.service`.
 - If a netfilter queue reader stops while its queue is still bound, the daemon
   logs `netfilter queue reader N stopped: …`, leaves through its normal
   cleanup and exits 1. systemd restarts it after `RestartSec=30`; until then
@@ -1704,7 +1715,9 @@ use that version or check what the host actually enforces: switching with
 The repository policy uses `matchRepository`: it proves a digest was signed by
 this repository key, but it does not guarantee freshness. A registry (or a
 compromised signing process) could point `:latest` at an older, still-signed
-digest. For rollback-sensitive hosts, record a reviewed image digest and switch
+digest. The same holds for a swap between `:latest` and `:latest-kernel` (or
+`:snitchwatch-system`), and `minimumBaseVersion`/`minimumKernel` gate CI
+publishing only, not what the host pulls. For rollback-sensitive hosts, record a reviewed image digest and switch
 to that immutable reference instead of a tag:
 
 ```bash

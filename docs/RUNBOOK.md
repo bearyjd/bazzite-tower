@@ -936,6 +936,31 @@ and that matches the same connection (for example a blocklist containing
 systemd-resolved) still wins and can block updates. That is by design: deny
 always beats these allows.
 
+## Upstream base signature check (observe / enforce)
+
+`base-refresh.yml`'s `resolve` job verifies the resolved upstream digest
+(`ghcr.io/ublue-os/bazzite-nvidia-open@sha256:...`) with `cosign verify --key
+ci/upstream-keys/ublue-os-bazzite-cosign.pub` before anything is built on it. The
+key's provenance and fingerprint are in `ci/upstream-keys/README.md`. The mode is
+`upstreamVerification.mode` in `.github/base-refresh-policy.json`:
+
+- `observe` (the shipped default): the result is a `::warning::` annotation, the job
+  summary ("Upstream base signature") and the `upstream_signature` job output
+  (`verified` / `unverified`). A failure does **not** stop the refresh. Not part of
+  the signed build provenance.
+- `enforce`: any failure (no signature, wrong key, malformed output, cosign missing,
+  timeout, signature not naming the exact digest) fails `resolve`, so nothing builds,
+  signs or publishes. `:stable`/`:latest` stay on the last good image.
+
+Flip observe to enforce only after all of: (1) you confirmed the key fingerprint
+independently (README above); (2) at least one scheduled or dispatched run shows
+`upstream_signature=verified` and no warning, on the real registry (a green observe run
+with an "UNVERIFIED" summary means the check does not work against upstream's signing
+format yet); (3) then a reviewed PR changes only `"mode": "observe"` to `"enforce"` in
+the policy. The same PR reverts it if upstream rotates its key (the check then fails
+closed under `enforce`; see the README for the rotation procedure). The opt-in
+`:latest-kernel` build in `build.yml` is not covered by this check.
+
 ## Docker without silent root
 
 Two groups give your everyday account root without a password prompt: `docker`

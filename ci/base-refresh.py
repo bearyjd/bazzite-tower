@@ -30,6 +30,10 @@ DEST = 'ghcr.io/bearyjd/bazzite-tower'
 WORKFLOW = '.github/workflows/base-refresh.yml'
 PREDICATE = 'https://github.com/bearyjd/bazzite-tower/attestations/base-refresh/v1'
 FILES = {'image.oci.tar', 'rpms.tsv', 'sbom.json', 'build-provenance.json', 'installed.json'}
+# Pinned upstream publisher key (ublue-os/bazzite cosign.pub); provenance and fingerprint: ci/upstream-keys/README.md.
+UPSTREAM_KEY = Path(__file__).resolve().parent / 'upstream-keys' / 'ublue-os-bazzite-cosign.pub'
+UPSTREAM_KEY_DER_SHA256 = 'efaae036a5afefcfe2c64686db0311ab64e57ae794be634d80c25286695336a6'
+UPSTREAM_MODES = ('observe', 'enforce')
 TRUST = {'cosign.pub': 'cosign.pub', 'policy.json': 'system_files/usr/share/bazzite-tower/containers/policy.json',
          'bazzite-tower.yaml': 'system_files/usr/share/bazzite-tower/containers/registries.d/bazzite-tower.yaml'}
 
@@ -41,7 +45,7 @@ def command(*args):
 def policy(root):
     value = pub.decode(pub.read(root / '.github/base-refresh-policy.json'))
     expected = {'schemaVersion', 'repository', 'ref', 'destination', 'upstream', 'upstreamTag', 'minimumBaseVersion',
-                'minimumKernel', 'sourceCommit', 'sourceTree', 'sourceCreated', 'profiles', 'bootstrap', 'nativeSource', 'daemonSource', 'daemonPatchSha256'}
+                'minimumKernel', 'sourceCommit', 'sourceTree', 'sourceCreated', 'profiles', 'bootstrap', 'nativeSource', 'daemonSource', 'daemonPatchSha256', 'upstreamVerification'}
     require(set(value) == expected and value['schemaVersion'] == 1, 'invalid refresh policy schema')
     require(value['repository'] == 'bearyjd/bazzite-tower' and value['ref'] == 'refs/heads/main', 'policy repository/ref substitution')
     require(value['destination'] == DEST and value['upstream'] == 'ghcr.io/ublue-os/bazzite-nvidia-open' and value['upstreamTag'] == 'stable', 'policy destination/upstream substitution')
@@ -53,6 +57,8 @@ def policy(root):
     require(set(value['nativeSource']) == {'commit', 'tree', 'submoduleCommit'} and set(value['daemonSource']) == {'commit', 'tree'}, 'invalid native source policy')
     for identity in [*value['nativeSource'].values(), *value['daemonSource'].values()]: pub.hex_value(identity, 40)
     pub.hex_value(value['daemonPatchSha256'])
+    uv = value['upstreamVerification']
+    require(isinstance(uv, dict) and set(uv) == {'mode'} and uv['mode'] in UPSTREAM_MODES, 'invalid upstream verification mode')
     base_version(value['minimumBaseVersion']); kernel_version(value['minimumKernel'])
     require(rpm.parse_created(value['sourceCreated']) == value['sourceCreated'], 'invalid source timestamp')
     return value
@@ -92,6 +98,73 @@ def immutable_base(value, p):
     require(value.startswith(p['upstream'] + '@sha256:'), 'mutable/wrong upstream base')
     pub.digest(value.split('@', 1)[1])
     return value
+
+
+def clean_text(value, limit=300):
+    """One printable ASCII line, bounded: safe for step outputs, summaries and annotations."""
+    return re.sub(r'[^\x20-\x7e]+', ' ', str(value)).strip()[:limit]
+
+
+def pinned_upstream_key(key):
+    """Return the key path only if it is exactly the recorded upstream key."""
+    try:
+        pem = Path(key).read_text()
+        body = [line for line in pem.splitlines() if line and not line.startswith('-----')]
+        require(pem.count('BEGIN PUBLIC KEY') == 1, 'not exactly one public key')
+        require(pub.sha(base64.b64decode(''.join(body), validate=True)) == UPSTREAM_KEY_DER_SHA256, 'key fingerprint mismatch')
+    except (OSError, ValueError) as error:
+        raise ValueError('pinned upstream key unusable: ' + clean_text(error))
+    return str(key)
+
+
+def upstream_check(base, key=UPSTREAM_KEY, run=None, timeout=180):
+    """Verify the immutable upstream ref against the pinned key. Returns (ok, detail); never raises."""
+    run = run or subprocess.run
+    digest = base.split('@', 1)[1]
+    try:
+        key = pinned_upstream_key(key)
+        done = run(['cosign', 'verify', '--key', key, base], capture_output=True, text=True, timeout=timeout, check=False)
+    except ValueError as error:
+        return False, clean_text(error)
+    except FileNotFoundError:
+        return False, 'cosign is not installed'
+    except subprocess.TimeoutExpired:
+        return False, 'cosign timed out'
+    except OSError as error:
+        return False, 'cosign could not run: ' + clean_text(error)
+    if done.returncode != 0:
+        return False, 'cosign exit %s: %s' % (done.returncode, clean_text(done.stderr, 250) or 'no output')
+    try:
+        found = json.loads(done.stdout)
+    except ValueError:
+        return False, 'cosign output is not JSON'
+    bound = isinstance(found, list) and any(
+        isinstance(entry, dict) and isinstance(entry.get('critical'), dict) and isinstance(entry['critical'].get('image'), dict)
+        and entry['critical']['image'].get('docker-manifest-digest') == digest for entry in found)
+    return (True, 'signature verified for ' + digest) if bound else (False, 'no verified signature payload names ' + digest)
+
+
+def verify_upstream(p, base, key=UPSTREAM_KEY, run=None):
+    """observe records the outcome and continues; enforce refuses the refresh. Fails closed on a bad ref."""
+    immutable_base(base, p)
+    mode = p['upstreamVerification']['mode']
+    ok, detail = upstream_check(base, key, run)
+    require(ok or mode == 'observe', 'upstream signature verification failed (enforce): ' + detail)
+    return {'mode': mode, 'verified': ok, 'detail': detail}
+
+
+def report_upstream(result, base):
+    state = 'verified' if result['verified'] else 'UNVERIFIED'
+    if not result['verified']:
+        print('::warning title=Upstream signature %s (%s mode)::%s' % (state, result['mode'], result['detail']))
+    path = os.environ.get('GITHUB_STEP_SUMMARY')
+    if path:
+        try:
+            stream = open(path, 'a')
+        except OSError:
+            return  # a summary is advisory; it must never stop an observe-mode refresh
+        with stream:
+            stream.write('### Upstream base signature\n- mode: `%s`\n- result: **%s**\n- base: `%s`\n- detail: %s\n' % (result['mode'], state, base, result['detail']))
 
 
 def source(root, source_root):
@@ -357,7 +430,9 @@ def main():
         info = pub.decode(command('skopeo', 'inspect', '--override-os', 'linux', '--override-arch', 'amd64', 'docker://' + base).encode())
         version = info['Labels']['org.opencontainers.image.version']
         require(base_version(version) >= base_version(p['minimumBaseVersion']), 'upstream Bazzite downgrade')
-        pub.output({'base': base, 'version': version, 'source': p['sourceCommit'], 'policy': pub.file_sha(args.control / '.github/base-refresh-policy.json')})
+        upstream = verify_upstream(p, base)
+        report_upstream(upstream, base)
+        pub.output({'base': base, 'version': version, 'upstream_signature': 'verified' if upstream['verified'] else 'unverified', 'source': p['sourceCommit'], 'policy': pub.file_sha(args.control / '.github/base-refresh-policy.json')})
     elif args.action == 'source': source(args.control, args.source)
     elif args.action == 'collect': collect(args.control, args.data, args.profile, args.base, args.version)
     elif args.action == 'validate':

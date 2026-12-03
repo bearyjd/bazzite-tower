@@ -25,6 +25,7 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       source: ${{ steps.resolve.outputs.source }}
       policy: ${{ steps.resolve.outputs.policy }}
+      upstream_signature: ${{ steps.resolve.outputs.upstream_signature }}
     steps:
     - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       with:
@@ -52,6 +53,13 @@ jobs:
     - name: Test trusted refresh validation and permission boundaries
       run: python3 tests/test-base-refresh.py
       working-directory: control
+    # Only needed by the upstream-signature check. continue-on-error keeps the
+    # default observe mode from stopping the daily refresh if the download fails
+    # (the check then records "cosign is not installed"; enforce mode refuses).
+    - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      continue-on-error: true
+      with:
+        cosign-release: v2.6.5
     - name: Resolve upstream stable once to immutable digest
       run: python3 control/ci/base-refresh.py resolve --control control
       id: resolve

@@ -754,13 +754,203 @@ class BaseVersionGrammar(unittest.TestCase):
             env = {'CONTROL': str(control), 'GITHUB_OUTPUT': str(out), 'GITHUB_REPOSITORY': 'bearyjd/bazzite-tower', 'GITHUB_REF': 'refs/heads/main',
                    'GITHUB_EVENT_NAME': 'schedule', 'GITHUB_SHA': 'a' * 40, 'GITHUB_RUN_ID': '17', 'GITHUB_RUN_NUMBER': '2', 'GITHUB_RUN_ATTEMPT': '1',
                    'GITHUB_WORKFLOW_REF': 'bearyjd/bazzite-tower/.github/workflows/base-refresh.yml@refs/heads/main'}
-            with patch.dict(os.environ, env), patch.object(r, 'command', side_effect=skopeo), \
+            with patch.dict(os.environ, env), patch.object(r, 'command', side_effect=skopeo), patch.object(r, 'upstream_check', return_value=(True, 'stub')), \
                     patch.object(sys, 'argv', ['base-refresh.py', 'resolve', '--control', str(control)]):
                 r.main()
             lines = out.read_text().splitlines()
         self.assertIn('version=45.20261117.1', lines)
         self.assertNotIn('version=45.20261101', lines)
         self.assertIn('base=' + policy['upstream'] + '@' + digest, lines)
+
+
+DIGEST = 'sha256:' + 'c' * 64
+UPSTREAM_BASE = 'ghcr.io/ublue-os/bazzite-nvidia-open@' + DIGEST
+# SHA-256 of the DER SubjectPublicKeyInfo of ublue-os/bazzite cosign.pub, as recorded in ci/upstream-keys/README.md.
+UPSTREAM_KEY_DER_SHA256 = 'efaae036a5afefcfe2c64686db0311ab64e57ae794be634d80c25286695336a6'
+
+
+def signature_payload(digest=DIGEST, reference='ghcr.io/ublue-os/bazzite-nvidia-open'):
+    return json.dumps([{'critical': {'identity': {'docker-reference': reference}, 'image': {'docker-manifest-digest': digest},
+                                     'type': 'cosign container image signature'}, 'optional': None}])
+
+
+class Completed:
+    def __init__(self, returncode=0, stdout='', stderr=''):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+
+class UpstreamSignatureTests(unittest.TestCase):
+    """The resolved upstream digest is checked against the pinned upstream key; observe records, enforce refuses."""
+
+    def policy(self, mode):
+        p = json.loads((ROOT / '.github/base-refresh-policy.json').read_bytes())
+        p['upstreamVerification'] = {'mode': mode}
+        return p
+
+    def runner(self, result=None, error=None):
+        calls = []
+        def run(argv, **kwargs):
+            calls.append((argv, kwargs))
+            if error: raise error
+            return result
+        run.calls = calls
+        return run
+
+    FAILURES = {
+        'no signature': lambda: Completed(1, '', 'Error: no signatures found'),
+        'wrong key': lambda: Completed(1, '', 'Error: no matching signatures: invalid signature when validating ASN.1 encoded signature'),
+        'malformed output': lambda: Completed(0, 'not json at all'),
+        'json object not list': lambda: Completed(0, json.dumps({'critical': {}})),
+        'empty list': lambda: Completed(0, '[]'),
+        'list of non-objects': lambda: Completed(0, '["x", 1]'),
+        'missing critical': lambda: Completed(0, '[{}]'),
+        'digest mismatch': lambda: Completed(0, signature_payload('sha256:' + 'd' * 64)),
+        'digest not a string': lambda: Completed(0, signature_payload(5)),
+        'empty stdout': lambda: Completed(0, ''),
+    }
+
+    def test_verified_signature_is_recorded_in_both_modes(self):
+        for mode in ('observe', 'enforce'):
+            run = self.runner(Completed(0, signature_payload()))
+            result = r.verify_upstream(self.policy(mode), UPSTREAM_BASE, run=run)
+            self.assertEqual((result['mode'], result['verified']), (mode, True))
+
+    def test_cosign_is_called_with_the_pinned_key_and_the_exact_digest(self):
+        run = self.runner(Completed(0, signature_payload()))
+        r.verify_upstream(self.policy('observe'), UPSTREAM_BASE, run=run)
+        argv, kwargs = run.calls[0]
+        self.assertEqual(argv[:2], ['cosign', 'verify'])
+        self.assertEqual(argv[argv.index('--key') + 1], str(r.UPSTREAM_KEY))
+        self.assertEqual(argv[-1], UPSTREAM_BASE)
+        self.assertNotIn('--insecure-ignore-tlog', argv)
+        self.assertTrue(kwargs.get('timeout'))
+        self.assertIs(kwargs.get('shell', False), False)
+
+    def test_every_failure_is_recorded_not_raised_in_observe(self):
+        for name, make in self.FAILURES.items():
+            with self.subTest(name):
+                result = r.verify_upstream(self.policy('observe'), UPSTREAM_BASE, run=self.runner(make()))
+                self.assertEqual((result['mode'], result['verified']), ('observe', False))
+                self.assertTrue(result['detail'])
+
+    def test_every_failure_is_refused_in_enforce(self):
+        for name, make in self.FAILURES.items():
+            with self.subTest(name), self.assertRaisesRegex(ValueError, 'upstream signature'):
+                r.verify_upstream(self.policy('enforce'), UPSTREAM_BASE, run=self.runner(make()))
+
+    def test_missing_cosign_timeout_and_os_error(self):
+        for name, error in [('missing', FileNotFoundError('cosign')), ('timeout', subprocess.TimeoutExpired('cosign', 180)), ('oserror', PermissionError('x'))]:
+            with self.subTest(name):
+                result = r.verify_upstream(self.policy('observe'), UPSTREAM_BASE, run=self.runner(error=error))
+                self.assertFalse(result['verified'])
+                with self.assertRaisesRegex(ValueError, 'upstream signature'):
+                    r.verify_upstream(self.policy('enforce'), UPSTREAM_BASE, run=self.runner(error=error))
+
+    def test_missing_or_substituted_key_file_fails_closed_without_running_cosign(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, content in [('absent', None), ('swapped', b'-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n'), ('empty', b'')]:
+                key = Path(tmp) / name
+                if content is not None: key.write_bytes(content)
+                run = self.runner(Completed(0, signature_payload()))
+                with self.subTest(name):
+                    self.assertFalse(r.verify_upstream(self.policy('observe'), UPSTREAM_BASE, key=key, run=run)['verified'])
+                    with self.assertRaises(ValueError): r.verify_upstream(self.policy('enforce'), UPSTREAM_BASE, key=key, run=run)
+                    self.assertEqual(run.calls, [])
+
+    def test_a_mutable_or_foreign_base_is_never_handed_to_cosign(self):
+        for base in ['ghcr.io/ublue-os/bazzite-nvidia-open:stable', 'ghcr.io/attacker/x@' + DIGEST]:
+            with self.subTest(base), self.assertRaises(ValueError):
+                r.verify_upstream(self.policy('observe'), base, run=self.runner(Completed(0, signature_payload())))
+
+    def test_detail_is_single_line_bounded_and_printable(self):
+        noisy = Completed(1, '', 'bad\n::error::injected\r\n' + 'x' * 5000 + '\x1b[31m')
+        detail = r.verify_upstream(self.policy('observe'), UPSTREAM_BASE, run=self.runner(noisy))['detail']
+        self.assertLessEqual(len(detail), 300)
+        self.assertTrue(detail.isprintable() and '\n' not in detail)
+
+    def test_pinned_key_is_the_recorded_upstream_key(self):
+        pem = r.UPSTREAM_KEY.read_text()
+        self.assertEqual(pem.count('BEGIN PUBLIC KEY'), 1)
+        der = base64.b64decode(''.join(line for line in pem.splitlines() if not line.startswith('-----')), validate=True)
+        self.assertEqual(r.pub.sha(der), UPSTREAM_KEY_DER_SHA256)
+        self.assertEqual(r.UPSTREAM_KEY_DER_SHA256, UPSTREAM_KEY_DER_SHA256)
+        self.assertIn(UPSTREAM_KEY_DER_SHA256, (ROOT / 'ci/upstream-keys/README.md').read_text())
+
+    def test_policy_schema_accepts_only_observe_or_enforce(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); path = root / '.github/base-refresh-policy.json'
+            live = json.loads((ROOT / '.github/base-refresh-policy.json').read_bytes())
+            self.assertEqual(live['upstreamVerification'], {'mode': 'observe'})  # staged default
+            for mode in ('observe', 'enforce'):
+                write(path, self.policy(mode)); self.assertEqual(r.policy(root)['upstreamVerification'], {'mode': mode})
+            bad = [None, 'observe', {}, {'mode': 'off'}, {'mode': ''}, {'mode': True}, {'mode': 'Observe'}, {'mode': 'observe', 'extra': 1}, {'enabled': True}]
+            for value in bad:
+                with self.subTest(value=value):
+                    write(path, {**self.policy('observe'), 'upstreamVerification': value})
+                    with self.assertRaises(ValueError): r.policy(root)
+            p = self.policy('observe'); del p['upstreamVerification']; write(path, p)
+            with self.assertRaises(ValueError): r.policy(root)
+
+    def resolve(self, mode, result=None, error=None):
+        digest = DIGEST
+        info = {'Digest': digest, 'Labels': {'org.opencontainers.image.version': '45.20261201'}}
+        with tempfile.TemporaryDirectory() as tmp:
+            control = Path(tmp) / 'control'; write(control / '.github/base-refresh-policy.json', self.policy(mode))
+            out, summary = Path(tmp) / 'out', Path(tmp) / 'summary'
+            env = {'CONTROL': str(control), 'GITHUB_OUTPUT': str(out), 'GITHUB_STEP_SUMMARY': str(summary), 'GITHUB_REPOSITORY': 'bearyjd/bazzite-tower', 'GITHUB_REF': 'refs/heads/main',
+                   'GITHUB_EVENT_NAME': 'schedule', 'GITHUB_SHA': 'a' * 40, 'GITHUB_RUN_ID': '17', 'GITHUB_RUN_NUMBER': '2', 'GITHUB_RUN_ATTEMPT': '1',
+                   'GITHUB_WORKFLOW_REF': 'bearyjd/bazzite-tower/.github/workflows/base-refresh.yml@refs/heads/main'}
+            run = self.runner(result, error)
+            try:
+                with patch.dict(os.environ, env), patch.object(r, 'command', return_value=json.dumps(info)), patch.object(r.subprocess, 'run', run), \
+                        patch.object(sys, 'argv', ['base-refresh.py', 'resolve', '--control', str(control)]):
+                    r.main()
+            finally:
+                lines = out.read_text().splitlines() if out.exists() else []
+                text = summary.read_text() if summary.exists() else ''
+        return lines, text, run
+
+    def test_resolve_observe_continues_and_records_a_failure(self):
+        lines, summary, _ = self.resolve('observe', Completed(1, '', 'Error: no signatures found'))
+        self.assertIn('base=' + UPSTREAM_BASE, lines)
+        self.assertIn('upstream_signature=unverified', lines)
+        self.assertIn('observe', summary); self.assertIn(DIGEST, summary)
+
+    def test_resolve_observe_records_missing_cosign(self):
+        lines, summary, _ = self.resolve('observe', error=FileNotFoundError('cosign'))
+        self.assertIn('upstream_signature=unverified', lines); self.assertIn('base=' + UPSTREAM_BASE, lines)
+
+    def test_resolve_observe_records_success(self):
+        lines, summary, run = self.resolve('observe', Completed(0, signature_payload()))
+        self.assertIn('upstream_signature=verified', lines); self.assertEqual(len(run.calls), 1)
+
+    def test_resolve_enforce_fails_closed_before_any_output(self):
+        for result, error in [(Completed(1, '', 'no signatures'), None), (Completed(0, 'junk'), None), (None, FileNotFoundError('cosign'))]:
+            with self.assertRaisesRegex(ValueError, 'upstream signature'):
+                self.resolve('enforce', result, error)
+        # the failure is raised before pub.output, so the job publishes no base/version outputs
+        with tempfile.TemporaryDirectory() as tmp, patch.object(r.pub, 'output') as output:
+            with self.assertRaises(ValueError): self.resolve('enforce', Completed(1, '', 'x'))
+            output.assert_not_called()
+
+    def test_resolve_enforce_passes_when_verified(self):
+        lines, _, _ = self.resolve('enforce', Completed(0, signature_payload()))
+        self.assertIn('upstream_signature=verified', lines)
+
+    def test_workflow_stages_cosign_and_keeps_the_resolve_job_unprivileged(self):
+        jobs = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())['jobs']; resolve = jobs['resolve']
+        self.assertEqual(resolve['permissions'], {'contents': 'read'})
+        self.assertIn('upstream_signature', resolve['outputs'])
+        steps = resolve['steps']; names = [s.get('name', s.get('uses', '')) for s in steps]
+        installer = next(i for i, s in enumerate(steps) if s.get('uses', '').startswith('sigstore/cosign-installer@'))
+        resolve_step = next(i for i, s in enumerate(steps) if s.get('id') == 'resolve')
+        self.assertLess(installer, resolve_step)
+        self.assertRegex((ROOT / '.github/workflows/base-refresh.yml').read_text(), r'sigstore/cosign-installer@[0-9a-f]{40} # v[0-9.]+\n      continue-on-error: true')
+        self.assertEqual(steps[installer]['with']['cosign-release'], 'v2.6.5')
+        self.assertIs(steps[installer].get('continue-on-error'), True)  # observe must survive a failed installer download
+        self.assertNotIn('secrets.', json.dumps(resolve))
+        installers = {s['uses'] for j in jobs.values() for s in j['steps'] if s.get('uses', '').startswith('sigstore/cosign-installer@')}
+        self.assertEqual(len(installers), 1)  # one pin across the workflow
 
 
 if __name__ == '__main__': unittest.main()

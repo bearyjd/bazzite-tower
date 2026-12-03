@@ -271,8 +271,8 @@ index eff9220b..4ef3ea7e 100644
 +
 +// handoffCounter names one queue's running count of hand-off timeouts.
 +type handoffCounter struct {
-+	queue string
-+	count func() uint64
++	queue, effect string
++	count         func() uint64
 +}
 +
 +// reportHandoffTimeouts writes each counter's running total to logf on every
@@ -296,7 +296,7 @@ index eff9220b..4ef3ea7e 100644
 +	for i, c := range counters {
 +		if n := c.count(); n != last[i] {
 +			last[i] = n
-+			logf("hand-off timeouts: %s queue %d since start (each packet accepted without a rule check)", c.queue, n)
++			logf("hand-off timeouts: %s queue %d since start (%s)", c.queue, n, c.effect)
 +		}
 +	}
 +}
@@ -574,7 +574,7 @@ index eff9220b..4ef3ea7e 100644
 +	// check, so dispatch starts with the queue.
 +	dispatched := dispatchPackets(ctx.Done(), pktChan, wrkChan)
 +	startHandoffTimeoutReport(ctx.Done(),
-+		handoffCounter{"primary", queue.HandoffTimeouts}, handoffCounter{"repeat", repeatQueue.HandoffTimeouts})
++		handoffCounter{"primary", "each packet accepted without a rule check", queue.HandoffTimeouts}, handoffCounter{"repeat", "each packet bypassed the DefaultAction", repeatQueue.HandoffTimeouts})
  
  	// queue and firewall rules should be ready by now
  
@@ -1074,7 +1074,7 @@ index ac4cf7ae..4555332a 100644
 -		fmt.Fprintf(os.Stderr, "Timed out while sending packet to queue channel %d\n", idx)
 +	case <-timer.C:
 +		// Counted only: main's reporter writes the totals to the log file off
-+		// this path, so the fail-open verdict is not held for a file write.
++		// this path, avoiding an extra file write; one stderr line is still written.
 +		q.handoffTimeouts.Add(1)
 +		fmt.Fprintf(os.Stderr, "Timed out while sending packet to queue channel %d\n", q.idx)
 +		return fallback
@@ -4413,7 +4413,7 @@ index 00000000..7bbe484c
 +// however many timeouts happen in between, and only when it moved.
 +func TestHandoffTimeoutChangesAreCountedAndRateLimited(t *testing.T) {
 +	var primary, repeat atomic.Uint64
-+	counters := []handoffCounter{{"primary", primary.Load}, {"repeat", repeat.Load}}
++	counters := []handoffCounter{{"primary", "each packet accepted without a rule check", primary.Load}, {"repeat", "each packet bypassed the DefaultAction", repeat.Load}}
 +	last, out := make([]uint64, len(counters)), &handoffLog{}
 +	check := func() []string {
 +		logHandoffTimeoutChanges(last, out.logf, counters)
@@ -4448,7 +4448,7 @@ index 00000000..7bbe484c
 +	finished := make(chan struct{})
 +	go func() {
 +		defer close(finished)
-+		reportHandoffTimeouts(done, tick, out.logf, handoffCounter{"primary", primary.Load})
++		reportHandoffTimeouts(done, tick, out.logf, handoffCounter{"primary", "accepted", primary.Load})
 +	}()
 +	time.Sleep(20 * time.Millisecond)
 +	if lines := out.take(); len(lines) != 0 {

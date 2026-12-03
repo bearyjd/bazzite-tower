@@ -192,6 +192,14 @@ are harmless and are pruned at the next run. To verify, with Docker running:
    show the pair for its bridge.
 4. `sudo virsh net-destroy <name>`, wait ~4s; those rules should be gone.
 5. `sudo ausearch -m avc -ts recent | grep -i virt` — expect nothing about the helper.
+6. `bash scripts/docker-dropin-drift-check.sh` (read-only; also a section of
+   `tower-diagnostic.sh`) — expect `OK`. `WARN` means a local
+   `/etc/systemd/system/docker.service.d/libvirt-forwarding.conf` shadows the shipped
+   drop-in (it survives the `/etc` 3-way merge) or lacks the `-` prefix on
+   `ExecStartPost`, so a helper failure would fail `docker.service`. After reviewing
+   the file: `sudo rm` it and `sudo systemctl daemon-reload`, then confirm with
+   `systemctl cat docker.service | grep ExecStartPost` (expect `-`). The check never
+   changes anything.
 
 Logs: `journalctl -u docker-libvirt-forwarding.service -b`. An existing machine may
 have a leftover `/etc/libvirt/hooks/network.disabled` from the earlier workaround.
@@ -810,7 +818,8 @@ It reads `ProcMonitorMethod` from `/etc/opensnitchd/default-config.json`,
 counts `anon_inode:bpf_link` fds of the `opensnitch.service` MainPID and scans
 `/var/log/opensnitchd.log` from the unit's start (taken from systemd as an epoch,
 so timezone-independent; log stamps are read as UTC when the config says
-`"LogUTC": true`, else as local time). The last line is
+`"LogUTC": true`, else as local time; the daemon colours its log file, so well-formed
+ANSI colour codes before a stamp are skipped). The last line is
 `RESULT: PASS|WARN|FAIL: <reason>`; exit 0 for PASS/WARN, 1 for FAIL, 2 usage.
 Every exit path of `--runtime` ends in such a line (an unexpected error is
 `RESULT: FAIL: internal error (<type>)`). Wrappers must parse ONLY the final
@@ -1463,6 +1472,10 @@ also persist across bootc rebases. It silently shadows whatever the image ships,
 so a previously enabled optional service may remain enabled after switching to a
 newer image. Inspect with `ujust tower-health` and explicitly disable unwanted
 units. Anything intended as image policy belongs in `system_files/`.
+`scripts/docker-dropin-drift-check.sh` flags one known case, a local copy of the
+Docker `libvirt-forwarding.conf` drop-in that shadows the shipped one. If the shipped
+`/usr/etc` copy is missing or unreadable it only checks the `-` prefix and prints
+`OK (shipped copy unavailable, not compared)`.
 
 ```bash
 sudo ostree admin config-diff | grep -E '^[AMD] '   # A = added locally, M = modified

@@ -18,6 +18,12 @@ bazzite-tower images (that is the repo-root `cosign.pub`).
 - Upstream signs with `cosign sign --key env://...` using its `SIGNING_SECRET`
   (`.github/workflows/build.yml` `build.py sign`, and `sign_image.yml`).
 
+- Signature format (upstream `build.py sign`, read 2026-12-03): `cosign sign -y --key
+  env://COSIGN_PRIVATE_KEY --new-bundle-format=false --use-signing-config=false <ref>@<digest>`,
+  i.e. legacy `sha256-<digest>.sig` tags with a Rekor entry. That is what plain
+  `cosign verify --key` (v2.6.5, as in `base-refresh.yml`) checks; no bundle or tlog flags are passed.
+  Not proven against the live registry (see RUNBOOK "Upstream base signature check").
+
 ## Fingerprints
 
 - SHA-256 of the file: `af78ecfda6eb21c35195af3739341715e9cfc3f2f5911dd9c10b0670547bf6e8`

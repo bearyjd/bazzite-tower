@@ -259,9 +259,15 @@ way to see the pipeline at the moment it happens:
 ```bash
 sudo ./scripts/i915-drm-debug-capture.sh on          # default mask 0x104 (KMS+DP)
 # ...use the machine; note the wall-clock time when you SEE the glitch...
-sudo ./scripts/i915-drm-debug-capture.sh grab 23:26  # writes a +/-60s capture
+sudo ./scripts/i915-drm-debug-capture.sh grab 23:26  # writes a +/-60s capture, prints its path
 sudo ./scripts/i915-drm-debug-capture.sh off         # always turn it back off
 ```
+
+`grab` writes a 0600 file into a fresh 0700 directory it creates under
+`${TMPDIR:-/var/tmp}` (not the current directory, so a planted symlink cannot
+redirect a root write); set `I915_CAPTURE_DIR` to a private directory you own to
+choose the location. Mask and window arguments must be plain decimal or `0x` hex.
+`tests/test-i915-drm-debug-capture.sh` covers this offline.
 
 Costs ~17 MB of journal per day at the default mask (measured), against the 4G cap
 in `90-tower-journal-cap.conf` — safe to leave on for days while waiting to catch
@@ -789,6 +795,21 @@ Operating the system candidate:
 
 - OpenSnitch writes its main log to `/var/log/opensnitchd.log`; the journal
   carries only its raw stderr lines.
+- Blocklists are admitted in subscription order up to a 2,000,000-host total
+  (bridge `AGGREGATE_MAX_HOSTS`, pinned commit). A list past the cap is not
+  enforced: its rules are removed and it shows a NotEnforced status with the
+  reason "Over the total blocklist size limit". Remove a list to make room.
+- A blocklist rule takes effect only once the daemon has loaded it, which can
+  lag the bridge's "installed" status (and follows every daemon restart).
+  The shipped `LogLevel` is 2 (IMPORTANT), which drops the daemon's Info line
+  `N domains loaded, D duplicated, "<file>"`, so a healthy load logs nothing.
+  To confirm, set `"LogLevel": 1` in `/etc/opensnitchd/default-config.json`,
+  run `sudo systemctl restart opensnitch.service`, then
+  `grep -E '(domains|ips) loaded' /var/log/opensnitchd.log`; restore 2 after.
+  Warning/Error lines still appear at level 2: `has no usable … entries`, and
+  `blocklist "…" refused by the byte budget`, which is retried and leaves the
+  rule enabled but with nothing loaded (a list already loaded keeps its old
+  content).
 - If a netfilter queue reader stops while its queue is still bound, the daemon
   logs `netfilter queue reader N stopped: …`, leaves through its normal
   cleanup and exits 1. systemd restarts it after `RestartSec=30`; until then
@@ -980,6 +1001,53 @@ and that matches the same connection (for example a blocklist containing
 `ghcr.io` or `pkg-containers.githubusercontent.com`, or a deny for
 systemd-resolved) still wins and can block updates. That is by design: deny
 always beats these allows.
+
+## Upstream base attestation check (observe / enforce)
+
+`base-refresh.yml`'s `resolve` job, after resolving the upstream digest and before
+anything is built on it, runs `gh attestation verify
+oci://ghcr.io/ublue-os/bazzite-nvidia-open@sha256:... --repo ublue-os/bazzite
+--signer-workflow ublue-os/bazzite/.github/workflows/build.yml --cert-oidc-issuer
+https://token.actions.githubusercontent.com --source-ref refs/heads/main
+--deny-self-hosted-runners` (default predicate: SLSA `https://slsa.dev/provenance/v1`). `--repo` and `--source-ref` match exactly; `gh` turns `--signer-workflow` into a prefix match, so it narrows the signer to workflows under that path rather than pinning one file.
+Upstream publishes no key-based cosign signature for current digests, only this keyless
+GitHub build-provenance attestation, so the earlier pinned-key check was removed. The
+identity constants live in `ci/base-refresh.py` (`UPSTREAM_*`), not in the policy. The
+code also requires gh's JSON to contain a statement of that predicate type whose subject
+is exactly the digest. The mode is `upstreamVerification.mode` in
+`.github/base-refresh-policy.json`:
+
+- `observe` (shipped default): the result is a `::warning::` annotation, the job summary
+  ("Upstream base attestation") and the `upstream_signature` job output (`verified` /
+  `unverified`). Any failure (no attestation, wrong workflow/repo/ref, gh missing, GitHub
+  API or Sigstore trust root unreachable, timeout, no token, malformed or non-UTF-8 output, any unexpected runner error) is
+  recorded and the refresh continues. Not part of the signed build provenance.
+- `enforce`: any of the same failures fails the `Verify upstream build-provenance
+  attestation` step, so nothing builds, signs or publishes; `:stable`/`:latest` stay on
+  the last good image.
+
+Reading the observe result: open the run's `resolve` job summary. `verified` with no
+warning means gh accepted the attestation for the exact digest. `UNVERIFIED` shows the
+first 250 characters of gh's error: "no attestations found" or a SAN/repository mismatch
+means upstream changed how or where it builds (re-check the signer workflow, repo and
+ref below before touching anything); timeouts/"trusted root"/"dial tcp" are transient
+GitHub or Sigstore outages. The step needs only the job's `contents: read` token (public
+attestation API) and has a 5 minute cap; the token is exposed to that step alone.
+
+Owner checks before flipping to enforce, with real commands (the agent that wrote this
+could not run them):
+
+    gh attestation verify oci://ghcr.io/ublue-os/bazzite-nvidia-open@sha256:<digest> \
+      --repo ublue-os/bazzite --signer-workflow ublue-os/bazzite/.github/workflows/build.yml \
+      --cert-oidc-issuer https://token.actions.githubusercontent.com \
+      --source-ref refs/heads/main --deny-self-hosted-runners --format json | head -c 600
+
+Then one dispatched `base-refresh.yml` run on main must show `upstream_signature=verified`
+and no warning, ideally across several days (including a digest built from a different
+trigger/ref, which `--source-ref` would reject), then a reviewed PR changes only
+`"mode": "observe"` to `"enforce"`. If upstream moves its build workflow or branch,
+`enforce` fails closed until a reviewed PR updates the constants and tests. The opt-in
+`:latest-kernel` build in `build.yml` is not covered by this check.
 
 ## Docker without silent root
 
@@ -1734,7 +1802,9 @@ use that version or check what the host actually enforces: switching with
 The repository policy uses `matchRepository`: it proves a digest was signed by
 this repository key, but it does not guarantee freshness. A registry (or a
 compromised signing process) could point `:latest` at an older, still-signed
-digest. For rollback-sensitive hosts, record a reviewed image digest and switch
+digest. The same holds for a swap between `:latest` and `:latest-kernel` (or
+`:snitchwatch-system`), and `minimumBaseVersion`/`minimumKernel` gate CI
+publishing only, not what the host pulls. For rollback-sensitive hosts, record a reviewed image digest and switch
 to that immutable reference instead of a tag:
 
 ```bash

@@ -47,5 +47,8 @@
     "commit": "a1353848ba1b660320e90cefea782c3fba272c00",
     "tree": "bb34535e6558664dd19764875b65bb805258f910"
   },
+  "upstreamVerification": {
+    "mode": "observe"
+  },
   "daemonPatchSha256": "1f8300f3675c252d3272f5e12bfc5f3e46d3b438892cb5a3c10f0fba21cd159f"
 }

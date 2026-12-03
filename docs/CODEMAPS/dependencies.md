@@ -129,7 +129,9 @@ empty-scope Docker compatibility fallback. Bootstrap a host's first verified
 switch with `scripts/install-signature-policy.sh` and
 `bootc switch --enforce-container-sigpolicy`.
 `matchRepository` accepts any digest signed by this repository key, so it does
-not prevent a signed rollback: rollback-sensitive installs should switch to a
+not prevent a signed rollback or a `:latest`/`:latest-kernel`/`:snitchwatch-system`
+swap; `minimumBaseVersion`/`minimumKernel` gate CI publishing, not host pulls.
+Rollback-sensitive installs should switch to a
 reviewed immutable `@sha256:…` reference rather than a mutable tag.
 
 ## GitHub Actions (SHA-pinned, renovate-managed)

@@ -157,6 +157,7 @@ Any other `FIREWALL_DAEMON` value fails the build (the Portmaster spike was remo
 - `/etc/smartmontools/smartd.conf` → monitor `/dev/nvme0`+`/dev/nvme1` (health, media errors, weekly long test, temp); logs to journal
 - `/etc/systemd/system/cockpit.socket.d/10-loopback.conf` → clears Cockpit's wildcard listener and binds the opt-in socket only to `127.0.0.1` and `::1`
 - `/etc/systemd/system/docker.service.d/libvirt-forwarding.conf` → non-fatally runs `/usr/local/libexec/docker-libvirt-forwarding` after Docker creates `DOCKER-USER`; it does not alter Docker's FORWARD policy, Docker-managed chains, or nftables tables
+- `scripts/docker-dropin-drift-check.sh` (also run by `scripts/tower-diagnostic.sh`; `TOWER_ROOT` test seam, `tests/test-docker-dropin-drift.sh`) read-only warns when a local `/etc` copy of that drop-in shadows the shipped one or lacks the `-` prefix (reports "not compared" when the shipped copy is unreadable)
 - `docker-libvirt-forwarding.{path,service,timer}` (table above) replace a libvirt network hook, which SELinux `virtnetworkd_t` cannot exec
 - `/etc/NetworkManager/dispatcher.d/90-docker-libvirt-forwarding` → asynchronously requests reconciliation on NetworkManager route, VPN, or reapply events; always returns success and invokes the helper only while Docker is active
 - `/usr/lib/bootc/install/50-signature-policy.toml` → asks bootc disk installation to enforce the image's container signature policy; it is image-owned rather than a disk-layout setting

@@ -259,9 +259,15 @@ way to see the pipeline at the moment it happens:
 ```bash
 sudo ./scripts/i915-drm-debug-capture.sh on          # default mask 0x104 (KMS+DP)
 # ...use the machine; note the wall-clock time when you SEE the glitch...
-sudo ./scripts/i915-drm-debug-capture.sh grab 23:26  # writes a +/-60s capture
+sudo ./scripts/i915-drm-debug-capture.sh grab 23:26  # writes a +/-60s capture, prints its path
 sudo ./scripts/i915-drm-debug-capture.sh off         # always turn it back off
 ```
+
+`grab` writes a 0600 file into a fresh 0700 directory it creates under
+`${TMPDIR:-/var/tmp}` (not the current directory, so a planted symlink cannot
+redirect a root write); set `I915_CAPTURE_DIR` to a private directory you own to
+choose the location. Mask and window arguments must be plain decimal or `0x` hex.
+`tests/test-i915-drm-debug-capture.sh` covers this offline.
 
 Costs ~17 MB of journal per day at the default mask (measured), against the 4G cap
 in `90-tower-journal-cap.conf` — safe to leave on for days while waiting to catch

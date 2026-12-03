@@ -886,6 +886,29 @@ class UpstreamAttestationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'upstream attestation'):
                     self.verify('enforce', error=error)
 
+    def test_real_gh_emitting_invalid_utf8_is_unverified_in_observe_and_refused_in_enforce(self):
+        # Real subprocess.run against a stub executable: strict text decoding would raise UnicodeDecodeError.
+        for stream, code in (('stderr', 1), ('stdout', 0), ('stdout', 1)):
+            with self.subTest(stream=stream, code=code), tempfile.TemporaryDirectory() as tmp:
+                gh = Path(tmp) / 'gh'
+                fd = '2' if stream == 'stderr' else '1'
+                gh.write_text('#!/bin/sh\nprintf \'Error: \\377\\376 bad bytes\' >&%s\nexit %d\n' % (fd, code))
+                gh.chmod(0o755)
+                env = {'PATH': tmp + os.pathsep + os.environ.get('PATH', ''), 'GH_TOKEN': 'ghp_' + 'a' * 30}
+                result = r.verify_upstream(self.policy('observe'), UPSTREAM_BASE, env=env)
+                self.assertEqual((result['mode'], result['verified']), ('observe', False))
+                self.assertTrue(result['detail']); self.assertNotIn('ghp_', result['detail'])
+                with self.assertRaisesRegex(ValueError, 'upstream attestation'):
+                    r.verify_upstream(self.policy('enforce'), UPSTREAM_BASE, env=env)
+
+    def test_unexpected_exception_from_runner_is_unverified_in_observe_and_refused_in_enforce(self):
+        for error in (UnicodeDecodeError('utf-8', b'\xff', 0, 1, 'bad'), RecursionError('deep'), ValueError('odd')):
+            with self.subTest(error=type(error).__name__):
+                result, _ = self.verify('observe', error=error)
+                self.assertFalse(result['verified']); self.assertIn('gh check failed', result['detail'])
+                with self.assertRaisesRegex(ValueError, 'upstream attestation'):
+                    self.verify('enforce', error=error)
+
     def test_unreachable_api_or_trust_root_is_unverified_not_fatal_in_observe(self):
         for text in ('Get "https://api.github.com/repos/ublue-os/bazzite/attestations/sha256:cc": dial tcp: i/o timeout',
                      'Error: failed to fetch trusted root: tuf: connection refused'):

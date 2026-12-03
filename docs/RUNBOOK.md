@@ -963,7 +963,7 @@ is exactly the digest. The mode is `upstreamVerification.mode` in
 - `observe` (shipped default): the result is a `::warning::` annotation, the job summary
   ("Upstream base attestation") and the `upstream_signature` job output (`verified` /
   `unverified`). Any failure (no attestation, wrong workflow/repo/ref, gh missing, GitHub
-  API or Sigstore trust root unreachable, timeout, no token, malformed output) is
+  API or Sigstore trust root unreachable, timeout, no token, malformed or non-UTF-8 output, any unexpected runner error) is
   recorded and the refresh continues. Not part of the signed build provenance.
 - `enforce`: any of the same failures fails the `Verify upstream build-provenance
   attestation` step, so nothing builds, signs or publishes; `:stable`/`:latest` stay on

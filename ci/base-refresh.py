@@ -125,7 +125,7 @@ def attestation_bound(output, digest):
     """gh already enforced identity through its flags; require a verified SLSA statement whose subject is exactly this digest."""
     try:
         found = json.loads(output)
-    except ValueError:
+    except (ValueError, RecursionError):
         return False
     if not isinstance(found, list): return False
     for entry in found:
@@ -145,7 +145,7 @@ def gh_attestation_argv(base):
 
 
 def upstream_check(base, run=None, env=None, timeout=UPSTREAM_TIMEOUT):
-    """Verify the immutable upstream ref with gh against the pinned identity. Returns (ok, detail); never raises."""
+    """Verify the immutable upstream ref with gh against the pinned identity. Returns (ok, detail); never raises (any runner failure becomes an unverified result)."""
     run = run or subprocess.run
     env = os.environ if env is None else env
     token = (env.get('GH_TOKEN') or env.get('GITHUB_TOKEN') or '').strip()
@@ -155,13 +155,15 @@ def upstream_check(base, run=None, env=None, timeout=UPSTREAM_TIMEOUT):
     clean = {k: v for k, v in env.items() if k in ('PATH', 'HOME', 'XDG_CONFIG_HOME', 'DOCKER_CONFIG', 'XDG_RUNTIME_DIR', 'TMPDIR', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'LANG')}
     clean.update({'GH_TOKEN': token, 'GH_HOST': 'github.com', 'GH_PROMPT_DISABLED': '1', 'GH_NO_UPDATE_NOTIFIER': '1', 'NO_COLOR': '1'})
     try:
-        done = run(gh_attestation_argv(base), capture_output=True, text=True, timeout=timeout, check=False, env=clean)
+        done = run(gh_attestation_argv(base), capture_output=True, text=True, errors='replace', timeout=timeout, check=False, env=clean)
     except FileNotFoundError:
         return False, 'gh is not installed'
     except subprocess.TimeoutExpired:
         return False, 'gh attestation verify timed out'
     except OSError as error:
         return False, 'gh could not run: ' + clean_text(error, secrets=(token,))
+    except Exception as error:  # observe must never stop the refresh: undecodable output, odd runner failures
+        return False, 'gh check failed: ' + type(error).__name__ + ': ' + clean_text(error, secrets=(token,))
     if done.returncode != 0:
         return False, 'gh exit %s: %s' % (done.returncode, clean_text(done.stderr, 250, (token,)) or 'no output')
     if attestation_bound(done.stdout, expected.group(1)):

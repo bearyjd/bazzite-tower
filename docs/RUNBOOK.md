@@ -951,6 +951,53 @@ and that matches the same connection (for example a blocklist containing
 systemd-resolved) still wins and can block updates. That is by design: deny
 always beats these allows.
 
+## Upstream base attestation check (observe / enforce)
+
+`base-refresh.yml`'s `resolve` job, after resolving the upstream digest and before
+anything is built on it, runs `gh attestation verify
+oci://ghcr.io/ublue-os/bazzite-nvidia-open@sha256:... --repo ublue-os/bazzite
+--signer-workflow ublue-os/bazzite/.github/workflows/build.yml --cert-oidc-issuer
+https://token.actions.githubusercontent.com --source-ref refs/heads/main
+--deny-self-hosted-runners` (default predicate: SLSA `https://slsa.dev/provenance/v1`). `--repo` and `--source-ref` match exactly; `gh` turns `--signer-workflow` into a prefix match, so it narrows the signer to workflows under that path rather than pinning one file.
+Upstream publishes no key-based cosign signature for current digests, only this keyless
+GitHub build-provenance attestation, so the earlier pinned-key check was removed. The
+identity constants live in `ci/base-refresh.py` (`UPSTREAM_*`), not in the policy. The
+code also requires gh's JSON to contain a statement of that predicate type whose subject
+is exactly the digest. The mode is `upstreamVerification.mode` in
+`.github/base-refresh-policy.json`:
+
+- `observe` (shipped default): the result is a `::warning::` annotation, the job summary
+  ("Upstream base attestation") and the `upstream_signature` job output (`verified` /
+  `unverified`). Any failure (no attestation, wrong workflow/repo/ref, gh missing, GitHub
+  API or Sigstore trust root unreachable, timeout, no token, malformed or non-UTF-8 output, any unexpected runner error) is
+  recorded and the refresh continues. Not part of the signed build provenance.
+- `enforce`: any of the same failures fails the `Verify upstream build-provenance
+  attestation` step, so nothing builds, signs or publishes; `:stable`/`:latest` stay on
+  the last good image.
+
+Reading the observe result: open the run's `resolve` job summary. `verified` with no
+warning means gh accepted the attestation for the exact digest. `UNVERIFIED` shows the
+first 250 characters of gh's error: "no attestations found" or a SAN/repository mismatch
+means upstream changed how or where it builds (re-check the signer workflow, repo and
+ref below before touching anything); timeouts/"trusted root"/"dial tcp" are transient
+GitHub or Sigstore outages. The step needs only the job's `contents: read` token (public
+attestation API) and has a 5 minute cap; the token is exposed to that step alone.
+
+Owner checks before flipping to enforce, with real commands (the agent that wrote this
+could not run them):
+
+    gh attestation verify oci://ghcr.io/ublue-os/bazzite-nvidia-open@sha256:<digest> \
+      --repo ublue-os/bazzite --signer-workflow ublue-os/bazzite/.github/workflows/build.yml \
+      --cert-oidc-issuer https://token.actions.githubusercontent.com \
+      --source-ref refs/heads/main --deny-self-hosted-runners --format json | head -c 600
+
+Then one dispatched `base-refresh.yml` run on main must show `upstream_signature=verified`
+and no warning, ideally across several days (including a digest built from a different
+trigger/ref, which `--source-ref` would reject), then a reviewed PR changes only
+`"mode": "observe"` to `"enforce"`. If upstream moves its build workflow or branch,
+`enforce` fails closed until a reviewed PR updates the constants and tests. The opt-in
+`:latest-kernel` build in `build.yml` is not covered by this check.
+
 ## Docker without silent root
 
 Two groups give your everyday account root without a password prompt: `docker`

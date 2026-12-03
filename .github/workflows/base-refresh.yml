@@ -25,6 +25,7 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       source: ${{ steps.resolve.outputs.source }}
       policy: ${{ steps.resolve.outputs.policy }}
+      upstream_signature: ${{ steps.upstream.outputs.upstream_signature }}
     steps:
     - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       with:
@@ -55,6 +56,18 @@ jobs:
     - name: Resolve upstream stable once to immutable digest
       run: python3 control/ci/base-refresh.py resolve --control control
       id: resolve
+    # GitHub build-provenance attestation of the resolved upstream digest, pinned to
+    # ublue-os/bazzite's build workflow (policy upstreamVerification.mode: observe
+    # records and warns, enforce fails this job). The token goes to this step only;
+    # contents: read is enough for the public attestation API. The base arrives as an
+    # env var and is validated in code.
+    - name: Verify upstream build-provenance attestation
+      id: upstream
+      run: python3 control/ci/base-refresh.py verify-upstream --control control --base "$UPSTREAM_BASE"
+      timeout-minutes: 5
+      env:
+        GH_TOKEN: ${{ github.token }}
+        UPSTREAM_BASE: ${{ steps.resolve.outputs.base }}
   build:
     needs: resolve
     runs-on: ubuntu-24.04

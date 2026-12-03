@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Negative identity, privilege and downgrade checks for accepted-source refresh."""
 import base64
+import contextlib
 import copy
 import importlib.util
 import io
@@ -880,7 +881,7 @@ class UpstreamSignatureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); path = root / '.github/base-refresh-policy.json'
             live = json.loads((ROOT / '.github/base-refresh-policy.json').read_bytes())
-            self.assertEqual(live['upstreamVerification'], {'mode': 'observe'})  # staged default
+            self.assertIn(live['upstreamVerification'], ({'mode': 'observe'}, {'mode': 'enforce'}))  # either is valid; the runbook flip PR changes only this value
             for mode in ('observe', 'enforce'):
                 write(path, self.policy(mode)); self.assertEqual(r.policy(root)['upstreamVerification'], {'mode': mode})
             bad = [None, 'observe', {}, {'mode': 'off'}, {'mode': ''}, {'mode': True}, {'mode': 'Observe'}, {'mode': 'observe', 'extra': 1}, {'enabled': True}]
@@ -900,12 +901,13 @@ class UpstreamSignatureTests(unittest.TestCase):
             env = {'CONTROL': str(control), 'GITHUB_OUTPUT': str(out), 'GITHUB_STEP_SUMMARY': str(summary), 'GITHUB_REPOSITORY': 'bearyjd/bazzite-tower', 'GITHUB_REF': 'refs/heads/main',
                    'GITHUB_EVENT_NAME': 'schedule', 'GITHUB_SHA': 'a' * 40, 'GITHUB_RUN_ID': '17', 'GITHUB_RUN_NUMBER': '2', 'GITHUB_RUN_ATTEMPT': '1',
                    'GITHUB_WORKFLOW_REF': 'bearyjd/bazzite-tower/.github/workflows/base-refresh.yml@refs/heads/main'}
-            run = self.runner(result, error)
+            run = self.runner(result, error); stdout = None
             try:
                 with patch.dict(os.environ, env), patch.object(r, 'command', return_value=json.dumps(info)), patch.object(r.subprocess, 'run', run), \
-                        patch.object(sys, 'argv', ['base-refresh.py', 'resolve', '--control', str(control)]):
+                        patch.object(sys, 'argv', ['base-refresh.py', 'resolve', '--control', str(control)]), contextlib.redirect_stdout(io.StringIO()) as stdout:
                     r.main()
             finally:
+                self.stdout = stdout.getvalue() if stdout else ''
                 lines = out.read_text().splitlines() if out.exists() else []
                 text = summary.read_text() if summary.exists() else ''
         return lines, text, run
@@ -915,10 +917,12 @@ class UpstreamSignatureTests(unittest.TestCase):
         self.assertIn('base=' + UPSTREAM_BASE, lines)
         self.assertIn('upstream_signature=unverified', lines)
         self.assertIn('observe', summary); self.assertIn(DIGEST, summary)
+        self.assertIn('::warning title=Upstream signature UNVERIFIED (observe mode)::', self.stdout)  # captured, never leaked into the CI log
 
     def test_resolve_observe_records_missing_cosign(self):
         lines, summary, _ = self.resolve('observe', error=FileNotFoundError('cosign'))
         self.assertIn('upstream_signature=unverified', lines); self.assertIn('base=' + UPSTREAM_BASE, lines)
+        self.assertIn('cosign is not installed', self.stdout)
 
     def test_resolve_observe_records_success(self):
         lines, summary, run = self.resolve('observe', Completed(0, signature_payload()))

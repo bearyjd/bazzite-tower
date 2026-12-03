@@ -795,6 +795,21 @@ Operating the system candidate:
 
 - OpenSnitch writes its main log to `/var/log/opensnitchd.log`; the journal
   carries only its raw stderr lines.
+- Blocklists are admitted in subscription order up to a 2,000,000-host total
+  (bridge `AGGREGATE_MAX_HOSTS`, pinned commit). A list past the cap is not
+  enforced: its rules are removed and it shows a NotEnforced status with the
+  reason "Over the total blocklist size limit". Remove a list to make room.
+- A blocklist rule takes effect only once the daemon has loaded it, which can
+  lag the bridge's "installed" status (and follows every daemon restart).
+  The shipped `LogLevel` is 2 (IMPORTANT), which drops the daemon's Info line
+  `N domains loaded, D duplicated, "<file>"`, so a healthy load logs nothing.
+  To confirm, set `"LogLevel": 1` in `/etc/opensnitchd/default-config.json`,
+  run `sudo systemctl restart opensnitch.service`, then
+  `grep -E '(domains|ips) loaded' /var/log/opensnitchd.log`; restore 2 after.
+  Warning/Error lines still appear at level 2: `has no usable … entries`, and
+  `blocklist "…" refused by the byte budget`, which is retried and leaves the
+  rule enabled but with nothing loaded (a list already loaded keeps its old
+  content).
 - If a netfilter queue reader stops while its queue is still bound, the daemon
   logs `netfilter queue reader N stopped: …`, leaves through its normal
   cleanup and exits 1. systemd restarts it after `RestartSec=30`; until then
@@ -1757,7 +1772,9 @@ use that version or check what the host actually enforces: switching with
 The repository policy uses `matchRepository`: it proves a digest was signed by
 this repository key, but it does not guarantee freshness. A registry (or a
 compromised signing process) could point `:latest` at an older, still-signed
-digest. For rollback-sensitive hosts, record a reviewed image digest and switch
+digest. The same holds for a swap between `:latest` and `:latest-kernel` (or
+`:snitchwatch-system`), and `minimumBaseVersion`/`minimumKernel` gate CI
+publishing only, not what the host pulls. For rollback-sensitive hosts, record a reviewed image digest and switch
 to that immutable reference instead of a tag:
 
 ```bash

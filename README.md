@@ -596,7 +596,7 @@ Runs shfmt on the Bash scripts under `build_files/`, `scripts/` and `installer/`
 
 ### `just test-ci`
 
-Runs fixture-based tests for `ci/base-diff.py` against committed manifest pairs under `tests/fixtures/base-diff/` — offline, no live upstream manifests needed. Also runs `tests/test-base-watch-state.sh` (`ci/base-watch-state.sh` against a local bare repository) and `tests/test-koji-head-check.py` (`ci/koji-head-check.py` against a local fixture HTTP server).
+Runs fixture-based tests for `ci/base-diff.py` against committed manifest pairs under `tests/fixtures/base-diff/` — offline, no live upstream manifests needed. Also runs `tests/test-base-watch-state.sh` (`ci/base-watch-state.sh` against a local bare repository) and `tests/test-koji-head-check.py` (`ci/koji-head-check.py` against a local fixture HTTP server), and `tests/test-verify-media-source.sh` (`ci/verify-media-source.sh` with stubbed podman/cosign).
 
 ### `just test-snitchwatch-daemon-patch`
 

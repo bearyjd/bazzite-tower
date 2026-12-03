@@ -665,6 +665,19 @@ class SystemBehavior(unittest.TestCase):
         self.ctx.unix="";proc=self.ctx.path("/proc/999");proc.mkdir();(proc/"exe").symlink_to("../../usr/bin/snitchwatch-bridge-cli");(proc/"cmdline").write_bytes(b'/home/gate/.local/bin/snitchwatch-bridge-cli\0')
         self.refuse_readiness("competing bridge process")
 
+    def test_process_identity_ignores_spoofed_argv0_and_uses_resolved_exe(self):
+        # argv[0] is attacker-controlled (`exec -a`); only the resolved /proc/<pid>/exe counts.
+        self.ctx.system_config();self.ctx.tcp="";self.ctx.unix=""
+        spoof=self.ctx.path("/proc/998");spoof.mkdir();(spoof/"exe").symlink_to("../../usr/bin/sleep")
+        (spoof/"cmdline").write_bytes(b"snitchwatch-bridge\0")
+        common.legacy_absent(self.ctx, 420)
+        deleted=self.ctx.path("/proc/997");deleted.mkdir();(deleted/"exe").symlink_to("../../usr/bin/snitchwatch-bridge (deleted)")
+        (deleted/"cmdline").write_bytes(b"innocuous\0")
+        # Pass the running bridge's PID (420) again: without it the scan also reports 420, and which PID it
+        # names first depends on directory iteration order (it differed between a laptop and the CI runner).
+        with self.assertRaisesRegex(common.Refusal, "competing bridge process remains: PID997"):
+            common.legacy_absent(self.ctx, 420)
+
     def test_legacy_enabled_and_local_override(self):
         self.ctx.system_config();self.ctx.global_legacy="enabled"
         self.refuse_readiness("legacy global")

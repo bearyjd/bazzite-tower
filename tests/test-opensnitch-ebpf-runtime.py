@@ -57,6 +57,11 @@ def stamp(epoch, zone='UTC'):
     return datetime.datetime.fromtimestamp(epoch, zoneinfo.ZoneInfo(zone)).strftime('[%Y-%m-%d %H:%M:%S]')
 
 
+def colour(epoch, level, text, zone='UTC'):
+    """One line as the real opensnitchd writes it to its log file: SGR colour codes around the stamp and level."""
+    return f'\x1b[2m{stamp(epoch, zone)}\x1b[0m \x1b[97m\x1b[43m {level} \x1b[0m {text}\n'
+
+
 # A log that reaches back to the unit start: the default for tests that are not about log coverage.
 COVERING_LOG = f'{stamp(EPOCH + 1)}  INF  daemon started\n'
 
@@ -412,6 +417,42 @@ class Runtime(unittest.TestCase):
         run = subprocess.run(['python3', '-B', str(copy), *self.argv()], capture_output=True, text=True)
         self.assertVerdict(run, 'WARN', 0, 'log does not cover the unit start')
 
+    # --- ANSI-coloured log (the real daemon log file carries SGR codes before the stamp) ---
+    def test_coloured_log_covering_the_start_passes(self):
+        self.setup_fds()
+        log = colour(EPOCH + 1, 'INF', 'daemon started') + colour(EPOCH + 9, 'INF', 'ok')
+        self.assertVerdict(self.run_check(log=log), 'PASS', 0)
+
+    def test_coloured_fallback_line_after_the_start_fails(self):
+        self.setup_fds()
+        log = colour(EPOCH + 1, 'INF', 'daemon started') + colour(EPOCH + 5, 'WAR', f'{FALLBACK}: boom')
+        self.assertVerdict(self.run_check(log=log), 'FAIL', 1, 'silent /proc fallback', FALLBACK)
+
+    def test_coloured_fallback_line_before_the_start_is_ignored(self):
+        self.setup_fds()
+        log = colour(EPOCH - 1, 'WAR', f'{FALLBACK}: old') + colour(EPOCH + 1, 'INF', 'daemon started')
+        self.assertVerdict(self.run_check(log=log), 'PASS', 0)
+
+    def test_coloured_partial_line_after_the_start_warns_partial(self):
+        self.setup_fds()
+        log = colour(EPOCH + 1, 'INF', 'daemon started') + colour(EPOCH + 5, 'WAR', f'{PARTIAL}: x')
+        self.assertVerdict(self.run_check(log=log), 'WARN', 0, 'partial')
+
+    def test_coloured_log_that_starts_after_the_unit_start_still_warns(self):
+        self.setup_fds()
+        self.assertVerdict(self.run_check(log=colour(EPOCH + 600, 'INF', 'hello')), 'WARN', 0, 'log does not cover the unit start')
+
+    def test_coloured_log_with_a_garbled_stamp_still_warns(self):
+        self.setup_fds()
+        log = '\x1b[2m[2026-13-99 99:99:99]\x1b[0m \x1b[97m\x1b[43m INF \x1b[0m hello\n'
+        self.assertVerdict(self.run_check(log=log), 'WARN', 0, 'log does not cover the unit start')
+
+    def test_unknown_escape_before_the_stamp_still_warns(self):
+        # only well-formed SGR codes are skipped; anything else stays unparseable and fails safe to WARN
+        self.setup_fds()
+        log = f'\x1b]0;title\x07{stamp(EPOCH + 1)}  INF  hello\n'
+        self.assertVerdict(self.run_check(log=log), 'WARN', 0, 'log does not cover the unit start')
+
     # --- bpftool names ---
     def test_bpftool_program_names_are_added_to_the_reason(self):
         self.setup_fds()
@@ -736,7 +777,7 @@ class Wiring(unittest.TestCase):
     def test_this_file_runs_in_both_build_workflow_blocks_and_is_listed_for_agents(self):
         import yaml
         jobs = yaml.safe_load((ROOT / '.github/workflows/build.yml').read_text())['jobs']
-        for job in ('verify', 'release'):
+        for job in ('source-gates', 'release'):
             [step] = [s for s in jobs[job]['steps'] if s.get('name') == 'Validate source safety contracts']
             self.assertEqual(step['run'].splitlines().count('python3 tests/test-opensnitch-ebpf-runtime.py'), 1, job)
         self.assertIn('python3 tests/test-opensnitch-ebpf-runtime.py', (ROOT / 'AGENTS.md').read_text())

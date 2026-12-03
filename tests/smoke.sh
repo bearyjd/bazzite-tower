@@ -451,6 +451,8 @@ check "Docker/libvirt forwarding tags owned rules" \
     grep -qx 'comment_prefix=bazzite-tower-libvirt-forwarding' /usr/local/libexec/docker-libvirt-forwarding
 check "Docker/libvirt forwarding uses a bounded whole-helper lock" \
     grep -qx 'if ! flock -w 30 9; then' /usr/local/libexec/docker-libvirt-forwarding
+check "Docker/libvirt forwarding lock is a root-only /run file, not the helper itself" \
+    bash -c "grep -qF ':-/run/docker-libvirt-forwarding.lock}' /usr/local/libexec/docker-libvirt-forwarding && ! grep -q BASH_SOURCE /usr/local/libexec/docker-libvirt-forwarding"
 # Intent changed (not weakened): the libvirt network hook was replaced by a
 # systemd path unit because virtnetworkd_t cannot exec hooks under SELinux.
 check_enabled "docker-libvirt-forwarding.path"
@@ -743,6 +745,7 @@ check "Cockpit loopback socket drop-in resets wildcard listener" \
     grep -qx 'ListenStream=' /etc/systemd/system/cockpit.socket.d/10-loopback.conf
 check "tower-health helper is executable" test -x /usr/libexec/bazzite-tower-health
 check "tower-health helper has the boot-chain baseline section" grep -q 'Boot-chain baseline' /usr/libexec/bazzite-tower-health
+check "tower-health helper has the update-pipeline section" grep -q 'Update pipeline' /usr/libexec/bazzite-tower-health
 
 echo "== MOTD rebrand =="
 # Guards against the upstream image-info.json (which the login MOTD reads

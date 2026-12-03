@@ -8,18 +8,18 @@ ip_bin=${IP_BIN:-ip}
 iptables_bin=${IPTABLES_BIN:-iptables}
 python_bin=${PYTHON_BIN:-python3}
 comment_prefix=bazzite-tower-libvirt-forwarding
-lock_path=${DOCKER_LIBVIRT_FORWARDING_LOCK:-}
+lock_path=${DOCKER_LIBVIRT_FORWARDING_LOCK:-/run/docker-libvirt-forwarding.lock}
 
 # Docker start, libvirt state changes, and NetworkManager route events can
 # overlap, so wait briefly for the current complete transaction rather than
-# discarding a later event's desired-state update. By default the lock is a
-# read-only fd of this script itself, so children (iptables, ip) do not inherit
-# a writable fd to a var_run_t lock file. DOCKER_LIBVIRT_FORWARDING_LOCK is a
-# test-only override that uses a writable lock file instead.
-if [[ -n "${lock_path}" ]]; then
-    exec 9>"${lock_path}"
-else
-    exec 9<"${BASH_SOURCE[0]}"
+# discarding a later event's desired-state update. The lock is a root-only
+# (0600) file under /run, so an unprivileged user can neither create nor open
+# it to hold the lock and stall reconciliation. It is opened read-only after
+# creation so children (iptables, ip) do not inherit a writable fd to a
+# var_run_t file. DOCKER_LIBVIRT_FORWARDING_LOCK only moves the path (tests).
+if ! (umask 077 && : >> "${lock_path}") 2>/dev/null || ! exec 9< "${lock_path}"; then
+    echo "docker-libvirt-forwarding: unable to open lock file ${lock_path}" >&2
+    exit 1
 fi
 if ! flock -w 30 9; then
     echo "docker-libvirt-forwarding: timed out acquiring reconciliation lock" >&2

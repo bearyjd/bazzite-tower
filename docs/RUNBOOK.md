@@ -149,7 +149,7 @@ was pinned).
 | Indexer excludes applied | `balooctl6 config show excludeFilters` (expect `.gradle`, build/cache dirs) |
 | CPU power baseline | `cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference` (expect `balance_performance`); `cat /sys/firmware/acpi/platform_profile` (expect `balanced`); `systemctl is-active thermald` |
 | Virt stack up | `systemctl is-active virtqemud.socket` · `virsh -c qemu:///system list --all` |
-| Read-only image/host summary | `ujust tower-health` — booted/staged identity, running versions, failed services, RAS evidence and SELinux labels; `ujust tower-health --diagnostics` adds bounded current-boot/resume excerpts |
+| Read-only image/host summary | `ujust tower-health` — booted/staged identity, an "Update pipeline" block (staged age, last finalize; see "Update pipeline"), running versions, failed services, RAS evidence and SELinux labels; `ujust tower-health --diagnostics` adds bounded current-boot/resume excerpts. Unprivileged runs print one `Not running as root` line naming the root-only sections (RAS summary/errors, eBPF runtime, LUKS version, TPM2 keyslot); each shows `UNKNOWN (needs root)`, which means unavailable evidence, not healthy |
 | User services crash-looping unseen | `sudo ujust tower-health` "User services" lists the invoking user's failed units, `activating/auto-restart` loops (never `failed`) and `NRestarts` > 20 (name + count only); `UNKNOWN (user manager unreachable)` is not healthy; as root it uses `--user --machine=<user>@.host` (UNVERIFIED on a real host) and lists beyond 300 units report UNKNOWN. Manual: `systemctl --user list-units --all --type=service`, `systemctl --user show -p NRestarts <unit>` |
 | OpenSnitch is really using eBPF (not the silent `/proc` fallback) | `sudo /usr/libexec/bazzite-tower-opensnitch-ebpf-check --runtime [--detail]` — last line `RESULT: PASS\|WARN\|FAIL`; WARN `proc` = documented fallback; also shown by `sudo ujust tower-health` and both readiness helpers; see "Runtime check" below |
 | OpenSnitch legacy bridge readiness | `ujust opensnitch-readiness` — read-only check of the active daemon, fail-open config and verified user bridge at `127.0.0.1:50051`; see the OpenSnitch section below |
@@ -192,13 +192,23 @@ are harmless and are pruned at the next run. To verify, with Docker running:
    show the pair for its bridge.
 4. `sudo virsh net-destroy <name>`, wait ~4s; those rules should be gone.
 5. `sudo ausearch -m avc -ts recent | grep -i virt` — expect nothing about the helper.
+6. `bash scripts/docker-dropin-drift-check.sh` (read-only; also a section of
+   `tower-diagnostic.sh`) — expect `OK`. `WARN` means a local
+   `/etc/systemd/system/docker.service.d/libvirt-forwarding.conf` shadows the shipped
+   drop-in (it survives the `/etc` 3-way merge) or lacks the `-` prefix on
+   `ExecStartPost`, so a helper failure would fail `docker.service`. After reviewing
+   the file: `sudo rm` it and `sudo systemctl daemon-reload`, then confirm with
+   `systemctl cat docker.service | grep ExecStartPost` (expect `-`). The check never
+   changes anything.
 
 Logs: `journalctl -u docker-libvirt-forwarding.service -b`. An existing machine may
 have a leftover `/etc/libvirt/hooks/network.disabled` from the earlier workaround.
 
 Known limits:
-- The default lock is the helper script file itself, so any local user who can open it
-  can hold the lock (equivalent to the old `/run` lock file).
+- The lock is `/run/docker-libvirt-forwarding.lock` (root-only, mode 0600, opened read-only
+  after creation), so an unprivileged user cannot hold it. A wedged root holder still makes a
+  run wait 30s and exit 1; docker.service ignores that (`ExecStartPost=-`). SELinux
+  acceptance of the read-only fd inherited by iptables is unverified on a real host.
 - The service is not sandboxed; hardening directives need real-host testing
   (`NoNewPrivileges` may break SELinux transitions).
 - The service shows `failed` when offline (the helper exits 1 with no default route).
@@ -423,6 +433,10 @@ Run `ujust opensnitch-readiness` for the image's selected profile. The legacy
 profile retains the [release-install contract](../README.md#opensnitch-application-firewall).
 System readiness requires an explicit privileged read for cross-account
 process inspection: run `sudo ujust snitchwatch-system-readiness`.
+The competing-bridge scan identifies a process by its kernel-resolved
+`/proc/<pid>/exe` name only; argv[0] is caller-controlled and ignored, so a
+renamed decoy (`exec -a snitchwatch-bridge ...`) no longer blocks readiness or
+migration. A hit names the PID; listener checks still cover sockets.
 It verifies immutable provenance, service/socket ownership,
 permissions, token access, resolved service hardening and the shipped
 `allow` policy with `ProcMonitorMethod` `ebpf` (and the pinned `Ebpf.ModulesPath`)
@@ -810,7 +824,8 @@ It reads `ProcMonitorMethod` from `/etc/opensnitchd/default-config.json`,
 counts `anon_inode:bpf_link` fds of the `opensnitch.service` MainPID and scans
 `/var/log/opensnitchd.log` from the unit's start (taken from systemd as an epoch,
 so timezone-independent; log stamps are read as UTC when the config says
-`"LogUTC": true`, else as local time). The last line is
+`"LogUTC": true`, else as local time; the daemon colours its log file, so well-formed
+ANSI colour codes before a stamp are skipped). The last line is
 `RESULT: PASS|WARN|FAIL: <reason>`; exit 0 for PASS/WARN, 1 for FAIL, 2 usage.
 Every exit path of `--runtime` ends in such a line (an unexpected error is
 `RESULT: FAIL: internal error (<type>)`). Wrappers must parse ONLY the final
@@ -1164,7 +1179,7 @@ no enrollment, no `mokutil --import`, no key or kernel-argument change, no
 sudo prompt. The compartment design (`docs/prp/cloison-kvm-compartments.md`)
 assumes disk encryption and a trusted boot chain, so this makes that assumption
 visible. Run `sudo ujust tower-health` for full output; unprivileged runs report
-`UNKNOWN (needs root)` for the keyslot probe.
+`UNKNOWN (needs root)` for the keyslot probe (and one `Not running as root` header line).
 
 | Probe | Source | Meaning |
 |---|---|---|
@@ -1204,6 +1219,28 @@ enrollment changes PCR 7 and falls back to the passphrase; re-enroll with
 
 Offline tests: `tests/test-tower-health-boot-chain.py` (fixtures for every
 state above, including the root and non-root paths).
+
+## Update pipeline
+
+`ujust tower-health` prints an "Update pipeline" block after the boot-chain baseline.
+It makes a lost or stuck staged update visible: on 2026-12-01 `ostree-finalize-staged`
+failed at shutdown (`/etc: No such file or directory`, `226/NAMESPACE`) and the only
+trace was a journal line. It is network-free and changes nothing.
+
+| Probe | Source | Meaning |
+|---|---|---|
+| Staged deployment | `rpm-ostree status --json` (a `staged` entry) and the mtime of `/run/ostree/staged-deployment` | `PASS` nothing staged, or staged for 3 days or less; `WARN` staged for more than 3 days (reboot or investigate); `UNKNOWN` rpm-ostree unusable or the marker unreadable |
+| Last finalize | `journalctl -b -1 -u ostree-finalize-staged.service` (last 50 lines) | `WARN` failure text (`Failed to set up mount namespacing`, `Failed with result`, `226/NAMESPACE`, `No such file or directory`); `PASS` `Deactivated successfully` with no failure text; `UNKNOWN` no previous boot, no record (nothing was staged), denied or probe failure |
+
+`UNKNOWN` is unavailable evidence, never a pass. Manual cross-check:
+`rpm-ostree status` and `sudo journalctl -b -1 -u ostree-finalize-staged.service`.
+The 3-day threshold is a reporting choice, not hardware tuning. A registry-staleness
+check (`--check-registry`) is deliberately not implemented: it would break the
+helper's no-network contract. UNVERIFIED until run on the laptop: whether the
+previous-boot journal is readable without root (it is probably `UNKNOWN` unprivileged),
+and that the marker mtime means "staged since".
+
+Offline tests: `tests/test-tower-health-update.py`.
 
 ### Known kernel log noise (observed, not faults)
 
@@ -1485,6 +1522,10 @@ also persist across bootc rebases. It silently shadows whatever the image ships,
 so a previously enabled optional service may remain enabled after switching to a
 newer image. Inspect with `ujust tower-health` and explicitly disable unwanted
 units. Anything intended as image policy belongs in `system_files/`.
+`scripts/docker-dropin-drift-check.sh` flags one known case, a local copy of the
+Docker `libvirt-forwarding.conf` drop-in that shadows the shipped one. If the shipped
+`/usr/etc` copy is missing or unreadable it only checks the `-` prefix and prints
+`OK (shipped copy unavailable, not compared)`.
 
 ```bash
 sudo ostree admin config-diff | grep -E '^[AMD] '   # A = added locally, M = modified
@@ -1574,6 +1615,7 @@ leaves those tags on last-good.
 - `base-refresh.yml` (daily) publishes `:latest`/`:stable` and `:snitchwatch-system`
   from the policy-pinned source. It files no issue; failures show in the Actions run.
 - `build.yml` (`main`) publishes only the opt-in `:latest-kernel` channel.
+- PR checks: the source-safety gate runs in the `source-gates` job in parallel with the image builds ('Validate source safety contracts (pull request)'). The required `Verify image (...)` contexts need both it and the build legs, so a gate failure is visible on `source-gates` minutes in, while the required contexts report when the legs finish.
 
 Guard workflows open — and later auto-close — labelled tracking issues:
 
@@ -1608,7 +1650,7 @@ OBSERVED (owner-authorised run from the sandbox, 2026-11-26): all 16 pinned path
 |---|---|---|
 | `GITHUB_TOKEN` | auto | GHCR push; open/close tracking issues (provided by Actions) |
 | `SIGNING_SECRET` | required for default-branch image release | cosign private key — signs image digests and SBOM attestations in `build.yml`; image publication fails if absent. ISO sign-blob remains optional. |
-| `BUMP_TOKEN` | optional | fine-grained PAT or app token (contents + pull requests write) so `base-bump.yml` can open the weekly base-bump PR with CI running; without it the workflow does nothing (PRs from `GITHUB_TOKEN` do not trigger `build.yml`) |
+| `BUMP_TOKEN` | optional | fine-grained PAT or app token (contents + pull requests write) so `base-bump.yml` can open the weekly base-bump PR with CI running; without it the workflow does nothing (PRs from `GITHUB_TOKEN` do not trigger `build.yml`). The existing-PR lookup ignores fork PRs, so a fork PR reusing the `base-bump/<digest>` branch name cannot suppress the weekly bump |
 | `S3_PROVIDER`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_ENDPOINT`, `S3_BUCKET_NAME` | optional | rclone upload of disk/ISO artifacts (`build-disk.yml`, `build-iso.yml`). Unset → artifact-only |
 <!-- END AUTO-GENERATED:secrets -->
 
@@ -1674,5 +1716,7 @@ sudo bootc switch --enforce-container-sigpolicy ghcr.io/bearyjd/bazzite-tower@sh
 - `build-disk.yml` (dispatch) → qcow2 via bootc-image-builder → artifact or S3.
 - `build-iso.yml` (dispatch, Sun 08:00 UTC) → titanoboa live/installer ISO,
   Secure-Boot-bootable (live boot verified 2026-06-04; install to disk not recorded
-  as verified) → checksum + cosign sign-blob → artifact or S3. Build internals:
+  as verified) → checksum + cosign sign-blob → artifact or S3. Both workflows first
+  resolve `:latest` to a digest and `cosign verify` it against `cosign.pub`; a failed
+  verification stops the job before any media is built or signed. Build internals:
   [docs/CODEMAPS/iso-build.md](./CODEMAPS/iso-build.md).

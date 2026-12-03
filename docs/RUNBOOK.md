@@ -810,7 +810,8 @@ It reads `ProcMonitorMethod` from `/etc/opensnitchd/default-config.json`,
 counts `anon_inode:bpf_link` fds of the `opensnitch.service` MainPID and scans
 `/var/log/opensnitchd.log` from the unit's start (taken from systemd as an epoch,
 so timezone-independent; log stamps are read as UTC when the config says
-`"LogUTC": true`, else as local time). The last line is
+`"LogUTC": true`, else as local time; the daemon colours its log file, so well-formed
+ANSI colour codes before a stamp are skipped). The last line is
 `RESULT: PASS|WARN|FAIL: <reason>`; exit 0 for PASS/WARN, 1 for FAIL, 2 usage.
 Every exit path of `--runtime` ends in such a line (an unexpected error is
 `RESULT: FAIL: internal error (<type>)`). Wrappers must parse ONLY the final

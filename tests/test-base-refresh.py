@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Negative identity, privilege and downgrade checks for accepted-source refresh."""
 import base64
+import contextlib
 import copy
 import importlib.util
 import io
@@ -754,13 +755,300 @@ class BaseVersionGrammar(unittest.TestCase):
             env = {'CONTROL': str(control), 'GITHUB_OUTPUT': str(out), 'GITHUB_REPOSITORY': 'bearyjd/bazzite-tower', 'GITHUB_REF': 'refs/heads/main',
                    'GITHUB_EVENT_NAME': 'schedule', 'GITHUB_SHA': 'a' * 40, 'GITHUB_RUN_ID': '17', 'GITHUB_RUN_NUMBER': '2', 'GITHUB_RUN_ATTEMPT': '1',
                    'GITHUB_WORKFLOW_REF': 'bearyjd/bazzite-tower/.github/workflows/base-refresh.yml@refs/heads/main'}
-            with patch.dict(os.environ, env), patch.object(r, 'command', side_effect=skopeo), \
+            with patch.dict(os.environ, env), patch.object(r, 'command', side_effect=skopeo), patch.object(r, 'upstream_check', return_value=(True, 'stub')), \
                     patch.object(sys, 'argv', ['base-refresh.py', 'resolve', '--control', str(control)]):
                 r.main()
             lines = out.read_text().splitlines()
         self.assertIn('version=45.20261117.1', lines)
         self.assertNotIn('version=45.20261101', lines)
         self.assertIn('base=' + policy['upstream'] + '@' + digest, lines)
+
+
+DIGEST = 'sha256:' + 'c' * 64
+UPSTREAM_BASE = 'ghcr.io/ublue-os/bazzite-nvidia-open@' + DIGEST
+SLSA = 'https://slsa.dev/provenance/v1'
+TOKEN = 'ghs_' + 'T' * 36
+
+
+def attestation_json(digest=DIGEST, predicate=SLSA, count=1):
+    """Shape of `gh attestation verify --format json` (a list of verified results)."""
+    entry = {'attestation': {'bundle': {}}, 'verificationResult': {
+        'statement': {'predicateType': predicate, 'subject': [{'name': 'ghcr.io/ublue-os/bazzite-nvidia-open', 'digest': {'sha256': digest[7:] if isinstance(digest, str) else digest}}]}}}
+    return json.dumps([entry] * count)
+
+
+class Completed:
+    def __init__(self, returncode=0, stdout='', stderr=''):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+
+class UpstreamAttestationTests(unittest.TestCase):
+    """The resolved upstream digest must carry a GitHub build-provenance attestation from the pinned workflow; observe records, enforce refuses."""
+
+    ENV = {'GH_TOKEN': TOKEN}
+
+    def policy(self, mode):
+        p = json.loads((ROOT / '.github/base-refresh-policy.json').read_bytes())
+        p['upstreamVerification'] = {'mode': mode}
+        return p
+
+    def runner(self, result=None, error=None):
+        calls = []
+        def run(argv, **kwargs):
+            calls.append((argv, kwargs))
+            if error: raise error
+            return result
+        run.calls = calls
+        return run
+
+    def verify(self, mode, result=None, error=None, env=None, base=UPSTREAM_BASE):
+        run = self.runner(result, error)
+        return r.verify_upstream(self.policy(mode), base, run=run, env=self.ENV if env is None else env), run
+
+    FAILURES = {
+        'wrong signer workflow': lambda: Completed(1, '', 'Error: verifying with issuer "sigstore.dev": expected SAN to match ".../other.yml", got ".../build.yml"'),
+        'wrong repository': lambda: Completed(1, '', 'Error: expected SourceRepositoryURI https://github.com/ublue-os/bazzite, got https://github.com/evil/bazzite'),
+        'no attestation': lambda: Completed(1, '', 'Error: no attestations found'),
+        'key signature only': lambda: Completed(1, '', 'no matching attestations: expected key signature, not certificate'),
+        'malformed json': lambda: Completed(0, 'not json at all'),
+        'json object not list': lambda: Completed(0, '{"verificationResult": {}}'),
+        'empty list': lambda: Completed(0, '[]'),
+        'empty stdout': lambda: Completed(0, ''),
+        'list of non-objects': lambda: Completed(0, '["x", 1]'),
+        'missing statement': lambda: Completed(0, '[{"verificationResult": {}}]'),
+        'subject digest mismatch': lambda: Completed(0, attestation_json('sha256:' + 'd' * 64)),
+        'subject digest not a string': lambda: Completed(0, attestation_json(5)),
+        'wrong predicate type': lambda: Completed(0, attestation_json(predicate='https://example.com/other')),
+    }
+
+    def test_success_is_recorded_in_both_modes(self):
+        for mode in ('observe', 'enforce'):
+            result, _ = self.verify(mode, Completed(0, attestation_json()))
+            self.assertEqual((result['mode'], result['verified']), (mode, True))
+
+    def test_gh_is_called_with_the_pinned_identity_and_exact_digest(self):
+        _, run = self.verify('observe', Completed(0, attestation_json()))
+        argv, kwargs = run.calls[0]
+        self.assertEqual(argv[:3], ['gh', 'attestation', 'verify'])
+        self.assertEqual(argv[3], 'oci://' + UPSTREAM_BASE)
+        def flag(name): return argv[argv.index(name) + 1]
+        self.assertEqual(flag('--repo'), 'ublue-os/bazzite')
+        self.assertNotIn('--owner', argv)  # gh makes --owner and --repo mutually exclusive; --repo implies the owner
+        self.assertEqual(flag('--signer-workflow'), 'ublue-os/bazzite/.github/workflows/build.yml')
+        self.assertEqual(flag('--cert-oidc-issuer'), 'https://token.actions.githubusercontent.com')
+        self.assertEqual(flag('--source-ref'), 'refs/heads/main')
+        self.assertEqual(flag('--predicate-type'), SLSA)
+        self.assertEqual(flag('--format'), 'json')
+        self.assertIn('--deny-self-hosted-runners', argv)
+        self.assertNotIn('--custom-trusted-root', argv); self.assertNotIn('--bundle', argv)
+        self.assertTrue(kwargs.get('timeout')); self.assertIs(kwargs.get('shell', False), False)
+        self.assertEqual(kwargs['env']['GH_HOST'], 'github.com')
+        self.assertEqual(kwargs['env']['GH_PROMPT_DISABLED'], '1')
+
+    def test_the_pinned_constants_live_in_code(self):
+        self.assertEqual((r.UPSTREAM_OWNER, r.UPSTREAM_REPO), ('ublue-os', 'ublue-os/bazzite'))
+        self.assertEqual(r.UPSTREAM_SIGNER_WORKFLOW, 'ublue-os/bazzite/.github/workflows/build.yml')
+        self.assertEqual(r.UPSTREAM_OIDC_ISSUER, 'https://token.actions.githubusercontent.com')
+        self.assertEqual(r.UPSTREAM_SOURCE_REF, 'refs/heads/main')
+        self.assertTrue(r.UPSTREAM_SIGNER_WORKFLOW.startswith(r.UPSTREAM_REPO + '/'))
+        self.assertTrue(r.UPSTREAM_REPO.startswith(r.UPSTREAM_OWNER + '/'))
+        keys = set(json.loads((ROOT / '.github/base-refresh-policy.json').read_bytes())['upstreamVerification'])
+        self.assertEqual(keys, {'mode'})  # nothing identity-related is policy-mutable
+
+    def test_token_travels_only_in_the_environment(self):
+        _, run = self.verify('observe', Completed(0, attestation_json()))
+        argv, kwargs = run.calls[0]
+        self.assertEqual(kwargs['env']['GH_TOKEN'], TOKEN)
+        self.assertNotIn(TOKEN, ' '.join(argv))
+        result, _ = self.verify('observe', Completed(0, attestation_json()), env={'GITHUB_TOKEN': TOKEN})
+        self.assertTrue(result['verified'])
+
+    def test_every_failure_is_recorded_not_raised_in_observe(self):
+        for name, make in self.FAILURES.items():
+            with self.subTest(name):
+                result, _ = self.verify('observe', make())
+                self.assertEqual((result['mode'], result['verified']), ('observe', False))
+                self.assertTrue(result['detail'])
+
+    def test_every_failure_is_refused_in_enforce(self):
+        for name, make in self.FAILURES.items():
+            with self.subTest(name), self.assertRaisesRegex(ValueError, 'upstream attestation'):
+                self.verify('enforce', make())
+
+    def test_gh_missing_api_timeout_and_os_error(self):
+        cases = [('gh missing', FileNotFoundError('gh'), 'gh is not installed'),
+                 ('api timeout', subprocess.TimeoutExpired('gh', 120), 'timed out'),
+                 ('os error', PermissionError('denied'), 'could not run')]
+        for name, error, text in cases:
+            with self.subTest(name):
+                result, _ = self.verify('observe', error=error)
+                self.assertFalse(result['verified']); self.assertIn(text, result['detail'])
+                with self.assertRaisesRegex(ValueError, 'upstream attestation'):
+                    self.verify('enforce', error=error)
+
+    def test_real_gh_emitting_invalid_utf8_is_unverified_in_observe_and_refused_in_enforce(self):
+        # Real subprocess.run against a stub executable: strict text decoding would raise UnicodeDecodeError.
+        for stream, code in (('stderr', 1), ('stdout', 0), ('stdout', 1)):
+            with self.subTest(stream=stream, code=code), tempfile.TemporaryDirectory() as tmp:
+                gh = Path(tmp) / 'gh'
+                fd = '2' if stream == 'stderr' else '1'
+                gh.write_text('#!/bin/sh\nprintf \'Error: \\377\\376 bad bytes\' >&%s\nexit %d\n' % (fd, code))
+                gh.chmod(0o755)
+                env = {'PATH': tmp + os.pathsep + os.environ.get('PATH', ''), 'GH_TOKEN': 'ghp_' + 'a' * 30}
+                result = r.verify_upstream(self.policy('observe'), UPSTREAM_BASE, env=env)
+                self.assertEqual((result['mode'], result['verified']), ('observe', False))
+                self.assertTrue(result['detail']); self.assertNotIn('ghp_', result['detail'])
+                with self.assertRaisesRegex(ValueError, 'upstream attestation'):
+                    r.verify_upstream(self.policy('enforce'), UPSTREAM_BASE, env=env)
+
+    def test_unexpected_exception_from_runner_is_unverified_in_observe_and_refused_in_enforce(self):
+        for error in (UnicodeDecodeError('utf-8', b'\xff', 0, 1, 'bad'), RecursionError('deep'), ValueError('odd')):
+            with self.subTest(error=type(error).__name__):
+                result, _ = self.verify('observe', error=error)
+                self.assertFalse(result['verified']); self.assertIn('gh check failed', result['detail'])
+                with self.assertRaisesRegex(ValueError, 'upstream attestation'):
+                    self.verify('enforce', error=error)
+
+    def test_unreachable_api_or_trust_root_is_unverified_not_fatal_in_observe(self):
+        for text in ('Get "https://api.github.com/repos/ublue-os/bazzite/attestations/sha256:cc": dial tcp: i/o timeout',
+                     'Error: failed to fetch trusted root: tuf: connection refused'):
+            with self.subTest(text):
+                result, _ = self.verify('observe', Completed(1, '', text))
+                self.assertFalse(result['verified'])
+
+    def test_missing_token_never_runs_gh(self):
+        for env in ({}, {'GH_TOKEN': ''}, {'GH_TOKEN': '  ', 'GITHUB_TOKEN': ''}):
+            with self.subTest(env=env):
+                result, run = self.verify('observe', Completed(0, attestation_json()), env=env)
+                self.assertFalse(result['verified']); self.assertIn('token', result['detail']); self.assertEqual(run.calls, [])
+                with self.assertRaisesRegex(ValueError, 'upstream attestation'):
+                    self.verify('enforce', Completed(0, attestation_json()), env=env)
+
+    def test_a_mutable_foreign_or_malformed_base_is_never_handed_to_gh(self):
+        bases = ['ghcr.io/ublue-os/bazzite-nvidia-open:stable', 'ghcr.io/attacker/x@' + DIGEST, UPSTREAM_BASE + ' --repo evil/x',
+                 'ghcr.io/ublue-os/bazzite-nvidia-open@sha256:' + 'C' * 64, 'ghcr.io/ublue-os/bazzite-nvidia-open@sha256:' + 'c' * 63,
+                 UPSTREAM_BASE + '\n', '', 'ghcr.io/ublue-os/bazzite-nvidia-open@sha256:' + 'c' * 64 + '$(id)']
+        for base in bases:
+            with self.subTest(base=base):
+                result, run = self.verify('observe', Completed(0, attestation_json()), base=base)
+                self.assertFalse(result['verified']); self.assertEqual(run.calls, [])
+                with self.assertRaisesRegex(ValueError, 'upstream attestation'):
+                    self.verify('enforce', Completed(0, attestation_json()), base=base)
+
+    def test_detail_is_single_line_bounded_printable_and_token_free(self):
+        noisy = Completed(1, '', 'bad\n::error::injected\r\n' + TOKEN + 'x' * 5000 + '\x1b[31m github_pat_' + 'A' * 40)
+        detail = self.verify('observe', noisy)[0]['detail']
+        self.assertLessEqual(len(detail), 300)
+        self.assertTrue(detail.isprintable() and '\n' not in detail)
+        self.assertNotIn(TOKEN, detail); self.assertNotIn('github_pat_A', detail)
+        early = self.verify('observe', Completed(1, '', 'x ' + TOKEN))[0]['detail']
+        self.assertNotIn(TOKEN, early)
+
+    def test_annotation_text_cannot_inject_workflow_commands(self):
+        result = {'mode': 'observe', 'verified': False, 'detail': r.clean_text('::error::boom\n::set-output name=x::1 %0A')}
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            r.report_upstream(result, UPSTREAM_BASE)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0].count('::'), 2)  # only the command's own delimiters
+        self.assertNotIn('%0A', lines[0])
+
+    def test_policy_schema_accepts_only_observe_or_enforce(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); path = root / '.github/base-refresh-policy.json'
+            live = json.loads((ROOT / '.github/base-refresh-policy.json').read_bytes())
+            self.assertIn(live['upstreamVerification'], ({'mode': 'observe'}, {'mode': 'enforce'}))  # either is valid; the runbook flip PR changes only this value
+            for mode in ('observe', 'enforce'):
+                write(path, self.policy(mode)); self.assertEqual(r.policy(root)['upstreamVerification'], {'mode': mode})
+            bad = [None, 'observe', {}, {'mode': 'off'}, {'mode': ''}, {'mode': True}, {'mode': 'Observe'}, {'mode': 'observe', 'extra': 1}, {'enabled': True}, {'mode': 'observe', 'owner': 'evil'}]
+            for value in bad:
+                with self.subTest(value=value):
+                    write(path, {**self.policy('observe'), 'upstreamVerification': value})
+                    with self.assertRaises(ValueError): r.policy(root)
+            p = self.policy('observe'); del p['upstreamVerification']; write(path, p)
+            with self.assertRaises(ValueError): r.policy(root)
+
+    def run_action(self, mode, result=None, error=None, token=True, base=UPSTREAM_BASE):
+        with tempfile.TemporaryDirectory() as tmp:
+            control = Path(tmp) / 'control'; write(control / '.github/base-refresh-policy.json', self.policy(mode))
+            out, summary = Path(tmp) / 'out', Path(tmp) / 'summary'
+            env = {'CONTROL': str(control), 'GITHUB_OUTPUT': str(out), 'GITHUB_STEP_SUMMARY': str(summary), 'GITHUB_REPOSITORY': 'bearyjd/bazzite-tower', 'GITHUB_REF': 'refs/heads/main',
+                   'GITHUB_EVENT_NAME': 'schedule', 'GITHUB_SHA': 'a' * 40, 'GITHUB_RUN_ID': '17', 'GITHUB_RUN_NUMBER': '2', 'GITHUB_RUN_ATTEMPT': '1',
+                   'GITHUB_WORKFLOW_REF': 'bearyjd/bazzite-tower/.github/workflows/base-refresh.yml@refs/heads/main'}
+            if token: env['GH_TOKEN'] = TOKEN
+            else: env['GH_TOKEN'] = ''; env['GITHUB_TOKEN'] = ''  # the real runner env must not leak in
+            run = self.runner(result, error); stdout = None
+            try:
+                with patch.dict(os.environ, env), patch.object(r.subprocess, 'run', run), \
+                        patch.object(sys, 'argv', ['base-refresh.py', 'verify-upstream', '--control', str(control), '--base', base]), contextlib.redirect_stdout(io.StringIO()) as stdout:
+                    r.main()
+            finally:
+                self.stdout = stdout.getvalue() if stdout else ''
+                lines = out.read_text().splitlines() if out.exists() else []
+                text = summary.read_text() if summary.exists() else ''
+        return lines, text, run
+
+    def test_action_observe_records_every_failure_and_continues(self):
+        cases = [(Completed(1, '', 'Error: no attestations found'), None, True), (Completed(0, 'junk'), None, True), (None, FileNotFoundError('gh'), True),
+                 (None, subprocess.TimeoutExpired('gh', 120), True), (Completed(0, attestation_json()), None, False)]
+        for result, error, token in cases:
+            with self.subTest(result=getattr(result, 'stderr', None), error=error, token=token):
+                lines, summary, _ = self.run_action('observe', result, error, token)
+                self.assertIn('upstream_signature=unverified', lines)
+                self.assertIn('observe', summary); self.assertIn(DIGEST, summary); self.assertIn('UNVERIFIED', summary)
+                self.assertIn('::warning title=Upstream attestation UNVERIFIED (observe mode)::', self.stdout)
+                self.assertNotIn(TOKEN, self.stdout + summary)
+
+    def test_action_observe_survives_an_unwritable_summary(self):
+        with patch.object(r, 'report_upstream', side_effect=OSError('disk')):
+            lines, _, _ = self.run_action('observe', Completed(0, attestation_json()))
+        self.assertIn('upstream_signature=verified', lines)
+
+    def test_action_records_success(self):
+        for mode in ('observe', 'enforce'):
+            lines, summary, run = self.run_action(mode, Completed(0, attestation_json()))
+            self.assertIn('upstream_signature=verified', lines); self.assertEqual(len(run.calls), 1)
+            self.assertIn('verified', summary); self.assertNotIn('::warning', self.stdout)
+
+    def test_action_enforce_fails_closed(self):
+        for result, error, token in [(Completed(1, '', 'no attestations'), None, True), (Completed(0, 'junk'), None, True), (None, FileNotFoundError('gh'), True),
+                                     (None, subprocess.TimeoutExpired('gh', 120), True), (Completed(0, attestation_json()), None, False)]:
+            with self.subTest(error=error, token=token), self.assertRaisesRegex(ValueError, 'upstream attestation'):
+                self.run_action('enforce', result, error, token)
+
+    def test_action_does_not_touch_resolve_outputs(self):
+        lines, _, _ = self.run_action('observe', Completed(0, attestation_json()))
+        self.assertEqual([l.split('=')[0] for l in lines], ['upstream_signature'])
+
+    def workflow(self):
+        return yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())
+
+    def test_workflow_verify_step_is_scoped_bounded_and_unprivileged(self):
+        resolve = self.workflow()['jobs']['resolve']
+        self.assertEqual(resolve['permissions'], {'contents': 'read'})  # unchanged: the public attestation API needs only a token
+        self.assertIn('upstream_signature', resolve['outputs'])
+        steps = resolve['steps']
+        index = {s.get('id'): i for i, s in enumerate(steps) if s.get('id')}
+        verify = steps[index['upstream']]
+        self.assertGreater(index['upstream'], index['resolve'])
+        self.assertEqual(verify['env'], {'GH_TOKEN': '${{ github.token }}', 'UPSTREAM_BASE': '${{ steps.resolve.outputs.base }}'})
+        self.assertIn('timeout-minutes', verify); self.assertLessEqual(verify['timeout-minutes'], 5)
+        self.assertNotIn('continue-on-error', verify)  # observe mode is handled in code; a step-level mask would defeat enforce
+        self.assertNotIn('${{', verify['run'])  # digest/ref values reach the shell only as env vars
+        self.assertIn('verify-upstream', verify['run']); self.assertIn('"$UPSTREAM_BASE"', verify['run'])
+        for i, s in enumerate(steps):
+            if i != index['upstream']: self.assertNotIn('GH_TOKEN', json.dumps(s.get('env', {})) + json.dumps(s.get('with', {})))
+        self.assertNotIn('GH_TOKEN', json.dumps(resolve.get('env', {})))
+        self.assertNotIn('secrets.', json.dumps(resolve))
+        self.assertNotIn('cosign', json.dumps(resolve))  # the key-based check and its installer are gone
+        self.assertEqual(resolve['outputs']['upstream_signature'], '${{ steps.upstream.outputs.upstream_signature }}')
+        self.assertNotIn('GH_TOKEN', json.dumps(self.workflow().get('env', {})))
+
+    def test_the_key_based_check_and_its_pinned_key_are_gone(self):
+        self.assertFalse((ROOT / 'ci/upstream-keys').exists())
+        for name in ('UPSTREAM_KEY', 'UPSTREAM_KEY_DER_SHA256', 'pinned_upstream_key'):
+            self.assertFalse(hasattr(r, name), name)
+        self.assertTrue((ROOT / 'cosign.pub').exists())  # the downstream signing key is untouched
 
 
 if __name__ == '__main__': unittest.main()

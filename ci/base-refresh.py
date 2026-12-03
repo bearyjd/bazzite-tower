@@ -30,6 +30,18 @@ DEST = 'ghcr.io/bearyjd/bazzite-tower'
 WORKFLOW = '.github/workflows/base-refresh.yml'
 PREDICATE = 'https://github.com/bearyjd/bazzite-tower/attestations/base-refresh/v1'
 FILES = {'image.oci.tar', 'rpms.tsv', 'sbom.json', 'build-provenance.json', 'installed.json'}
+# Pinned upstream identity for `gh attestation verify` (keyless SLSA build provenance). Code, not policy: the mutable policy only picks the mode.
+# --repo and --source-ref match exactly; gh turns --signer-workflow into an unanchored prefix match, so it narrows the signer, it does not pin one file.
+UPSTREAM_OWNER = 'ublue-os'
+UPSTREAM_REPO = 'ublue-os/bazzite'
+UPSTREAM_SIGNER_WORKFLOW = 'ublue-os/bazzite/.github/workflows/build.yml'
+UPSTREAM_OIDC_ISSUER = 'https://token.actions.githubusercontent.com'
+UPSTREAM_SOURCE_REF = 'refs/heads/main'
+UPSTREAM_PREDICATE = 'https://slsa.dev/provenance/v1'
+UPSTREAM_TIMEOUT = 120
+UPSTREAM_IMAGE = 'ghcr.io/ublue-os/bazzite-nvidia-open'
+DIGEST_BASE = re.compile(re.escape(UPSTREAM_IMAGE) + r'@(sha256:[0-9a-f]{64})')
+UPSTREAM_MODES = ('observe', 'enforce')
 TRUST = {'cosign.pub': 'cosign.pub', 'policy.json': 'system_files/usr/share/bazzite-tower/containers/policy.json',
          'bazzite-tower.yaml': 'system_files/usr/share/bazzite-tower/containers/registries.d/bazzite-tower.yaml'}
 
@@ -41,7 +53,7 @@ def command(*args):
 def policy(root):
     value = pub.decode(pub.read(root / '.github/base-refresh-policy.json'))
     expected = {'schemaVersion', 'repository', 'ref', 'destination', 'upstream', 'upstreamTag', 'minimumBaseVersion',
-                'minimumKernel', 'sourceCommit', 'sourceTree', 'sourceCreated', 'profiles', 'bootstrap', 'nativeSource', 'daemonSource', 'daemonPatchSha256'}
+                'minimumKernel', 'sourceCommit', 'sourceTree', 'sourceCreated', 'profiles', 'bootstrap', 'nativeSource', 'daemonSource', 'daemonPatchSha256', 'upstreamVerification'}
     require(set(value) == expected and value['schemaVersion'] == 1, 'invalid refresh policy schema')
     require(value['repository'] == 'bearyjd/bazzite-tower' and value['ref'] == 'refs/heads/main', 'policy repository/ref substitution')
     require(value['destination'] == DEST and value['upstream'] == 'ghcr.io/ublue-os/bazzite-nvidia-open' and value['upstreamTag'] == 'stable', 'policy destination/upstream substitution')
@@ -53,6 +65,8 @@ def policy(root):
     require(set(value['nativeSource']) == {'commit', 'tree', 'submoduleCommit'} and set(value['daemonSource']) == {'commit', 'tree'}, 'invalid native source policy')
     for identity in [*value['nativeSource'].values(), *value['daemonSource'].values()]: pub.hex_value(identity, 40)
     pub.hex_value(value['daemonPatchSha256'])
+    uv = value['upstreamVerification']
+    require(isinstance(uv, dict) and set(uv) == {'mode'} and uv['mode'] in UPSTREAM_MODES, 'invalid upstream verification mode')
     base_version(value['minimumBaseVersion']); kernel_version(value['minimumKernel'])
     require(rpm.parse_created(value['sourceCreated']) == value['sourceCreated'], 'invalid source timestamp')
     return value
@@ -92,6 +106,88 @@ def immutable_base(value, p):
     require(value.startswith(p['upstream'] + '@sha256:'), 'mutable/wrong upstream base')
     pub.digest(value.split('@', 1)[1])
     return value
+
+
+def clean_text(value, limit=300, secrets=()):
+    """One printable ASCII line, bounded, token-free: safe for step outputs, summaries and annotations."""
+    text = str(value)
+    for secret in secrets:
+        if secret: text = text.replace(secret, '***')
+    text = re.sub(r'(gh[pousr]_|github_pat_)[A-Za-z0-9_]+', '***', text)
+    return re.sub(r'[^\x20-\x7e]+', ' ', text).strip()[:limit]
+
+
+def annotation_text(value):
+    """Escape for a workflow-command message: no nested '::' and no %-escapes."""
+    return clean_text(value).replace('%', '%25').replace('::', ': :')
+
+
+def attestation_bound(output, digest):
+    """gh already enforced identity through its flags; require a verified SLSA statement whose subject is exactly this digest."""
+    try:
+        found = json.loads(output)
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(found, list): return False
+    for entry in found:
+        result = entry.get('verificationResult') if isinstance(entry, dict) else None
+        statement = result.get('statement') if isinstance(result, dict) else None
+        if not isinstance(statement, dict) or statement.get('predicateType') != UPSTREAM_PREDICATE: continue
+        subjects = statement.get('subject')
+        if isinstance(subjects, list) and any(isinstance(s, dict) and isinstance(s.get('digest'), dict) and s['digest'].get('sha256') == digest[7:] for s in subjects):
+            return True
+    return False
+
+
+def gh_attestation_argv(base):
+    return ['gh', 'attestation', 'verify', 'oci://' + base, '--repo', UPSTREAM_REPO, '--signer-workflow', UPSTREAM_SIGNER_WORKFLOW,
+            '--cert-oidc-issuer', UPSTREAM_OIDC_ISSUER, '--source-ref', UPSTREAM_SOURCE_REF, '--predicate-type', UPSTREAM_PREDICATE,
+            '--deny-self-hosted-runners', '--format', 'json']
+
+
+def upstream_check(base, run=None, env=None, timeout=UPSTREAM_TIMEOUT):
+    """Verify the immutable upstream ref with gh against the pinned identity. Returns (ok, detail); never raises (any runner failure becomes an unverified result)."""
+    run = run or subprocess.run
+    env = os.environ if env is None else env
+    token = (env.get('GH_TOKEN') or env.get('GITHUB_TOKEN') or '').strip()
+    expected = DIGEST_BASE.fullmatch(base) if isinstance(base, str) else None
+    if not expected: return False, 'upstream base is not an exact ' + UPSTREAM_IMAGE + '@sha256:<64 hex> reference'
+    if not token: return False, 'no GitHub token available for the attestation API'
+    clean = {k: v for k, v in env.items() if k in ('PATH', 'HOME', 'XDG_CONFIG_HOME', 'DOCKER_CONFIG', 'XDG_RUNTIME_DIR', 'TMPDIR', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'LANG')}
+    clean.update({'GH_TOKEN': token, 'GH_HOST': 'github.com', 'GH_PROMPT_DISABLED': '1', 'GH_NO_UPDATE_NOTIFIER': '1', 'NO_COLOR': '1'})
+    try:
+        done = run(gh_attestation_argv(base), capture_output=True, text=True, errors='replace', timeout=timeout, check=False, env=clean)
+    except FileNotFoundError:
+        return False, 'gh is not installed'
+    except subprocess.TimeoutExpired:
+        return False, 'gh attestation verify timed out'
+    except OSError as error:
+        return False, 'gh could not run: ' + clean_text(error, secrets=(token,))
+    except Exception as error:  # observe must never stop the refresh: undecodable output, odd runner failures
+        return False, 'gh check failed: ' + type(error).__name__ + ': ' + clean_text(error, secrets=(token,))
+    if done.returncode != 0:
+        return False, 'gh exit %s: %s' % (done.returncode, clean_text(done.stderr, 250, (token,)) or 'no output')
+    if attestation_bound(done.stdout, expected.group(1)):
+        return True, 'build provenance verified for ' + expected.group(1)
+    return False, 'no verified SLSA provenance statement names ' + expected.group(1)
+
+
+def verify_upstream(p, base, run=None, env=None):
+    """observe records the outcome and continues; enforce refuses the refresh."""
+    mode = p['upstreamVerification']['mode']
+    ok, detail = upstream_check(base, run, env)
+    require(ok or mode == 'observe', 'upstream attestation verification failed (enforce): ' + detail)
+    return {'mode': mode, 'verified': ok, 'detail': detail}
+
+
+def report_upstream(result, base):
+    state = 'verified' if result['verified'] else 'UNVERIFIED'
+    if not result['verified']:
+        print('::warning title=Upstream attestation %s (%s mode)::%s' % (state, result['mode'], annotation_text(result['detail'])))
+    path = os.environ.get('GITHUB_STEP_SUMMARY')
+    if path:
+        with open(path, 'a') as stream:
+            stream.write('### Upstream base attestation\n- mode: `%s`\n- result: **%s**\n- base: `%s`\n- detail: %s\n' % (result['mode'], state, clean_text(base), clean_text(result['detail'])))
 
 
 def source(root, source_root):
@@ -339,7 +435,7 @@ def baseline(root, data, profile, trust_root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['resolve', 'source', 'collect', 'validate', 'revalidate', 'trust', 'fresh', 'attestations', 'baseline'])
+    parser.add_argument('action', choices=['resolve', 'verify-upstream', 'source', 'collect', 'validate', 'revalidate', 'trust', 'fresh', 'attestations', 'baseline'])
     parser.add_argument('--control', type=Path, required=True)
     parser.add_argument('--source', type=Path)
     parser.add_argument('--data', type=Path)
@@ -358,6 +454,12 @@ def main():
         version = info['Labels']['org.opencontainers.image.version']
         require(base_version(version) >= base_version(p['minimumBaseVersion']), 'upstream Bazzite downgrade')
         pub.output({'base': base, 'version': version, 'source': p['sourceCommit'], 'policy': pub.file_sha(args.control / '.github/base-refresh-policy.json')})
+    elif args.action == 'verify-upstream':
+        # Separate step so only it receives GH_TOKEN. observe never fails the refresh; enforce raises before any output.
+        result = verify_upstream(p, args.base or '')
+        try: report_upstream(result, args.base or '')
+        except OSError as error: print('::warning::upstream attestation report not written: ' + annotation_text(error))
+        pub.output({'upstream_signature': 'verified' if result['verified'] else 'unverified'})
     elif args.action == 'source': source(args.control, args.source)
     elif args.action == 'collect': collect(args.control, args.data, args.profile, args.base, args.version)
     elif args.action == 'validate':

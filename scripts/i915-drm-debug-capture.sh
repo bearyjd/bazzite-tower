@@ -16,6 +16,11 @@
 #   sudo ./i915-drm-debug-capture.sh status        # current mask + log volume
 #   sudo ./i915-drm-debug-capture.sh grab 23:26    # extract +/-60s around 23:26
 #   sudo ./i915-drm-debug-capture.sh grab 23:26 120  # ...+/-120s instead
+#   (`grab` writes into a fresh 0700 directory it creates with mktemp -d under
+#    ${TMPDIR:-/var/tmp} and prints the path; set I915_CAPTURE_DIR to use your own
+#    private directory instead — it must be a real directory you own, not
+#    group/world-writable. The log is created 0600, never over an existing file
+#    or symlink.)
 #   sudo ./i915-drm-debug-capture.sh off           # ALWAYS do this when done
 #
 # WORKFLOW: run `on`, use the machine normally, and the moment you SEE a
@@ -47,6 +52,29 @@ WINDOW_DEFAULT=60
 
 die() { printf 'error: %s\n' "$1" >&2; exit 1; }
 
+# Caller-supplied numbers reach bash arithmetic ($((...))), which evaluates
+# array subscripts and command substitutions. Accept only plain decimal/hex.
+require_number() { # <what> <value>
+    [[ "$2" =~ ^(0[xX][0-9a-fA-F]+|[0-9]+)$ ]] || die "invalid $1 '$2' (want a decimal or 0x-hex number)"
+}
+
+# Print the directory the capture is written to. Either a caller-named private
+# directory (I915_CAPTURE_DIR) or a fresh 0700 one from mktemp -d. Never the
+# current directory: under sudo that is often a user-writable place where a
+# pre-planted symlink would redirect a root-owned write.
+capture_dir() {
+    local dir="${I915_CAPTURE_DIR:-}"
+    if [ -z "$dir" ]; then
+        mktemp -d "${TMPDIR:-/var/tmp}/i915-drmdebug.XXXXXX" ||
+            die "could not create a private capture directory under ${TMPDIR:-/var/tmp}"
+        return
+    fi
+    [ -d "$dir" ] && [ ! -L "$dir" ] || die "I915_CAPTURE_DIR '${dir}' is not a real directory"
+    [ "$(stat -c %u "$dir")" -eq "$(id -u)" ] || die "I915_CAPTURE_DIR '${dir}' is not owned by you"
+    [ "$(( 0$(stat -c %a "$dir") & 022 ))" -eq 0 ] || die "I915_CAPTURE_DIR '${dir}' is group/world-writable"
+    printf '%s\n' "$dir"
+}
+
 require_root() {
     [ "$(id -u)" -eq 0 ] || die "must run as root (the ${KNOB} knob is 0600 root-only)"
 }
@@ -57,6 +85,7 @@ require_knob() {
 
 cmd_on() {
     local mask="${1:-$DEFAULT_MASK}"
+    require_number mask "$mask"
     require_root
     require_knob
     printf '%d\n' "$((mask))" > "$KNOB"
@@ -90,8 +119,9 @@ cmd_status() {
 }
 
 cmd_grab() {
-    local when="${1:-}" window="${2:-$WINDOW_DEFAULT}" epoch from end stamp out
+    local when="${1:-}" window="${2:-$WINDOW_DEFAULT}" epoch from end stamp out outdir
     [ -n "$when" ] || die "grab needs a time, e.g. '23:26' or '2026-09-07 23:26:00'"
+    require_number window "$window"
 
     # Convert to epoch and do the window arithmetic numerically. Relative
     # offsets cannot be appended to an absolute datetime: GNU date reads
@@ -117,8 +147,15 @@ cmd_grab() {
     from="$(date -d "@$((epoch - window))" '+%Y-%m-%d %H:%M:%S')"
     end="$(date -d "@$((epoch + window))" '+%Y-%m-%d %H:%M:%S')"
     stamp="$(date -d "@${epoch}" '+%Y%m%d-%H%M%S')"
-    out="i915-drmdebug-${stamp}.log"
+    outdir="$(capture_dir)" || exit 1
+    out="${outdir}/i915-drmdebug-${stamp}.log"
+    # Refuse a pre-existing name of any kind (symlink, file, device); noclobber
+    # then makes the create exclusive (O_EXCL) so a racing plant also fails.
+    if [ -e "$out" ] || [ -L "$out" ]; then die "refusing to overwrite existing ${out}"; fi
 
+    (
+    umask 077
+    set -o noclobber
     {
         printf '===== drm.debug capture =====\n'
         printf 'sighting reported : %s\n' "$when"
@@ -135,6 +172,7 @@ cmd_grab() {
             grep -iE 'i915|nvidia|drm|crtc|pipe|plane|dp_aux|edp|link|psr|dsb|flip|vblank|underrun' ||
             printf '(none — the pipeline logged nothing display-related in this window)\n'
     } > "$out"
+    ) || die "could not create ${out}"
 
     # Exclude journalctl's own "-- No entries --" / "-- Journal begins... --"
     # placeholder lines, or an empty window counts as 1 and the warning below

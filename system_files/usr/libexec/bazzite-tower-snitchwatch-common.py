@@ -442,12 +442,12 @@ def legacy_absent(ctx, system_pid=0):
             continue
         try:
             exe = os.readlink(proc/"exe")
-            command = (proc/"cmdline").read_bytes().split(b"\0")[0].decode(errors="replace")
         except FileNotFoundError:
             continue
         except PermissionError as error:
             raise Refusal("cannot inspect all-UID process identity; invoke the read-only helper explicitly as root") from error
-        if Path(exe.removesuffix(" (deleted)")).name in ("snitchwatch-bridge-cli", "snitchwatch-bridge") or Path(command).name in ("snitchwatch-bridge-cli", "snitchwatch-bridge"):
+        # Identity is the kernel-resolved executable only: argv[0] is caller-controlled (`exec -a`).
+        if Path(exe.removesuffix(" (deleted)")).name in ("snitchwatch-bridge-cli", "snitchwatch-bridge"):
             raise Refusal("legacy/competing bridge process remains: PID"+proc.name)
     tcp = ctx.command(["ss", "-H", "-ltnp", "sport = :50051"]).stdout.strip()
     require(not tcp, "legacy TCP listener remains on port50051")

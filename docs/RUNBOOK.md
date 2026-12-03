@@ -197,8 +197,10 @@ Logs: `journalctl -u docker-libvirt-forwarding.service -b`. An existing machine 
 have a leftover `/etc/libvirt/hooks/network.disabled` from the earlier workaround.
 
 Known limits:
-- The default lock is the helper script file itself, so any local user who can open it
-  can hold the lock (equivalent to the old `/run` lock file).
+- The lock is `/run/docker-libvirt-forwarding.lock` (root-only, mode 0600, opened read-only
+  after creation), so an unprivileged user cannot hold it. A wedged root holder still makes a
+  run wait 30s and exit 1; docker.service ignores that (`ExecStartPost=-`). SELinux
+  acceptance of the read-only fd inherited by iptables is unverified on a real host.
 - The service is not sandboxed; hardening directives need real-host testing
   (`NoNewPrivileges` may break SELinux transitions).
 - The service shows `failed` when offline (the helper exits 1 with no default route).

@@ -67,7 +67,8 @@ EBPF_UNKNOWN_FD_FLOOR = 1  # conservative floor when the profile cannot be deter
 EBPF_PROG_FD_FLOOR = EBPF_UNKNOWN_FD_FLOOR  # kept for tests/callers that pin the old name
 LOG_TAIL_BYTES = 8 * 1024 * 1024
 LOG_START_SLACK_SECONDS = 2  # the daemon's first log line may trail the unit start by a moment (stamps are whole seconds)
-LOG_TIME = re.compile(r'^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\]')
+# the daemon writes its log file with ANSI SGR colour codes (ESC[2m before the stamp); skip well-formed ones only
+LOG_TIME = re.compile(r'^(?:\x1b\[[0-9;]*m)*\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\]')
 SYSTEMCTL = '/usr/bin/systemctl'
 BPFTOOL = '/usr/bin/bpftool'  # /usr/sbin is a symlink to /usr/bin on Fedora 42+
 CHILD_ENV = {'PATH': '/usr/bin:/usr/sbin', 'LC_ALL': 'C'}

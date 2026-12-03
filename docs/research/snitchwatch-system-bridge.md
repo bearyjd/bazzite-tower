@@ -443,7 +443,7 @@ Open items:
   Dispatch now starts with the queue. Neither r3 nor r4 produced a timeout in
   10 daemon restarts under connection load, so that window is small in
   practice. The 1 ms accept-on-timeout still exists. Until the daemon patch
-  carrying the buffer (`ec33677b…`) ships, it fires when all workers are busy:
+  carrying the buffer (`ad713d01…`) ships, it fires when all workers are busy:
   the dispatcher sits on the unbuffered worker channel with the held packet
   and, once a worker takes it, is only runnable when the next packet arrives.
   That patch gives the worker channel a one-packet buffer, so the dispatcher is back on its receive before any

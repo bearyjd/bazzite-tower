@@ -800,22 +800,26 @@ Operating the system candidate:
   The C reader gives each new-connection packet 1 ms to reach a worker; on
   timeout it accepts the packet before any rule lookup (fail-open, upstream
   behaviour), and conntrack then passes the whole connection. The host journal
-  holds 165 such lines, all on queue channel 1 (the primary queue), from
-  2026-11-25 to 2026-11-29 with no attacker (re-counted 2026-12-03). The daemon
-  patch with `patchSha256` `ec33677b…` gives the worker channel a one-packet
+  holds at least 398 such lines since 2026-11-04 (165 of them from 2026-11-25 to
+  2026-11-29, no attacker), all on queue channel 1 (the primary queue; re-counted
+  2026-12-04). Journald rate limiting can drop lines, so the count is a lower
+  bound. The daemon
+  patch with `patchSha256` `ad713d01…` gives the worker channel a one-packet
   buffer, which removes the known cause (the dispatcher stuck behind busy
   workers). The timeout and its accept remain. Keeping fail-open or returning
   `NF_DROP` on that timeout is an **open owner decision**: fail-closed costs a
   new-connection stall per timeout, about 1 s for TCP and 1-5 s for DNS.
-  - Any image: count the journal lines. This count is authoritative.
+  - Any image: count the journal lines. This is a lower bound, because
+    journald rate limiting can drop lines.
     `journalctl -u opensnitch | grep -c 'Timed out while sending packet to queue channel'`
     (channel 1 is the primary queue).
   - Images whose shipped patch carries the counter
     (`sha256sum /usr/share/snitchwatch/daemon/opensnitch-shutdown-repair.patch`
-    gives `ec33677b…`, or a later repin that keeps it) also write
+    gives `ad713d01…`, or a later repin that keeps it) also write
     `grep 'hand-off timeouts:' /var/log/opensnitchd.log | tail -n 3`.
     Each line is warning level, so the shipped `LogLevel` 2 writes it. It gives
-    one queue's total since the daemon started. Only `primary` lines mean
+    one queue's total since the daemon started, and is exact where present
+    (counted in the daemon, not the journal). Only `primary` lines mean
     explicit denies may have been skipped. `repeat` lines are 1 s requeue
     timeouts for connections that matched no rule; they bypass only the
     `DefaultAction`. A line is written only when a total changed, at most once

@@ -41,7 +41,17 @@ bootable ISO  → checksum + cosign sign-blob → artifact / S3   (Secure Boot O
 
 ## CI
 
-`build-iso.yml` (dispatch, Sun 08:00 UTC) builds the payload then runs the
+`build-iso.yml` (dispatch, Sun 08:00 UTC) first resolves `:latest` to one digest
+and cosign-verifies it against `cosign.pub` (`ci/verify-media-source.sh`; fails
+closed, so an unsigned or swapped tag never reaches the privileged build or the
+ISO signature). That digest is the payload's `BASE_IMAGE` and also the embedded
+offline install image (`installer/Containerfile` passes it as `INSTALL_IMAGE`;
+`src/build.sh` refuses anything but `repo@sha256:`). `just build-iso-live` does
+the same locally (needs `cosign`). Offline tests: `tests/test-verify-media-source.sh`,
+`tests/test-media-workflows.py` (run in `build.yml`'s source-safety step). The
+kickstart still passes `--no-signature-verification`: containers-storage has no
+registry signature to check, so the trust anchor is the pre-build digest check.
+Then it runs the
 `ublue-os/titanoboa` action (pinned to `main`; mid-revamp, no tagged release).
 On failure it opens the `iso-failure` issue. See [ci-cd.md](ci-cd.md).
 

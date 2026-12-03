@@ -673,8 +673,10 @@ class SystemBehavior(unittest.TestCase):
         common.legacy_absent(self.ctx, 420)
         deleted=self.ctx.path("/proc/997");deleted.mkdir();(deleted/"exe").symlink_to("../../usr/bin/snitchwatch-bridge (deleted)")
         (deleted/"cmdline").write_bytes(b"innocuous\0")
+        # Pass the running bridge's PID (420) again: without it the scan also reports 420, and which PID it
+        # names first depends on directory iteration order (it differed between a laptop and the CI runner).
         with self.assertRaisesRegex(common.Refusal, "competing bridge process remains: PID997"):
-            common.legacy_absent(self.ctx)
+            common.legacy_absent(self.ctx, 420)
 
     def test_legacy_enabled_and_local_override(self):
         self.ctx.system_config();self.ctx.global_legacy="enabled"

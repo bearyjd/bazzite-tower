@@ -40,7 +40,7 @@ checks against their own exact local candidates; nothing is pushed or signed her
 `base-refresh.yml` permits missing-stable initialization only through the
 reviewed, API-verified run2/attempt1 recovery described below; other missing
 baselines hold for independently reviewed recovery. It reads `.github/base-refresh-policy.json`: both product
-profiles pin reviewed source `091795aa50871bef4f3741dc3af104ae5428b416`.
+profiles pin reviewed source `029240ff0b79be9c63d2d39c6a99fa9f63e57c16`.
 Legacy retains `IMAGE_TAG=latest`; system retains
 `IMAGE_TAG=snitchwatch-system`. Source SHA/tree/cleanliness and profile contracts
 are checked before the build; independent validation checks image/RPM/SPDX

@@ -7,9 +7,9 @@
   "upstreamTag": "stable",
   "minimumBaseVersion": "45.20261105",
   "minimumKernel": "7.2.15-ogc1.1.fc45",
-  "sourceCommit": "091795aa50871bef4f3741dc3af104ae5428b416",
-  "sourceTree": "0d7b80a5c4406fb2707e1216ee6619d3f57c5c63",
-  "sourceCreated": "2026-12-04T00:04:05Z",
+  "sourceCommit": "029240ff0b79be9c63d2d39c6a99fa9f63e57c16",
+  "sourceTree": "9e451fe9b6b1b4fa26ccb00591d04cc3b5cc1a8b",
+  "sourceCreated": "2026-12-04T03:34:45Z",
   "profiles": {
     "legacy": {
       "imageTag": "latest",
@@ -50,5 +50,5 @@
   "upstreamVerification": {
     "mode": "observe"
   },
-  "daemonPatchSha256": "ad713d015617b8fac7e2ee477d22c786446e871e95d809d6860b250812318ea7"
+  "daemonPatchSha256": "410221471f416b5983ec9976bcbe989854ee343405ed0f9c1dd8c926dc7e74e7"
 }

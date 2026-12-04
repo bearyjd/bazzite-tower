@@ -7,7 +7,7 @@
 ## Accepted products and upstream base refresh
 
 `.github/base-refresh-policy.json` pins both accepted product profiles to
-`091795aa50871bef4f3741dc3af104ae5428b416`. Legacy `:stable`/`:latest` are frozen (no longer refreshed); reviewed r16.1 system publishes
+`029240ff0b79be9c63d2d39c6a99fa9f63e57c16`. Legacy `:stable`/`:latest` are frozen (no longer refreshed); reviewed r16.1 system publishes
 only `:snitchwatch-system`. Historically, the r16.1 policy transition followed protected
 promotion and independent destination signature/SPDX checks. Host runtime
 acceptance was not established under the owner-authorized CI-based release path.

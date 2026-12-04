@@ -101,6 +101,7 @@ jobs:
           python3 tests/test-opensnitch-ebpf-runtime.py
           python3 tests/test-snitchwatch-resources.py
           python3 tests/test-smoke-motd-tag.py
+          python3 tests/test-firewall-none.py
           python3 tests/test-snitchwatch-deny.py
           python3 tests/test-repin-snitchwatch.py
           python3 tests/test-endpoint-events-packages.py
@@ -121,7 +122,7 @@ jobs:
     permissions: {}
     strategy:
       matrix:
-        variant: [snitchwatch-system, system-stable]
+        variant: [snitchwatch-system, system-stable, latest-stable]
     steps:
       - name: Require the selected verification dependencies to succeed
         env:
@@ -163,6 +164,16 @@ jobs:
               SNITCHWATCH_BRIDGE=system
               IMAGE_TAG=snitchwatch-system
             tag_base: verify-system-stable
+          # `none` profile (plain Bazzite customizations, no OpenSnitch/Snitchwatch)
+          # on the upstream :stable base. Proves the source can build the future
+          # `:latest`; publishing it is NOT enabled here (a later policy PR).
+          - variant: latest-stable
+            build_args: |
+              BASE_IMAGE=ghcr.io/ublue-os/bazzite-nvidia-open:stable
+              FIREWALL_DAEMON=none
+              SNITCHWATCH_BRIDGE=none
+              IMAGE_TAG=latest
+            tag_base: verify-latest-stable
 
     steps:
       - name: Prepare environment

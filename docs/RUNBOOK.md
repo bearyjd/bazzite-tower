@@ -294,7 +294,8 @@ Known-good: `18.1.18.2644` and above.
 ## OpenSnitch / Snitchwatch deployment status
 
 The default image selects the system profile (`SNITCHWATCH_BRIDGE=system`, which requires
-`FIREWALL_DAEMON=opensnitch`). The `legacy` profile (selectable; the frozen `:latest`/`:stable`
+`FIREWALL_DAEMON=opensnitch`). The `none` profile (`SNITCHWATCH_BRIDGE=none FIREWALL_DAEMON=none`) ships no firewall at all;
+`ujust tower-health` reports the eBPF check as N/A there. It is PR-verified only; `:latest` is not published from it yet. The `legacy` profile (selectable; the frozen `:latest`/`:stable`
 lineage) uses the TCP user bridge at `127.0.0.1:50051`. Both profiles ship `ProcMonitorMethod: ebpf` with
 `Ebpf.ModulesPath` pinned to the image's per-kernel modules; `proc` is the
 documented one-key fallback (see "OpenSnitch eBPF default, the `proc` fallback"

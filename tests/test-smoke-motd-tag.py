@@ -45,6 +45,12 @@ class MotdTag(unittest.TestCase):
     def test_legacy_profile_rejects_system_tags(self):
         self.assertFalse(passes("legacy", "snitchwatch-system"))
 
+    def test_none_profile_accepts_only_latest(self):
+        self.assertTrue(passes("none", "latest"))
+        self.assertFalse(passes("none", "latest-kernel"))
+        self.assertFalse(passes("none", "snitchwatch-system"))
+        self.assertFalse(passes("none", "snitchwatch-system-candidate"))
+
 
 if __name__ == "__main__":
     unittest.main()

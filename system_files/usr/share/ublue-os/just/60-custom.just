@@ -111,6 +111,7 @@ enable-waydroid:
 tower-health mode="":
     @/usr/libexec/bazzite-tower-health {{ quote(mode) }}
 
+# BEGIN snitchwatch
 # Check that OpenSnitch is active, remains fail-open, and can reach the local
 # Snitchwatch bridge endpoint. This is read-only and deliberately never changes
 # policy or enables enforcement; see README.md for the required prompt test.
@@ -137,6 +138,8 @@ snitchwatch-system-migrate action="check":
 [group('Host')]
 snitchwatch-deny action="status" minutes="10":
     @sudo /usr/libexec/bazzite-tower-snitchwatch-deny {{ quote(action) }}{{ if action == "on" { " --revert-after " + quote(minutes) } else { "" } }}
+
+# END snitchwatch
 
 # Summarise desktop stalls and the kernel events around them.
 #

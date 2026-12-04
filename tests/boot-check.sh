@@ -185,6 +185,21 @@ assert re.findall(r"argv\[\]=([^;]+)",p.get("ExecStart",""))==["/usr/bin/opensni
 *) hard "known Snitchwatch bridge profile" false ;;
 esac
 ;;
+none)
+# The none profile ships no firewall and no Snitchwatch: assert ABSENCE at runtime
+# (the units were never installed, so systemd must report them not-found).
+# shellcheck disable=SC2016 # Expanded by the inner shell.
+hard "opensnitch.service is not-found" \
+    bash -c '[[ "$(systemctl show -p LoadState --value opensnitch.service)" == not-found ]]'
+for none_unit in snitchwatch-system-bridge-grpc.socket snitchwatch-system-bridge-gui.socket snitchwatch-system-bridge.service; do
+    # shellcheck disable=SC2016 # Expanded by the inner shell.
+    hard "${none_unit} is not loaded" \
+        bash -c '[[ "$(systemctl show -p LoadState --value "$1")" == not-found ]]' _ "${none_unit}"
+done
+# shellcheck disable=SC2016 # Expanded by the inner shell.
+hard "snitchwatch deny guard is not loaded" \
+    bash -c '[[ "$(systemctl show -p LoadState --value bazzite-tower-snitchwatch-deny-guard.service)" == not-found ]]'
+;;
 *)
 hard "known firewall selector" false
 ;;

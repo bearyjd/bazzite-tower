@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# The `none` profile ships none of these units (95-firewall.sh removed them).
+if [[ "${FIREWALL_DAEMON:-opensnitch}" == "none" ]]; then
+    exit 0
+fi
+
 # ── Snitchwatch deny opt-in boot guard ────────────────────────────────────────
 # The image always ships DefaultAction=allow. `ujust snitchwatch-deny on` starts
 # an operator-initiated, time-boxed deny trial; if the machine reboots before it

@@ -85,9 +85,18 @@ class RequiredContexts(unittest.TestCase):
     def test_required_context_names_and_matrix(self):
         req = JOBS['verify-required']
         self.assertEqual(req['name'], 'Verify image (${{ matrix.variant }})')
-        self.assertEqual(req['strategy']['matrix']['variant'], ['snitchwatch-system', 'system-stable'])
+        self.assertEqual(req['strategy']['matrix']['variant'], ['snitchwatch-system', 'system-stable', 'latest-stable'])
         self.assertEqual(JOBS['verify']['name'], 'Build and test image (${{ matrix.variant }})')
         self.assertEqual([m['variant'] for m in JOBS['verify']['strategy']['matrix']['include']],
+                         ['snitchwatch-system', 'system-stable', 'latest-stable'])
+
+    def test_latest_stable_leg_builds_the_none_profile_on_upstream_stable(self):
+        leg = next(m for m in JOBS['verify']['strategy']['matrix']['include'] if m['variant'] == 'latest-stable')
+        self.assertEqual(sorted(leg['build_args'].split()), sorted([
+            'BASE_IMAGE=ghcr.io/ublue-os/bazzite-nvidia-open:stable', 'FIREWALL_DAEMON=none',
+            'SNITCHWATCH_BRIDGE=none', 'IMAGE_TAG=latest']))
+        # The two existing required contexts keep their exact variant names.
+        self.assertEqual([m['variant'] for m in JOBS['verify']['strategy']['matrix']['include']][:2],
                          ['snitchwatch-system', 'system-stable'])
 
     def test_required_contexts_fail_unless_the_gate_job_succeeded(self):

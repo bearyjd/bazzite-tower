@@ -10,7 +10,7 @@ by hand in a reviewed PR) — Bazzite KDE + NVIDIA open kernel modules, F44+ —
 Meteor Lake s2idle-resume fix; proprietary `bazzite-nvidia` was used until
 then but forked onto a kernel track that would not get it (see
 `docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-08-28.md`).
-`:stable` is verified in PR CI as the `system-stable` leg (no `:latest-kernel` tag is built any more). Swap the
+`:stable` is verified in PR CI as the `system-stable` leg (and, for the `none` profile, `latest-stable`) (no `:latest-kernel` tag is built any more). Swap the
 Containerfile `FROM` → `bazzite-nvidia` for the proprietary driver. Base
 provides (relied on, not installed here): the
 `kmod-kvmfr` (present but blocked here by `modprobe.d/disable-kvmfr.conf`),

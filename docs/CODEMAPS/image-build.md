@@ -44,7 +44,7 @@ compatibility. Both profiles default to allow + ebpf (pinned `Ebpf.ModulesPath`)
 5. `RUN --mount=bind,from=ctx … /ctx/build.sh` — modifications (caches: /var/cache, /var/log; tmpfs /tmp)
 6. `RUN bootc container lint`
 
-**Known gap:** `ARG SNITCHWATCH_BRIDGE` still defaults to `legacy` on the pin, so local `just build`/`just smoke` builds a profile that no required PR verify leg builds (both legs pass `SNITCHWATCH_BRIDGE=system`). `boot-test.yml` (path-filtered, not required) is the only other coverage. Flipping the default to `system` is a follow-up.
+**Default profile:** `ARG SNITCHWATCH_BRIDGE` defaults to `system` and `ARG IMAGE_TAG` to `snitchwatch-system` (smoke requires that tag whenever the profile is `system`), so a local `just build`/`just smoke` builds the profile the PR verify legs and `base-refresh.yml` build. `legacy` stays selectable (`--build-arg SNITCHWATCH_BRIDGE=legacy --build-arg IMAGE_TAG=latest`) for the frozen `:latest`/`:stable` lineage; no CI leg builds it. `boot-test.yml` (path-filtered, not required) builds with the defaults, so it now exercises the system profile.
 
 Before the final image: `snitchwatch-legacy` (`FROM scratch`: marker plus the per-kernel eBPF
 overlay assembled by the `ebpf-legacy-*` stages below) or the
@@ -175,8 +175,8 @@ command-prefix on the `RUN`, so the runner's shell has them and every child
 
 ## Snitchwatch image-consumer gate
 
-`SNITCHWATCH_BRIDGE=legacy` is the default and does not compile a native bridge.
-The opt-in `system` profile requires `FIREWALL_DAEMON=opensnitch` and consumes a
+`SNITCHWATCH_BRIDGE=system` is the default (with `IMAGE_TAG=snitchwatch-system`); `legacy` does not compile a native bridge.
+The `system` profile requires `FIREWALL_DAEMON=opensnitch` and consumes a
 native version 0.1.1 release built from an exact clean Git source/submodule checkout using the
 pinned Fedora 45 builder. Source, RPM toolchain inventory, licenses and binary
 identity accompany the original release artifact. The installer extracts only
@@ -206,7 +206,7 @@ NFQUEUE is available. Rootless container checks cannot replace the VM gate.
 Legacy builds retain upstream RPM extraction of the daemon and incur no native snitchwatch compilation (no scanner, bridge, daemon or snitchwatch checkout); only the per-kernel eBPF modules are built.
 eBPF objects (`opensnitch.o`, `opensnitch-procs.o`, `opensnitch-dns.o`; the
 native Go executable does not embed them): both profiles ship objects compiled at
-image build. Legacy (the Containerfile default; no PR verify leg builds it) builds them from OpenSnitch v1.8.0
+image build. Legacy (selectable, no longer the Containerfile default; no CI leg builds it) builds them from OpenSnitch v1.8.0
 (b404c4c6, `ebpf_prog` tree sha256 39512718…, fetched by the `ebpf-legacy-*` stages) because
 its daemon is the upstream v1.8.0 release RPM: pairing is enforced by a reviewed
 version-to-commit table in `snitchwatch-system-ebpf.py` plus the RPM pin in the pins

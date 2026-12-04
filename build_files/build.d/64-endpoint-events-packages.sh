@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# The `none` profile has no opensnitchd to feed rsyslog: skip the inert packages.
+if [[ "${FIREWALL_DAEMON:-opensnitch}" == "none" ]]; then
+    exit 0
+fi
+
 # ── Opt-in Vigie endpoint-event feed: packages only, everything disabled ──────
 # opensnitchd remote logger (JSON, TCP 127.0.0.1:514) -> a SEPARATE rsyslog
 # instance -> TLS (6514) to Vigie. The image only carries the packages; the

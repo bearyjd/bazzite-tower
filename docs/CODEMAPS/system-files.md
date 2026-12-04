@@ -125,7 +125,7 @@ installed branch metadata fixture and behavioral cases live in
 `tests/test-snitchwatch-system.py` (including the fake-`/proc` process-identity case: resolved `exe` decides, argv[0] is ignored). These offline checks do not establish actual
 Wayland/X11 sandbox authority or runtime/release acceptance.
 
-Any other `FIREWALL_DAEMON` value fails the build (the Portmaster spike was removed).
+`FIREWALL_DAEMON=none` (profile `none`) deletes the OpenSnitch/Snitchwatch files in this tree at build time (list in `95-firewall.sh`) and strips the `# BEGIN snitchwatch` .. `# END snitchwatch` block of `60-custom.just`; keep that block around any new firewall recipe. Any other `FIREWALL_DAEMON` value fails the build (the Portmaster spike was removed).
 
 ## ujust recipes (`/usr/share/ublue-os/just/60-custom.just`)
 

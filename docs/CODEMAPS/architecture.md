@@ -22,7 +22,7 @@ onto a kernel track (`ogc-lts`, 6.18.x) that would not receive it; see
 `docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-08-28.md`. Pinned
 rather than `:stable` for reproducibility in those builds.
 `bazzite-nvidia-open:stable` is also built by `build.yml` PR CI as the `system-stable` verify leg
-(`BASE_IMAGE=...:stable` build-arg) — an early-warning check, not published. `:latest`/`:stable` are frozen and `:latest-kernel` is retired. See the `Containerfile` header comment for the
+(`BASE_IMAGE=...:stable` build-arg) — an early-warning check, not published; the separate `latest-stable` job does the same for the `none` (no-firewall) profile. `:latest`/`:stable` are frozen and `:latest-kernel` is retired. See the `Containerfile` header comment for the
 full history.
 **Publishes:** `ghcr.io/bearyjd/bazzite-tower:{latest, latest.YYYYMMDD, YYYYMMDD, <sha>}`
 (only `:snitchwatch-system` is refreshed, by `base-refresh.yml`; `:latest`/`:stable` are frozen and `build.yml` publishes nothing)

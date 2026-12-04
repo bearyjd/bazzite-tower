@@ -7,15 +7,52 @@ install -d -m 0755 /usr/share/bazzite-tower
 printf '%s\n' "${SNITCHWATCH_BRIDGE:-legacy}" > /usr/share/bazzite-tower/snitchwatch-bridge-profile
 
 # ── Application firewall ─────────────────────────────────────────────────────
-# The selector defaults to (and only supports) OpenSnitch; any other value is
-# rejected below.
+# The selector defaults to OpenSnitch; `none` ships no firewall at all (the
+# plain-Bazzite `:latest` profile); any other value is rejected below.
 case "${FIREWALL_DAEMON:-opensnitch}" in
-    opensnitch) ;;
+    opensnitch | none) ;;
     *)
         echo "Unknown FIREWALL_DAEMON='${FIREWALL_DAEMON:-}'." >&2
         exit 1
         ;;
 esac
+
+# ── none: no firewall, no Snitchwatch ─────────────────────────────────────────
+# `COPY system_files/` is shared by every profile, so the OpenSnitch/Snitchwatch
+# files it brings in are removed here instead. Plain `rm` without -f or
+# `|| true`: a path that is already gone means system_files/ drifted from this
+# list, and that must fail the build rather than ship a half-stripped image.
+# tests/test-firewall-none.py pins this list to a scan of system_files/.
+if [[ "${FIREWALL_DAEMON:-opensnitch}" == "none" ]]; then
+    rm \
+        /usr/lib/systemd/system/bazzite-tower-snitchwatch-deny-guard.service \
+        /usr/lib/systemd/system/bazzite-tower-snitchwatch-deny-status.service \
+        /usr/lib/systemd/system/opensnitch.service.d/bazzite-tower-snitchwatch-deny-guard.conf \
+        /usr/libexec/bazzite-tower-opensnitch-ebpf-check \
+        /usr/libexec/bazzite-tower-opensnitch-readiness \
+        /usr/libexec/bazzite-tower-snitchwatch-common.py \
+        /usr/libexec/bazzite-tower-snitchwatch-deny \
+        /usr/libexec/bazzite-tower-snitchwatch-migrate \
+        /usr/libexec/bazzite-tower-snitchwatch-readiness \
+        /usr/libexec/bazzite-tower-snitchwatch-resources \
+        /usr/share/bazzite-tower/opensnitchd-default-config.json \
+        /usr/share/bazzite-tower/opensnitchd-system-bridge-config.json
+    rmdir /usr/lib/systemd/system/opensnitch.service.d
+
+    # The ujust recipes for the removed helpers live in the shared 60-custom.just
+    # between these markers; a missing marker means the recipes drifted, so fail.
+    just_file=/usr/share/ublue-os/just/60-custom.just
+    grep -qxF '# BEGIN snitchwatch' "${just_file}"
+    grep -qxF '# END snitchwatch' "${just_file}"
+    sed -i '/^# BEGIN snitchwatch$/,/^# END snitchwatch$/d' "${just_file}"
+    if grep -qiE 'snitch|opensnitch' "${just_file}"; then
+        echo "${just_file} still mentions snitchwatch/opensnitch after stripping." >&2
+        exit 1
+    fi
+
+    printf '%s\n' none > /usr/share/bazzite-tower/firewall-daemon
+    exit 0
+fi
 
 # ── OpenSnitch: interactive application firewall ──────────────────────────────
 if [[ "${FIREWALL_DAEMON:-opensnitch}" == "opensnitch" ]]; then

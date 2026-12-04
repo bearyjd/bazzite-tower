@@ -90,6 +90,27 @@ class RequiredContexts(unittest.TestCase):
         self.assertEqual([m['variant'] for m in JOBS['verify']['strategy']['matrix']['include']],
                          ['snitchwatch-system', 'system-stable'])
 
+    def test_latest_stable_is_its_own_job_independent_of_the_required_contexts(self):
+        job = JOBS['verify-latest-stable']
+        self.assertEqual(job['name'], 'Verify image (latest-stable)')
+        self.assertNotIn('strategy', job)
+        self.assertNotIn('needs', job)
+        self.assertEqual(job['permissions'], {'contents': 'read'})
+        self.assertNotIn('continue-on-error', job)
+        # The required contexts keep their exact names and never wait on, or see, this job.
+        self.assertEqual(JOBS['verify-required']['name'], 'Verify image (${{ matrix.variant }})')
+        self.assertNotIn('verify-latest-stable', JOBS['verify-required']['needs'])
+        self.assertNotIn('latest-stable', JOBS['verify-required']['strategy']['matrix']['variant'])
+        self.assertNotIn('latest-stable', [m['variant'] for m in JOBS['verify']['strategy']['matrix']['include']])
+        text = '\n'.join(str(s) for s in job['steps'])
+        for arg in ('BASE_IMAGE=ghcr.io/ublue-os/bazzite-nvidia-open:stable', 'FIREWALL_DAEMON=none',
+                    'SNITCHWATCH_BRIDGE=none', 'IMAGE_TAG=latest'):
+            self.assertIn(arg, text)
+        self.assertIn('tests/smoke.sh', text)
+        self.assertIn('boot-check.sh', text)
+        for step in job['steps']:
+            self.assertNotIn('push', str(step.get('with', {})).lower().replace('persist', ''))
+
     def test_required_contexts_fail_unless_the_gate_job_succeeded(self):
         req = JOBS['verify-required']
         self.assertEqual(set(req['needs']), {'verify', 'source-gates'})

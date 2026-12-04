@@ -8,6 +8,7 @@ execution. Runs offline with python3 only (no rpm, cargo, dnf or containers).
 What only a real CI build can prove is listed in docs/CODEMAPS/image-build.md.
 """
 import contextlib
+import fnmatch
 import hashlib
 import io
 import json
@@ -30,18 +31,18 @@ PINS = json.loads((FACTORY / 'snitchwatch-system-pins.json').read_text())
 BUILD_STAGES = ('snitchwatch-prep', 'snitchwatch-scanner', 'snitchwatch-bridge', 'snitchwatch-bridge-rebuild', 'snitchwatch-daemon',
                 'ebpf-kernel', 'snitchwatch-ebpf-prep', 'snitchwatch-ebpf', 'snitchwatch-ebpf-rebuild',
                 'ebpf-legacy-base', 'ebpf-legacy-prep', 'ebpf-legacy', 'ebpf-legacy-rebuild', 'ebpf-legacy-assembly',
-                'snitchwatch-legacy', 'snitchwatch-system')
+                'snitchwatch-legacy', 'snitchwatch-system', 'snitchwatch-none')
 # Track A: the base image's kernel headers, the toolchain stage, and the two sibling offline compiles.
 EBPF_FROM = {'ebpf-kernel': '${BASE_IMAGE}', 'snitchwatch-ebpf-prep': 'snitchwatch-prep',
              'snitchwatch-ebpf': 'snitchwatch-ebpf-prep', 'snitchwatch-ebpf-rebuild': 'snitchwatch-ebpf-prep',
              'ebpf-legacy-base': PINS['builderImage'], 'ebpf-legacy-prep': 'ebpf-legacy-base', 'ebpf-legacy': 'ebpf-legacy-prep',
-             'ebpf-legacy-rebuild': 'ebpf-legacy-prep', 'ebpf-legacy-assembly': 'ebpf-legacy-base', 'snitchwatch-legacy': 'scratch'}
+             'ebpf-legacy-rebuild': 'ebpf-legacy-prep', 'ebpf-legacy-assembly': 'ebpf-legacy-base', 'snitchwatch-legacy': 'scratch', 'snitchwatch-none': 'scratch'}
 EBPF_COMPILES = ('snitchwatch-ebpf', 'snitchwatch-ebpf-rebuild')
 # Legacy profile: the same per-kernel compile for the v1.8.0 RPM daemon, with no snitchwatch-prep in its ancestry.
 LEGACY_STAGES = ('ebpf-legacy-base', 'ebpf-legacy-prep', 'ebpf-legacy', 'ebpf-legacy-rebuild', 'ebpf-legacy-assembly', 'snitchwatch-legacy')
 LEGACY_COMPILES = ('ebpf-legacy', 'ebpf-legacy-rebuild')
 # Stages with no RUN of their own (COPY only).
-COPY_ONLY_STAGES = ('snitchwatch-legacy',)
+COPY_ONLY_STAGES = ('snitchwatch-legacy', 'snitchwatch-none')
 # The two sibling bridge builds (M1 step 2): each runs ~660 crates' build code, neither is an ancestor of anything.
 BRIDGE_STAGES = ('snitchwatch-bridge', 'snitchwatch-bridge-rebuild')
 OFFLINE_STAGES = ('snitchwatch-scanner', 'snitchwatch-bridge', 'snitchwatch-bridge-rebuild', 'ebpf-kernel', 'snitchwatch-ebpf',
@@ -261,6 +262,7 @@ class ContainerfileStages(unittest.TestCase):
                                      '--from=ebpf-legacy /handoff/ebpf/ /handoff/ebpf/',
                                      '--from=ebpf-legacy-rebuild /handoff/ebpf-rebuild/ /handoff/ebpf-rebuild/'],
             'snitchwatch-legacy': ['--from=ebpf-legacy-assembly /out/ /out/'],
+            'snitchwatch-none': ['--from=ctx /firewall/snitchwatch-none-marker /out/usr/share/bazzite-tower/snitchwatch-bridge-profile'],
             'snitchwatch-system': ['--from=ctx /firewall/snitchwatch-system* /tools/',
                                    '--from=snitchwatch-scanner /handoff/scanner/ /handoff/scanner/',
                                    '--from=snitchwatch-bridge /handoff/bridge/ /handoff/bridge/',
@@ -721,6 +723,23 @@ class EbpfStages(unittest.TestCase):
         self.assertLess(build.index('snitchwatch-system-ebpf.py" build'), build.index('export "$kind"'))
         for needle in ('dnf', 'curl', 'git fetch', 'git clone', 'toolchain.sh'):
             self.assertNotIn(needle, build)
+
+
+class NoneProfileStage(unittest.TestCase):
+    """The none profile (no firewall) is a scratch stage holding only its marker."""
+
+    def test_none_stage_ancestry_is_scratch_and_ctx_only(self):
+        found = stages()
+        stage = found['snitchwatch-none']
+        self.assertEqual(stage['from'], 'scratch')
+        self.assertEqual(from_chain(found, 'snitchwatch-none'), ['snitchwatch-none'])
+        self.assertEqual(copy_sources(stage), ['ctx'])
+        self.assertEqual([k for k, _ in stage['body']], ['COPY'])
+        self.assertEqual((FACTORY / 'snitchwatch-none-marker').read_text(), 'none\n')
+        # The glob that feeds the factory stages must not pick the marker up.
+        self.assertFalse(fnmatch.fnmatch('snitchwatch-none-marker', 'snitchwatch-system*'))
+        for name, other in found.items():
+            self.assertNotIn('snitchwatch-none', [other['from'], *copy_sources(other)], name) if name != 'snitchwatch-selected' else None
 
 
 class LegacyEbpfStages(unittest.TestCase):

@@ -62,6 +62,12 @@ check_masked() {
     fi
 }
 
+# Immutable image profile (system | legacy | none). `none` ships no firewall and no
+# Snitchwatch, so the sections below that assert their presence are gated on it
+# and the `none)` branches assert their ABSENCE. The gated bodies are deliberately
+# NOT re-indented, so the system/legacy assertions stay byte-identical in the diff.
+image_profile="$(cat /usr/share/bazzite-tower/snitchwatch-bridge-profile 2>/dev/null || true)"
+
 echo "== QEMU / libvirt =="
 # The sysusers / orphan-shadow dance in build.sh must leave a resolvable qemu
 # user+group, or virtqemud aborts at startup ("Failed to parse user 'qemu'").
@@ -142,6 +148,7 @@ check "guard helper is executable" test -x /usr/libexec/bazzite-tower-wifi-backe
 check "wpa_supplicant present" command -v wpa_supplicant
 
 echo "== Snitchwatch deny opt-in (image ships allow; deny is operator opt-in) =="
+if [[ "${image_profile}" != none ]]; then
 check "deny helper is executable" test -x /usr/libexec/bazzite-tower-snitchwatch-deny
 check_enabled "bazzite-tower-snitchwatch-deny-guard.service"
 check_enabled "bazzite-tower-snitchwatch-deny-status.service"
@@ -159,6 +166,14 @@ check "deny opt-in is not pre-enabled in the image" \
     bash -c '! test -e /etc/bazzite-tower/snitchwatch-deny-optin && ! test -e /var/lib/bazzite-tower/snitchwatch-deny/state.json'
 check "snitchwatch-deny ujust recipe present" \
     grep -q '^snitchwatch-deny ' /usr/share/ublue-os/just/60-custom.just
+else
+check "none image has no deny helper" test ! -e /usr/libexec/bazzite-tower-snitchwatch-deny
+check "none image has no deny guard unit" test ! -e /usr/lib/systemd/system/bazzite-tower-snitchwatch-deny-guard.service
+check "none image has no deny status unit" test ! -e /usr/lib/systemd/system/bazzite-tower-snitchwatch-deny-status.service
+check "none image has no opensnitch.service drop-in dir" test ! -e /usr/lib/systemd/system/opensnitch.service.d
+check "none image has no snitchwatch-deny ujust recipe" \
+    bash -c '! grep -q "^snitchwatch-deny " /usr/share/ublue-os/just/60-custom.just'
+fi
 
 echo "== Boot args / first-boot =="
 check "IOMMU kargs.d fragment present" test -f /usr/lib/bootc/kargs.d/00-iommu.toml
@@ -203,6 +218,7 @@ check "sysstat sleep hook retained" test -f /usr/lib/systemd/system-sleep/syssta
 check "sysstat sleep hook is not executable" test ! -x /usr/lib/systemd/system-sleep/sysstat.sleep
 
 echo "== Endpoint events (opt-in Vigie feed: packages only, everything disabled) =="
+if [[ "${image_profile}" != none ]]; then
 # docs/RUNBOOK.md. Nothing here may run, listen or forward by default; the
 # operator-enabled separate rsyslog instance is its own unit, not these.
 for package in rsyslog rsyslog-mmjsonparse rsyslog-gnutls; do
@@ -243,6 +259,12 @@ check "no opensnitchd logger snippet shipped" \
 # Value parsed, not grepped: no Loggers key anywhere in the default daemon config.
 check "default opensnitchd config has no Loggers entry" \
     jq -e '[.. | objects | select(has("Loggers"))] | length == 0' /etc/opensnitchd/default-config.json
+else
+check "none image has no opensnitchd config dir" test ! -e /etc/opensnitchd
+check "none image has no endpoint-events files" test ! -e /usr/share/snitchwatch
+check "none image has no endpoint-events config or nft table" \
+    bash -c '! test -e /etc/snitchwatch-endpoint-events && ! test -e /etc/nftables/snitchwatch-endpoint-events.nft'
+fi
 
 echo "== CPU power tuning =="
 check "thermald present"                command -v thermald
@@ -720,6 +742,38 @@ check "opensnitch readiness helper is executable" \
 check "opensnitch readiness ujust recipe present" \
     grep -q '^opensnitch-readiness:' /usr/share/ublue-os/just/60-custom.just
 ;;
+none)
+check "none image firewall marker is exactly none" \
+    bash -c '[[ "$(cat /usr/share/bazzite-tower/firewall-daemon)" == none ]]'
+check "none image bridge profile marker is exactly none" \
+    bash -c '[[ "$(cat /usr/share/bazzite-tower/snitchwatch-bridge-profile)" == none ]]'
+check "none image has no opensnitchd binary" test ! -e /usr/bin/opensnitchd
+check "none image has no opensnitch.service unit" \
+    bash -c '! find /usr/lib/systemd /etc/systemd -name "opensnitch*" 2>/dev/null | grep -q .'
+check "none image has no opensnitch ebpf dir" test ! -e /usr/lib/opensnitchd
+check "none image has no opensnitchd rules" test ! -e /etc/opensnitchd
+check "none image has no staged opensnitchd configs" \
+    bash -c '! ls /usr/share/bazzite-tower/opensnitchd-* 2>/dev/null | grep -q .'
+check "none image has no ebpf manifest" test ! -e /usr/share/bazzite-tower/ebpf-manifest.json
+check "none image has no native system bridge" test ! -e /usr/bin/snitchwatch-bridge-cli
+check "none image has no privileged scanner" test ! -e /usr/libexec/snitchwatch-scanner-privileged
+check "none image has no scanner broker" test ! -e /usr/libexec/snitchwatch-scanner-broker
+check "none image has no system bridge service" \
+    test ! -e /usr/lib/systemd/system/snitchwatch-system-bridge.service
+check "none image has no snitchwatch account" bash -c '! getent passwd snitchwatch'
+check "none image has no snitchwatch-ui group" bash -c '! getent group snitchwatch-ui'
+check "none image has no opensnitch readiness helper" test ! -e /usr/libexec/bazzite-tower-opensnitch-readiness
+check "none image has no opensnitch ebpf-check helper" test ! -e /usr/libexec/bazzite-tower-opensnitch-ebpf-check
+for none_recipe in opensnitch-readiness snitchwatch-system-readiness snitchwatch-system-migrate snitchwatch-deny; do
+    # shellcheck disable=SC2016 # Expanded by the inner shell.
+    check "none image has no ${none_recipe} ujust recipe" \
+        bash -c '! grep -q "^$1[ :]" /usr/share/ublue-os/just/60-custom.just' _ "${none_recipe}"
+done
+# Broad net: the only opensnitch/snitchwatch-named path left is the profile marker.
+# shellcheck disable=SC2016 # Expanded by the inner shell.
+check "none image has no opensnitch/snitchwatch path except the profile marker" \
+    bash -c '! find /usr /etc \( -iname "*opensnitch*" -o -iname "*snitchwatch*" \) -not -path /usr/share/bazzite-tower/snitchwatch-bridge-profile 2>/dev/null | grep -q .'
+;;
 *)
 bad "known firewall selector (got '${firewall_daemon:-missing}')"
 ;;
@@ -767,6 +821,8 @@ check "MOTD image-info rebranded to bazzite-tower" \
         and (if $bridge_profile == "system"
             then (."image-tag" == "snitchwatch-system-candidate"
                 or ."image-tag" == "snitchwatch-system")
+            elif $bridge_profile == "none"
+            then ."image-tag" == "latest"
             else (."image-tag" == "latest" or ."image-tag" == "latest-kernel") end)
         and ."image-tag" == ."image-branch"' \
     /usr/share/ublue-os/image-info.json

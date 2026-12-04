@@ -14,7 +14,7 @@
     "daemon/go.mod": "82a691d61203fc0e7ad836889444606b5f1152244b63b0e8027bf773a922871a",
     "daemon/go.sum": "1bd9973dbb5bf74576a99d3c2625b314f180dd649963ebcef51df7753e85b596"
   },
-  "patchSha256": "ad713d015617b8fac7e2ee477d22c786446e871e95d809d6860b250812318ea7",
+  "patchSha256": "410221471f416b5983ec9976bcbe989854ee343405ed0f9c1dd8c926dc7e74e7",
   "patchedFiles": {
     "daemon/drop_while_asking_test.go": "acae364ef2421fb1dcc5a15ca6228129743ebd8afb7f968c59f17a596b15655d",
     "daemon/firewall/nftables/chains.go": "bc26d889f83d4f2a14d19f8ec4ebe39d66dc2cae2d95e41627d2acb0fe0b6825",
@@ -22,7 +22,7 @@
     "daemon/firewall/nftables/policy_journal.go": "913fb4877d18c90f5b3caa241c0308ec227769fa8b6a914e5e2ba132a130d94c",
     "daemon/firewall/nftables/policy_journal_test.go": "12ff74166ee4b19d48472d8e2442849876c875cb81cb584db4153ec6b25560a2",
     "daemon/firewall/nftables/system.go": "d2c91d569666a96952421291c69af25fe99fb711e80f5ddd5cbba277a2712d0e",
-    "daemon/main.go": "1566d6c637c2e2bb4b908bb79632d3ecbd8e35b3ac97543d259ed1a2c0854972",
+    "daemon/main.go": "3f4775137380af46a132d79f36b95a8ba6130e928a433985a275c952e2c92f68",
     "daemon/netfilter/netfilter_test.go": "179bd65d1e6c83c199a463d3440b68c805925739373563da905b77c6450fcc92",
     "daemon/netfilter/packet.go": "38264e9430d0e6b6792affdc96e865e3248c9abd2c24853689e1c4fda5c130f9",
     "daemon/netfilter/queue.go": "98ff93bb0004e39af0bd5d58a144ebd3ddc5df3c4e7b33db36f63ada328ae51b",
@@ -39,7 +39,7 @@
     "daemon/netlink/socket.go": "aae0837daa25c1999f03472fcf9df8782b0df68d62df13f8dad2889006707f69",
     "daemon/netlink/socket_exact_test.go": "9e7a06bd9e99d91067c8bc11a1f3844ed92ad17118bcd8259baf016417f260f5",
     "daemon/netlink/socket_linux.go": "c0141c71eef96c4117748709d1ba044e1f9de196609641eee25ceb3aec5bf956",
-    "daemon/packet_dispatch_test.go": "fcbbdeee2df12cbd394a565648f887d40b54f78e728f4c57dace33d39303fdfd",
+    "daemon/packet_dispatch_test.go": "509e3486672b221a2a006f637eb21deb38713c8fe425bef9c34f79f83c46a062",
     "daemon/procmon/activepids.go": "c62c86c0c7dc2335d4c05443bd1757aa9579a10160d5b447bd7ab0d2d4fd54e3",
     "daemon/procmon/exec_tree_test.go": "2cc3d692348d27cfd5f4f9e17bd649d9f1470c4684890433e587a970f96ab680",
     "daemon/procmon/find.go": "225969d65b4928d9b4b07db5cd957343776bea296efadfaaa24bd9b4f33fb7c5",

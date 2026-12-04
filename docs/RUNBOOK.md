@@ -823,15 +823,18 @@ Operating the system candidate:
   behaviour), and conntrack then passes the whole connection. The host journal
   holds at least 398 such lines since 2026-11-04 (165 of them from 2026-11-25 to
   2026-11-29, no attacker), all on queue channel 1 (the primary queue; re-counted
-  2026-12-04). Journald rate limiting can drop lines, so the count is a lower
-  bound. The daemon
+  2026-12-04). The count is a lower bound for two reasons: journald rate
+  limiting can drop lines, and journal rotation/retention drops old ones (the
+  oldest line, 2026-11-04, is probably the retention boundary, not the first
+  timeout ever). The daemon
   patch with `patchSha256` `ad713d01…` gives the worker channel a one-packet
   buffer, which removes the known cause (the dispatcher stuck behind busy
   workers). The timeout and its accept remain. Keeping fail-open or returning
   `NF_DROP` on that timeout is an **open owner decision**: fail-closed costs a
   new-connection stall per timeout, about 1 s for TCP and 1-5 s for DNS.
   - Any image: count the journal lines. This is a lower bound, because
-    journald rate limiting can drop lines.
+    journald rate limiting can drop lines and journal rotation/retention
+    discards old ones.
     `journalctl -u opensnitch | grep -c 'Timed out while sending packet to queue channel'`
     (channel 1 is the primary queue).
   - Images whose shipped patch carries the counter

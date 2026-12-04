@@ -236,10 +236,10 @@ that shape for any new hardware investigation.
   assertion** to make a change pass — if a change legitimately changes the
   intended behavior, update the assertion to match the *new* intent and say
   so explicitly; don't silently delete the check.
-- **Know which base a build uses.** The published `:latest`/`:stable` laptop
+- **Know which base a build uses.** The published `:snitchwatch-system` laptop
   image's base is NOT the `Containerfile` pin: `.github/workflows/base-refresh.yml`
-  (daily; publishes `:stable`/`:latest` for the legacy profile and
-  `:snitchwatch-system` for the system profile) resolves upstream `ghcr.io/ublue-os/bazzite-nvidia-open:stable` to an
+  (daily; the only OCI tag writer, publishes `:snitchwatch-system` for the system profile;
+  `:stable`/`:latest` are frozen and no longer refreshed) resolves upstream `ghcr.io/ublue-os/bazzite-nvidia-open:stable` to an
   immutable digest and overrides `BASE_IMAGE` in the accepted source checkout,
   rejecting bases below the floor in `.github/base-refresh-policy.json`
   (`minimumBaseVersion`/`minimumKernel`; logic in `ci/base-refresh.py`). The

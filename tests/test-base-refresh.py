@@ -82,10 +82,14 @@ class RefreshTests(unittest.TestCase):
         self.base = self.policy['upstream'] + '@sha256:' + 'b' * 64
         self.version = '45.20261105'
         active = self.merged_policy()
-        write(self.data / 'installed.json', {'profile': 'legacy', 'trust': {name: r.pub.file_sha(self.root / path) for name, path in r.TRUST.items()}, 'activePolicy': active.decode(), 'activePolicySha256': r.pub.sha(active)})
-        self.proof = r.evidence(self.policy, 'legacy', self.base, self.version, r.pub.image_identity(self.data / 'image.oci.tar'), r.pub.file_sha(self.data / 'sbom.json'), '7.2.15-ogc1.1.fc45')
+        write(self.data / 'installed.json', {'profile': 'system', 'trust': {name: r.pub.file_sha(self.root / path) for name, path in r.TRUST.items()}, 'activePolicy': active.decode(), 'activePolicySha256': r.pub.sha(active), **self.native_manifests()})
+        self.proof = r.evidence(self.policy, 'system', self.base, self.version, r.pub.image_identity(self.data / 'image.oci.tar'), r.pub.file_sha(self.data / 'sbom.json'), '7.2.15-ogc1.1.fc45')
         self.proof['installedSha256'] = r.pub.file_sha(self.data / 'installed.json')
         write(self.data / 'build-provenance.json', self.proof)
+
+    def native_manifests(self, sha=None):
+        return {'bridge': {'profile': 'system', 'source': self.policy['nativeSource'], 'binary': {'path': '/usr/bin/snitchwatch-bridge-cli', 'sha256': sha or 'b' * 64}},
+                'daemon': {'profile': 'system', 'source': self.policy['daemonSource'], 'binary': {'path': '/usr/bin/opensnitchd', 'sha256': sha or 'd' * 64}, 'patch': {'sha256': self.policy['daemonPatchSha256']}}}
 
     def merged_policy(self):
         # Execute the accepted installer's merge against a realistic upstream
@@ -102,8 +106,12 @@ class RefreshTests(unittest.TestCase):
         return destination.read_bytes()
 
     def installed_files(self):
-        files = {'/usr/share/bazzite-tower/snitchwatch-bridge-profile': b'legacy\n',
+        files = {'/usr/share/bazzite-tower/snitchwatch-bridge-profile': b'system\n',
                  '/etc/containers/policy.json': self.merged_policy()}
+        for kind, binary in [('bridge', '/usr/bin/snitchwatch-bridge-cli'), ('daemon', '/usr/bin/opensnitchd')]:
+            files[binary] = kind.encode() + b' binary'
+            manifest = self.native_manifests(r.pub.sha(files[binary]))[kind]
+            files['/usr/share/snitchwatch/system-' + kind + '-manifest.json'] = r.pub.canonical(manifest)
         for name, path in r.TRUST.items():
             staged = {'cosign.pub': '/usr/share/bazzite-tower/containers/bazzite-tower-cosign.pub', 'policy.json': '/usr/share/bazzite-tower/containers/policy.json', 'bazzite-tower.yaml': '/usr/share/bazzite-tower/containers/registries.d/bazzite-tower.yaml'}[name]
             files[staged] = (self.root / path).read_bytes()
@@ -119,7 +127,7 @@ class RefreshTests(unittest.TestCase):
             else:
                 self.assertEqual(argv, ['podman', 'rm', 'fixture-cid'])
         with patch.object(r, 'command', return_value='fixture-cid'), patch.object(r.subprocess, 'run', side_effect=run):
-            return r.installed_profile('fixture-image', 'legacy', self.root)
+            return r.installed_profile('fixture-image', 'system', self.root)
 
     def test_realistic_installed_merge_keeps_exact_staged_hashes(self):
         files = self.installed_files()
@@ -148,17 +156,18 @@ class RefreshTests(unittest.TestCase):
             with self.assertRaises(ValueError): self.extract_fixture(files)
 
     def valid(self):
-        return r.validate(self.root, self.data, 'legacy', self.base, self.version)
+        return r.validate(self.root, self.data, 'system', self.base, self.version)
 
     def test_valid_artifact_and_stable_alias_identity(self):
         proof, hashes = self.valid()
-        self.assertEqual(proof['channels'], ['stable', 'latest'])
+        self.assertEqual(proof['channels'], ['snitchwatch-system'])
         self.assertEqual(proof['sourceCommit'], '029240ff0b79be9c63d2d39c6a99fa9f63e57c16')
         self.assertEqual(set(hashes), r.FILES)
 
     def test_policy_schema_dest_ref_profile_fail_closed(self):
         mutations = [('ref', 'refs/heads/feature'), ('destination', 'ghcr.io/attacker/image'), ('sourceCommit', 'HEAD'),
-                     ('sourceTree', 'f' * 39), ('profiles', {'legacy': {'imageTag': 'latest', 'channels': ['latest']}})]
+                     ('sourceTree', 'f' * 39), ('profiles', {**self.policy['profiles'], 'legacy': {'imageTag': 'latest', 'channels': ['stable', 'latest']}}),
+                     ('bootstrap', {**self.policy['bootstrap'], 'legacy': {'allowMissing': True, 'digest': None}})]
         for key, value in mutations:
             with self.subTest(key=key):
                 p = copy.deepcopy(self.policy); p[key] = value; write(self.path, p)
@@ -192,7 +201,7 @@ class RefreshTests(unittest.TestCase):
     def test_floor_and_signed_baseline_downgrades_refused(self):
         for kernel, version in [('7.1.99-ogc9.1.fc45', self.version), ('7.2.14-ogc9.1.fc45', self.version), ('7.2.15-ogc1.0.fc45', self.version), ('7.2.15-ogc0.9.fc45', self.version), ('7.2.15-ogc1.1.fc44', self.version), ('7.2.15-ogc1.1.fc45', '45.20261104')]:
             with self.subTest(kernel=kernel, version=version), self.assertRaises(ValueError):
-                r.evidence(self.policy, 'legacy', self.base, version, self.proof['image'], self.proof['sbomSha256'], kernel)
+                r.evidence(self.policy, 'system', self.base, version, self.proof['image'], self.proof['sbomSha256'], kernel)
         previous = copy.deepcopy(self.proof); previous['kernel'] = '7.2.16-ogc1.1.fc45'
         with self.assertRaises(ValueError): r.monotonic(self.policy, self.proof, previous)
         previous = copy.deepcopy(self.proof); previous['baseVersion'] = '45.20261106'
@@ -218,11 +227,11 @@ class RefreshTests(unittest.TestCase):
         write(self.path, policy)
         self.assertEqual(r.policy(self.root)['minimumBaseVersion'], '45.20261105.1')
         args = (self.base, None, self.proof['image'], self.proof['sbomSha256'], self.proof['kernel'])
-        r.evidence(policy, 'legacy', self.base, '45.20261105.1', *args[2:])
-        r.evidence(policy, 'legacy', self.base, '45.20261117.1', *args[2:])
+        r.evidence(policy, 'system', self.base, '45.20261105.1', *args[2:])
+        r.evidence(policy, 'system', self.base, '45.20261117.1', *args[2:])
         for low in ['45.20261105', '45.20261104.9']:
             with self.subTest(low=low), self.assertRaisesRegex(ValueError, 'below accepted floor'):
-                r.evidence(policy, 'legacy', self.base, low, *args[2:])
+                r.evidence(policy, 'system', self.base, low, *args[2:])
 
     def test_unsafe_artifact_inventory_and_symlink_refused(self):
         extra = self.data / 'extra'; extra.write_text('bad')
@@ -232,7 +241,7 @@ class RefreshTests(unittest.TestCase):
         path.unlink(); path.write_bytes(saved)
 
     def test_sbom_inventory_and_provenance_substitution_refused(self):
-        for key, value in [('sourceCommit', 'c' * 40), ('sourceTree', 'd' * 40), ('profile', 'system'), ('baseImage', self.base.replace('b' * 64, 'c' * 64)), ('kernel', '7.3.0-ogc1.1.fc45')]:
+        for key, value in [('sourceCommit', 'c' * 40), ('sourceTree', 'd' * 40), ('profile', 'legacy'), ('baseImage', self.base.replace('b' * 64, 'c' * 64)), ('kernel', '7.3.0-ogc1.1.fc45')]:
             proof = copy.deepcopy(self.proof); proof[key] = value; write(self.data / 'build-provenance.json', proof)
             with self.subTest(key=key), self.assertRaises(ValueError): self.valid()
         write(self.data / 'build-provenance.json', self.proof)
@@ -249,10 +258,10 @@ class RefreshTests(unittest.TestCase):
         proof, hashes = self.valid()
         with patch.dict(os.environ, {'VALIDATED_HASHES': json.dumps(hashes), 'VALIDATED_DIGEST': proof['image']['manifestDigest']}):
             with patch.object(r, 'installed_profile', side_effect=AssertionError('publisher must not execute image')):
-                r.revalidate(self.root, self.data, 'legacy', self.base, self.version)
+                r.revalidate(self.root, self.data, 'system', self.base, self.version)
             hashes['sbom.json'] = '0' * 64
             with patch.dict(os.environ, {'VALIDATED_HASHES': json.dumps(hashes)}), self.assertRaises(ValueError):
-                r.revalidate(self.root, self.data, 'legacy', self.base, self.version)
+                r.revalidate(self.root, self.data, 'system', self.base, self.version)
 
     def test_stale_main_policy_refuses_pointer_gate(self):
         current = Path(self.tmp.name) / 'current.json'; current.write_bytes(self.path.read_bytes())
@@ -290,16 +299,12 @@ class RefreshTests(unittest.TestCase):
         write(self.data / 'installed.json', installed)
         with self.assertRaises(ValueError): self.valid()
 
-    def test_baseline_missing_bootstrap_auth_and_network_fail_closed(self):
+    def test_baseline_missing_tag_auth_and_network_fail_closed(self):
         from subprocess import CompletedProcess
         def result(error): return CompletedProcess([], 1, b'', error)
-        with patch.object(r.subprocess, 'run', return_value=result(b'manifest unknown')), patch.object(r, 'command', side_effect=[json.dumps(v) for v in self.bootstrap_packets()]):
-            r.baseline(self.root, self.data, 'legacy', self.root)
-        for error in [b'unauthorized', b'connection reset', b'timeout', b'404 proxy error']:
+        for error in [b'manifest unknown', b'unauthorized', b'connection reset', b'timeout', b'404 proxy error']:
             with patch.object(r.subprocess, 'run', return_value=result(error)), self.assertRaises(ValueError):
-                r.baseline(self.root, self.data, 'legacy', self.root)
-        with patch.object(r.subprocess, 'run', return_value=result(b'manifest unknown')), self.assertRaises(ValueError):
-            r.baseline(self.root, self.data, 'system', self.root)
+                r.baseline(self.root, self.data, 'system', self.root)
 
     def test_reviewed_system_release_requires_exact_digest_and_signature(self):
         digest = 'sha256:3f9a0d238e69917a33a23710a53963e70b64526cc8e44f9d24787944dcca1f27'
@@ -318,9 +323,8 @@ class RefreshTests(unittest.TestCase):
         attestation.assert_not_called()
 
     def test_old_arbitrary_and_wrong_profile_digests_have_no_release_exception(self):
-        new = self.policy['bootstrap']['system']['digest']
         old = 'sha256:df4ec1239abae0cbe1d4d4e27bce85d54f17e2b5155e431c2727c724aa879bf7'
-        for profile, digest in [('system', old), ('system', 'sha256:' + 'f' * 64), ('legacy', new)]:
+        for profile, digest in [('system', old), ('system', 'sha256:' + 'f' * 64)]:
             with self.subTest(profile=profile, digest=digest), patch.object(r.pub, 'sha', return_value=digest[7:]), patch.object(r.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, b'manifest', b'')), patch.object(r.subprocess, 'check_output', return_value=b'[]') as attestation, self.assertRaisesRegex(ValueError, 'no destination-bound signed refresh baseline'):
                 r.baseline(self.root, self.data, profile, self.root)
             self.assertIn('verify-attestation', attestation.call_args.args[0])
@@ -329,14 +333,14 @@ class RefreshTests(unittest.TestCase):
         for mutate in [lambda p: p['bootstrap']['system'].update(allowMissing=True),
                        lambda p: p['bootstrap']['system'].update(digest='sha256:df4ec1239abae0cbe1d4d4e27bce85d54f17e2b5155e431c2727c724aa879bf7'),
                        lambda p: p['bootstrap']['system'].update(digest='sha256:' + 'f' * 64),
-                       lambda p: p['bootstrap']['legacy'].update(digest=p['bootstrap']['system']['digest'])]:
+                       lambda p: p['bootstrap'].update(legacy={'allowMissing': False, 'digest': p['bootstrap']['system']['digest']})]:
             p = copy.deepcopy(self.policy); mutate(p); write(self.path, p)
             with self.assertRaises(ValueError): r.policy(self.root)
 
     def test_signed_refresh_baseline_remains_destination_bound_and_monotonic(self):
         manifest = b'normal refresh manifest'
         digest = 'sha256:' + r.pub.sha(manifest)
-        for profile in ['legacy', 'system']:
+        for profile in ['system']:
             proof = r.evidence(self.policy, profile, self.base, self.version, self.proof['image'], self.proof['sbomSha256'], self.proof['kernel'])
             write(self.data / 'build-provenance.json', proof)
             statement = {'predicateType': r.PREDICATE, 'predicate': proof,
@@ -349,7 +353,7 @@ class RefreshTests(unittest.TestCase):
             mutations = [lambda v: v.update(predicateType='https://example.com/other'),
                          lambda v: v['subject'][0].update(name=r.DEST + ':snitchwatch-system'),
                          lambda v: v['subject'][0]['digest'].update(sha256='f' * 64),
-                         lambda v: v['predicate'].update(profile='system' if profile == 'legacy' else 'legacy'),
+                         lambda v: v['predicate'].update(profile='legacy'),
                          lambda v: v['predicate'].update(repository='attacker/fork'),
                          lambda v: v['predicate'].update(workflow='.github/workflows/other.yml'),
                          lambda v: v['predicate'].update(ref='refs/heads/feature'),
@@ -359,45 +363,12 @@ class RefreshTests(unittest.TestCase):
                 value = copy.deepcopy(statement); mutate(value)
                 with self.subTest(profile=profile, value=value), self.assertRaises(ValueError): baseline(value)
 
-    def test_missing_stable_refused_outside_reviewed_recovery_run_attempt(self):
+    def test_missing_tag_refused_for_every_run_number_and_attempt(self):
         from subprocess import CompletedProcess
         missing = CompletedProcess([], 1, b'', b'manifest unknown')
-        for number, attempt in [('1', '1'), ('1', '2'), ('2', '2'), ('3', '1'), ('3', '2'), ('02', '1'), ('2', '01'), ('', '1'), ('2', '')]:
+        for number, attempt in [('1', '1'), ('2', '1'), ('2', '2'), ('3', '1'), ('', '1'), ('2', '')]:
             with self.subTest(number=number, attempt=attempt), patch.dict(os.environ, {'GITHUB_RUN_NUMBER': number, 'GITHUB_RUN_ATTEMPT': attempt}), patch.object(r.subprocess, 'run', return_value=missing), self.assertRaises(ValueError):
-                r.baseline(self.root, self.data, 'legacy', self.root)
-        for key in ['GITHUB_RUN_NUMBER', 'GITHUB_RUN_ATTEMPT']:
-            with patch.dict(os.environ), patch.object(r.subprocess, 'run', return_value=missing):
-                del os.environ[key]
-                with self.assertRaises(ValueError): r.baseline(self.root, self.data, 'legacy', self.root)
-
-    def bootstrap_packets(self):
-        failed = self.policy['bootstrap']['legacy']
-        run = {'id': int(failed['failedRunId']), 'head_sha': failed['failedHead'], 'path': r.WORKFLOW,
-               'event': 'workflow_dispatch', 'head_branch': 'main', 'run_number': 1, 'run_attempt': 1,
-               'status': 'completed', 'conclusion': 'failure', 'repository': {'full_name': 'bearyjd/bazzite-tower'}}
-        jobs = {'total_count': 3, 'jobs': [{'name': 'build (legacy)', 'status': 'completed', 'conclusion': 'failure'},
-                {'name': 'publish-legacy', 'status': 'completed', 'conclusion': 'skipped'},
-                {'name': 'publish-system', 'status': 'completed', 'conclusion': 'skipped'}]}
-        return run, jobs
-
-    def test_reviewed_bootstrap_requires_exact_failed_run_and_skipped_publishers(self):
-        run, jobs = self.bootstrap_packets()
-        with patch.object(r, 'command', side_effect=[json.dumps(run), json.dumps(jobs)]) as api:
-            r.bootstrap_failure(self.policy)
-            self.assertIn('/attempts/1/jobs?', api.call_args_list[1].args[-1])
-        for key, value in [('id', 40062419691), ('head_sha', 'a' * 40), ('path', '.github/workflows/other.yml'),
-                           ('event', 'push'), ('head_branch', 'feature'), ('run_number', 2), ('run_attempt', 2),
-                           ('status', 'in_progress'), ('conclusion', 'success'), ('repository', {'full_name': 'attacker/fork'})]:
-            invalid = {**run, key: value}
-            with self.subTest(key=key), patch.object(r, 'command', return_value=json.dumps(invalid)), self.assertRaises(ValueError): r.bootstrap_failure(self.policy)
-        for mutate in [lambda j: j.update(total_count=4), lambda j: j.update(total_count=0),
-                       lambda j: j['jobs'].pop(), lambda j: j['jobs'][1].update(name='unknown-publisher'),
-                       lambda j: j['jobs'][1].update(status='in_progress'), lambda j: j['jobs'][1].update(conclusion='success'),
-                       lambda j: j['jobs'][2].update(conclusion='failure')]:
-            invalid = copy.deepcopy(jobs); mutate(invalid)
-            with patch.object(r, 'command', side_effect=[json.dumps(run), json.dumps(invalid)]), self.assertRaises(ValueError): r.bootstrap_failure(self.policy)
-        with patch.object(r, 'command', side_effect=subprocess.CalledProcessError(1, ['gh', 'api'])), self.assertRaises(subprocess.CalledProcessError):
-            r.bootstrap_failure(self.policy)
+                r.baseline(self.root, self.data, 'system', self.root)
 
     def test_active_policy_bytes_and_hash_are_both_bound(self):
         installed = json.loads((self.data / 'installed.json').read_bytes())
@@ -418,21 +389,16 @@ class RefreshTests(unittest.TestCase):
         r.attestations(self.data, verified, digest)
         write(verified / 'provenance.json', envelope(r.PREDICATE, self.proof, subject=r.DEST + ':stable'))
         with self.assertRaises(ValueError): r.attestations(self.data, verified, digest)
-        write(verified / 'provenance.json', envelope(r.PREDICATE, {**self.proof, 'profile': 'system'}))
+        write(verified / 'provenance.json', envelope(r.PREDICATE, {**self.proof, 'profile': 'legacy'}))
         with self.assertRaises(ValueError): r.attestations(self.data, verified, digest)
 
     def test_independent_actual_rpm_query_and_native_source_checks(self):
         records = r.rpm.parse_inventory(self.data / 'rpms.tsv')
         installed = json.loads((self.data / 'installed.json').read_bytes())
         with patch.object(r.subprocess, 'run'), patch.object(r, 'command', return_value=self.proof['image']['manifestDigest']), patch.object(r, 'installed_profile', return_value=installed), patch.object(r, 'actual_inventory', return_value=records):
-            r.validate(self.root, self.data, 'legacy', self.base, self.version, execute=True)
+            r.validate(self.root, self.data, 'system', self.base, self.version, execute=True)
         with patch.object(r.subprocess, 'run'), patch.object(r, 'command', return_value=self.proof['image']['manifestDigest']), patch.object(r, 'installed_profile', return_value=installed), patch.object(r, 'actual_inventory', return_value=[]), self.assertRaises(ValueError):
-            r.validate(self.root, self.data, 'legacy', self.base, self.version, execute=True)
-        installed.update(profile='system', bridge={'profile': 'system', 'source': self.policy['nativeSource'], 'binary': {'path': '/usr/bin/snitchwatch-bridge-cli', 'sha256': 'b' * 64}}, daemon={'profile': 'system', 'source': self.policy['daemonSource'], 'binary': {'path': '/usr/bin/opensnitchd', 'sha256': 'd' * 64}, 'patch': {'sha256': self.policy['daemonPatchSha256']}})
-        write(self.data / 'installed.json', installed)
-        proof = r.evidence(self.policy, 'system', self.base, self.version, self.proof['image'], self.proof['sbomSha256'], self.proof['kernel'])
-        proof['installedSha256'] = r.pub.file_sha(self.data / 'installed.json'); write(self.data / 'build-provenance.json', proof)
-        r.validate(self.root, self.data, 'system', self.base, self.version)
+            r.validate(self.root, self.data, 'system', self.base, self.version, execute=True)
         installed['daemon']['source'] = {**installed['daemon']['source'], 'commit': '0' * 40}; write(self.data / 'installed.json', installed)
         with self.assertRaises(ValueError): r.validate(self.root, self.data, 'system', self.base, self.version)
 

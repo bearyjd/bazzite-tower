@@ -354,12 +354,13 @@ fixed-digest promotion and independent destination signature/SPDX checks. Host
 runtime acceptance was not established; the owner authorized the CI-based
 release path.
 
-**`stable` — automatic Bazzite refresh of the accepted legacy product**
+**`stable` — frozen (no longer refreshed)**
 
 - `stable` and compatibility alias `latest` select the same legacy product
   (`SNITCHWATCH_BRIDGE=legacy`, `IMAGE_TAG=latest`). Existing `:latest` hosts
   continue receiving this channel.
-- `base-refresh.yml` runs daily and by dispatch on `main`. It resolves upstream
+- Frozen, no longer refreshed: `base-refresh.yml` runs daily and by dispatch on `main` but publishes only
+  `:snitchwatch-system`. It resolves upstream
   `bazzite-nvidia-open:stable` to an immutable digest and overrides `BASE_IMAGE`
   in the accepted source checkout. It rejects bases below Bazzite `45.20261105`
   / kernel `7.2.15-ogc1.1.fc45` and stale policy before publication.

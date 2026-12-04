@@ -138,7 +138,7 @@ class WorkflowContracts(unittest.TestCase):
         workflow = yaml.safe_load((ROOT / '.github/workflows/build.yml').read_text())
         self.assertNotIn('release', workflow['jobs'])
         self.assertFalse(workflow['concurrency']['cancel-in-progress'])
-        self.assertIn('bazzite-tower-stable-writers', workflow['concurrency']['group'])
+        self.assertEqual(workflow['concurrency']['group'], 'verify-${{ github.ref }}')
 
 
 if __name__ == '__main__':

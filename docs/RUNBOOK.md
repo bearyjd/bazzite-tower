@@ -156,7 +156,7 @@ was pinned).
 | OpenSnitch legacy bridge readiness | `ujust opensnitch-readiness` — read-only check of the active daemon, fail-open config and verified user bridge at `127.0.0.1:50051`; see the OpenSnitch section below |
 | Cockpit web management (opt-in) | `ujust enable-cockpit`; it binds only to loopback. Review Tailnet ACLs, then separately run `tailscale serve --https=443 http://127.0.0.1:9090`; do not expose :9090 directly without explicit firewall policy. |
 | Docker/libvirt NAT forwarding (opt-in Docker) | `just test-docker-libvirt-forwarding` (from a repository checkout) — restarts Docker, checks its `DOCKER-USER` NAT-bridge/uplink pair rules, then probes Docker bridge networking. Rules are only for active libvirt XML `forward mode='nat'` bridges; no broad source-RFC1918 or bridge-wildcard policy is added. A post-start reconciliation failure is non-fatal to Docker and later libvirt/NetworkManager events retry it. |
-| kvmfr blocked | `lsmod` shows no `kvmfr`; `sudo modprobe kvmfr` fails (`install kvmfr /bin/false`, `modprobe.d/disable-kvmfr.conf`). Re-enable: see "kvmfr disabled" below |
+| kvmfr blocked | `sudo modprobe kvmfr` fails (`install kvmfr /bin/false`, `modprobe.d/disable-kvmfr.conf`) and `/dev/kvmfr0` is absent. `lsmod` may still list `kvmfr` with 0 users: an early initramfs load, inert (see "kvmfr disabled"). Re-enable: see "kvmfr disabled" below |
 | Default NAT network | `ujust vm-net-status` |
 | Wi-Fi diagnostics (offline) | `ujust wifi-debug` |
 
@@ -1410,6 +1410,8 @@ sudo chgrp qemu /dev/kvmfr0; sudo chmod 0660 /dev/kvmfr0   # the udev rule is go
 ```
 
 Permanent re-enable: `git revert` the disabling commit.
+
+**Early load (observed 2026-12-04, image F45.20261125):** `lsmod` can still list `kvmfr` with 0 users. The journal shows `systemd-modules-load` inserting it at ~1.7 s, before switch-root, so the initramfs copy of the base autoload runs without the `install` override. It is inert: no `/dev/kvmfr0` and no static devices. The cause is UNVERIFIED because the initramfs is root-only; check it with `lsinitrd /usr/lib/modules/$(uname -r)/initramfs.img | grep -i -E 'kvmfr|modules-load'` as root. Not fixed here; the options are a dracut omit drop-in or leaving it as is.
 
 `kvmfr.static_size_mb=128` may also come from the base's `kargs.d` or from a local
 `rpm-ostree kargs` entry (kernel arguments live in /boot, not in /usr; local ones

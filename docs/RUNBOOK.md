@@ -36,7 +36,7 @@ sudo systemctl reboot
 which resolves upstream `bazzite-nvidia-open:stable` to an immutable digest and builds the
 accepted source on it (also publishing `:snitchwatch-system` for the system profile), rejecting bases below the floor in `.github/base-refresh-policy.json`.
 The `Containerfile` `BASE_IMAGE` pin does not decide this base. `build.yml` only verifies pull requests (no weekly or push run; `:latest-kernel` is retired).
-`:latest`/`:stable` are frozen (not refreshed; kept 30 days, never deleted); only `:snitchwatch-system` is refreshed.
+`:latest`/`:stable` are frozen (not refreshed; stay pullable indefinitely, never deleted, no cleanup job exists); only `:snitchwatch-system` is refreshed.
 
 ## Rollback (do this first when a boot goes bad)
 

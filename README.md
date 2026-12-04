@@ -23,7 +23,7 @@
 </div>
 <!-- glowup:hero end -->
 
-A custom [bootc](https://github.com/bootc-dev/bootc) image derived from `ghcr.io/ublue-os/bazzite-nvidia-open`, tailored for an NVIDIA RTX-equipped desktop/laptop workstation that doubles as a virtualization host and developer machine. `:snitchwatch-system` is refreshed daily by `.github/workflows/base-refresh.yml`; `:latest`/`:stable` are frozen (no longer updated, kept for a 30-day window, not deleted) and `:latest-kernel` is retired (`build.yml` only verifies pull requests); images are signed with cosign and published to `ghcr.io/bearyjd/bazzite-tower`.
+A custom [bootc](https://github.com/bootc-dev/bootc) image derived from `ghcr.io/ublue-os/bazzite-nvidia-open`, tailored for an NVIDIA RTX-equipped desktop/laptop workstation that doubles as a virtualization host and developer machine. `:snitchwatch-system` is refreshed daily by `.github/workflows/base-refresh.yml`; `:latest`/`:stable` are frozen (no longer updated, never deleted, no cleanup job) and `:latest-kernel` is retired (`build.yml` only verifies pull requests); images are signed with cosign and published to `ghcr.io/bearyjd/bazzite-tower`.
 
 ## Why this exists
 
@@ -367,7 +367,7 @@ release path.
 
 - No longer built or published; existing `latest-kernel*` tags are left in place, unmaintained.
 - PR CI now verifies the system profile on upstream `bazzite-nvidia-open:stable` (`Verify image (system-stable)`) instead.
-- `:latest`/`:stable` are frozen: they remain signed and pullable for a 30-day window but receive no updates or security fixes. Move to `:snitchwatch-system`.
+- `:latest`/`:stable` are frozen: they remain signed and pullable indefinitely (no cleanup job exists, they are never deleted) but receive no updates or security fixes. Move to `:snitchwatch-system`.
 
 **`snitchwatch-system` — automatic Bazzite refresh of the r16.1 system product**
 

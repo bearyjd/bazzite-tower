@@ -3,8 +3,8 @@
 **Status:** Layers 1–5 implemented (digest-pinned default + smoke and exact
 candidate runtime gates + upstream package-diff early warning + issue
 notifications). The safe-pin workflow inherits its digest only from the
-Containerfile; `latest-kernel` intentionally remains the floating early-warning
-leg.
+Containerfile; the floating early-warning role of `latest-kernel` moved to the PR
+`system-stable` verify leg (upstream `:stable`, system profile).
 **Goal:** keep `bazzite-tower` riding the cutting edge of upstream Bazzite
 (`ghcr.io/ublue-os/bazzite-nvidia-open:stable`) while guaranteeing that an upstream
 change can never silently land a broken image on the laptop — and that we get a
@@ -23,8 +23,7 @@ weekly Sunday cron:
 2. `bootc container lint` passes, and
 3. the exact candidate boots its systemd and passes `tests/boot-check.sh`.
 
-`build.yml` then pushes only the opt-in `:latest-kernel` channel; `:latest`
-is published by `base-refresh.yml` (daily), and the laptop rebases onto `:latest`. **"Build is green" is not the same as "image works."**
+`build.yml` publishes nothing; `:snitchwatch-system` is published by `base-refresh.yml` (daily), and the laptop follows it (`:latest`/`:stable` are frozen). **"Build is green" is not the same as "image works."**
 Our two highest-risk areas fail in different ways, and only one of those ways is
 currently caught:
 
@@ -80,8 +79,8 @@ The specific upstream changes that can trigger each failure:
 
 ## 3. The plan (layered, in priority order)
 
-> **Implemented (Layers 1–5).** `base-refresh.yml` (publishes `:latest`) and
-> `build.yml` (publishes `:latest-kernel`) run `tests/smoke.sh` and
+> **Implemented (Layers 1–5).** `base-refresh.yml` (publishes `:snitchwatch-system`) and
+> the `build.yml` PR verify legs run `tests/smoke.sh` and
 > `tests/boot-check.sh` against the freshly built image *before* publishing, so a
 > failing assertion leaves that channel's tags on the last-good image. A failed or
 > timed-out `build.yml` release leg opens (or comments on) a deduplicated
@@ -229,7 +228,7 @@ eyes before it has a chance to bite.
 > by digest. Bumps are made by hand in a reviewed PR (the weekly bump automation was
 > removed); `renovate.json` disables that package. The
 > pin does not decide every build: `base-refresh.yml` resolves its own base and
-> the `latest-kernel` leg tracks the floating `:stable` tag. The original sketch,
+> the `system-stable` PR leg tracks the floating `:stable` tag. The original sketch,
 > written before the decision, is kept below for reference.
 
 The then-current approach floats the `:stable` tag and relies on the promotion

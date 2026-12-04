@@ -7,8 +7,7 @@
 ## Accepted products and upstream base refresh
 
 `.github/base-refresh-policy.json` pins both accepted product profiles to
-`091795aa50871bef4f3741dc3af104ae5428b416`. Legacy publishes `:stable` and
-compatibility `:latest` with `IMAGE_TAG=latest`; reviewed r16.1 system publishes
+`091795aa50871bef4f3741dc3af104ae5428b416`. Legacy `:stable`/`:latest` are frozen (no longer refreshed); reviewed r16.1 system publishes
 only `:snitchwatch-system`. Historically, the r16.1 policy transition followed protected
 promotion and independent destination signature/SPDX checks. Host runtime
 acceptance was not established under the owner-authorized CI-based release path.
@@ -38,7 +37,7 @@ compatibility. Both profiles default to allow + ebpf (pinned `Ebpf.ModulesPath`)
 
 ## Containerfile stages
 
-1. `ARG BASE_IMAGE=ghcr.io/ublue-os/bazzite-nvidia-open@sha256:…` (candidate default; PR safe-pin verification leaves it unset, `latest-kernel` and accepted-product base refresh override it)
+1. `ARG BASE_IMAGE=ghcr.io/ublue-os/bazzite-nvidia-open@sha256:…` (candidate default; PR `snitchwatch-system` verification leaves it unset; PR `system-stable` and accepted-product base refresh override it)
 2. `FROM scratch AS ctx` + `COPY build_files /` — scripts reachable via bind mount, not baked in
 3. `FROM ${BASE_IMAGE}` + OCI labels
 4. `COPY system_files/ /` — static content, copied **before** build.sh so it can enable those units

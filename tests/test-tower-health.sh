@@ -36,4 +36,5 @@ fi
 python3 "${repo_root}/tests/test-tower-health.py"
 python3 "${repo_root}/tests/test-tower-health-boot-chain.py"
 python3 "${repo_root}/tests/test-tower-health-update.py"
+python3 "${repo_root}/tests/test-tower-health-fuse.py"
 echo "tower-health reporting and targeted repair fixtures: pass"

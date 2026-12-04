@@ -2,9 +2,9 @@
 
 **Status:** Layers 1–5 implemented (digest-pinned default + smoke and exact
 candidate runtime gates + upstream package-diff early warning + issue
-notifications). The safe-pin workflow inherits its digest only from the
-Containerfile; the floating early-warning role of `latest-kernel` moved to the PR
-`system-stable` verify leg (upstream `:stable`, system profile).
+notifications). The `safe-pin` and `latest-kernel` lanes are retired; the floating
+early-warning role moved to the PR `system-stable` verify leg (upstream `:stable`,
+system profile). The `snitchwatch-system` PR leg builds on the Containerfile pin.
 **Goal:** keep `bazzite-tower` riding the cutting edge of upstream Bazzite
 (`ghcr.io/ublue-os/bazzite-nvidia-open:stable`) while guaranteeing that an upstream
 change can never silently land a broken image on the laptop — and that we get a
@@ -82,10 +82,11 @@ The specific upstream changes that can trigger each failure:
 > **Implemented (Layers 1–5).** `base-refresh.yml` (publishes `:snitchwatch-system`) and
 > the `build.yml` PR verify legs run `tests/smoke.sh` and
 > `tests/boot-check.sh` against the freshly built image *before* publishing, so a
-> failing assertion leaves that channel's tags on the last-good image. A failed or
-> timed-out `build.yml` release leg opens (or comments on) a deduplicated
-> `ci-failure-<variant>` issue, closed again on the next green run;
-> `base-refresh.yml` failures show in the Actions run. Run the smoke checks locally
+> failing assertion leaves that channel's tags on the last-good image. `build.yml` only
+> verifies pull requests (its release and `notify` jobs were deleted, so it no
+> longer opens `ci-failure-<variant>` issues; any old ones are closed by hand).
+> Failures show as red PR checks, and `base-refresh.yml` failures show in the
+> Actions run. Run the smoke checks locally
 > with `just smoke`. The layer text below is the original plan, written when
 > `build.yml` published `:latest`.
 

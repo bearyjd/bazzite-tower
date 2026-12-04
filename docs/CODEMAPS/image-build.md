@@ -165,7 +165,7 @@ carry, because line ranges drift and filenames do not.
 | `90-power-thermal.sh` | dnf thermald (enable); enable `bazzite-tower-power-tuning.service` (balanced EPP + platform-profile). SOF audio: **no install** — bypassed via the `dsp_driver=1` karg |
 | `95-firewall.sh` | Firewall selector. Default `opensnitch`: pinned v1.8.0 RPM extraction, Snitchwatch config + enablement. `SNITCHWATCH_BRIDGE=system` opts into the pinned native bridge/system overlay; legacy remains default. Any other `FIREWALL_DAEMON` value fails the build (the Portmaster spike was removed) |
 | `97-vm-gate-ssh.sh` | `VM_GATE_SSH=1` (off by default, `:latest` unaffected): enables `sshd.socket` so VM-gate testing (`just run-vm-ssh`) can SSH in instead of needing a GUI console. `build-snitchwatch-system-vm` already passes this build-arg |
-| `98-rebrand-motd.sh` | overwrites the identity fields (`image-name`/`image-vendor`/`image-ref`/`image-tag`/`image-branch`) in `/usr/share/ublue-os/image-info.json` from the upstream base's own identity to `bazzite-tower`'s — the login MOTD template reads this file directly, so left unmodified it always claims the machine is running the upstream base image. `image-tag`/`image-branch` come from the `IMAGE_TAG` build-arg (Containerfile `ARG IMAGE_TAG=latest`, CI passes `latest`/`latest-kernel`/`snitchwatch-system` per matrix leg — a `:latest-kernel` machine's MOTD would otherwise wrongly claim `:latest`) |
+| `98-rebrand-motd.sh` | overwrites the identity fields (`image-name`/`image-vendor`/`image-ref`/`image-tag`/`image-branch`) in `/usr/share/ublue-os/image-info.json` from the upstream base's own identity to `bazzite-tower`'s — the login MOTD template reads this file directly, so left unmodified it always claims the machine is running the upstream base image. `image-tag`/`image-branch` come from the `IMAGE_TAG` build-arg (Containerfile `ARG IMAGE_TAG=latest`, CI passes `snitchwatch-system` for both verify legs, matching the published tag, so the MOTD assertion is exercised) |
 | `99-cleanup.sh` | `dnf clean all` |
 
 `FIREWALL_DAEMON`, `SNITCHWATCH_BRIDGE` and `VM_GATE_SSH` reach `95-firewall.sh`/`97-vm-gate-ssh.sh`
@@ -206,7 +206,7 @@ NFQUEUE is available. Rootless container checks cannot replace the VM gate.
 Legacy builds retain upstream RPM extraction of the daemon and incur no native snitchwatch compilation (no scanner, bridge, daemon or snitchwatch checkout); only the per-kernel eBPF modules are built.
 eBPF objects (`opensnitch.o`, `opensnitch-procs.o`, `opensnitch-dns.o`; the
 native Go executable does not embed them): both profiles ship objects compiled at
-image build. Legacy (the safe-pin and latest-kernel variants) builds them from OpenSnitch v1.8.0
+image build. Legacy (the Containerfile default; no PR verify leg builds it) builds them from OpenSnitch v1.8.0
 (b404c4c6, `ebpf_prog` tree sha256 39512718…, fetched by the `ebpf-legacy-*` stages) because
 its daemon is the upstream v1.8.0 release RPM: pairing is enforced by a reviewed
 version-to-commit table in `snitchwatch-system-ebpf.py` plus the RPM pin in the pins
@@ -229,9 +229,8 @@ kernel's `config`, and every on-disk object hash matches (legacy: also unless th
 commit and it records the pinned 1.8.0 daemon RPM (name, version, release, sha256) and the pinned tree sha; the helper does not verify the RPM itself, `check-rpm` at build time is the binding); smoke repeats these with `jq`/`sha256sum`. This is not proof that probes load on the running
 kernel; the daemon falls back to `/proc` silently, so `ProcMonitorMethod: ebpf` is judged by `bazzite-tower-opensnitch-ebpf-check --runtime` (in readiness and `tower-health`).
 Failure modes (deliberate, fail-closed; there is no degrade path): every legacy
-image (`:latest`, `:latest-kernel`, safe-pin) now FAILS the build when its base
-lacks a `kernel-devel` matching its `kernel-core` (the `ebpf-kernel` stage
-refuses), so a base repin PR is exposed to this and is expected to fail loudly
+build FAILS when its base lacks a `kernel-devel` matching its `kernel-core`
+(the `ebpf-kernel` stage refuses), so a base repin PR is exposed to this and is expected to fail loudly
 rather than ship stale objects. Offline tests: `tests/test-snitchwatch-ebpf.py` (guard fixtures, pins, tree hash,
 header tar, handoff/compare, manifest, image check) and
 `tests/test-snitchwatch-ebpf-legacy.py` (legacy pins/pairing, RPM pin and query

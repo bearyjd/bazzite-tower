@@ -513,6 +513,22 @@ upd_staged
 upd_finalize
 echo "  WARN = lost or stalled update evidence (visibility only, nothing was changed); UNKNOWN = not determinable here."
 
+# Suspend blocker: a running fuse-overlayfs daemon is frozen with user.slice and blocks any
+# container process in fuse_getxattr. Match /proc/<pid>/comm exactly (never cmdlines, which
+# hold paths); unreadable entries are skipped. Silent when none run. Needs no root.
+fuse_count=0
+for fuse_comm in "${bc_root}"/proc/[0-9]*/comm; do
+    [[ -f "$fuse_comm" ]] || continue
+    fuse_name=""
+    read -r fuse_name <"$fuse_comm" 2>/dev/null || true
+    if [[ "$fuse_name" == "fuse-overlayfs" ]]; then fuse_count=$((fuse_count + 1)); fi
+done
+if (( fuse_count > 0 )); then
+    echo
+    echo "== Suspend blockers (observation only) =="
+    echo "  WARN fuse-overlayfs running ($fuse_count): suspend can fail to freeze; stop containers in the fuse-overlayfs podman store or move them to native overlay (see docs/RUNBOOK.md suspend section)"
+fi
+
 if "$diagnostics"; then
     echo
     echo "== Bounded fresh-boot / resume excerpts (current boot only) =="

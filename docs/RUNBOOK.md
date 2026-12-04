@@ -1524,6 +1524,51 @@ This is a separate mechanism from `…/modprobe.d/btusb-no-autosuspend.conf`
 runtime-suspending the controller during active use — that guards against a
 different trigger (USB autosuspend) than a full system suspend/resume cycle.
 
+## Suspend fails with "Freezing user space processes failed" (fuse-overlayfs containers)
+
+Observed 2026-12-04 (kernel 7.3.5, btrfs). Not an image or i915 fault.
+
+**Symptom.** Suspend aborts. The kernel log shows `PM: suspend entry (s2idle)`, then
+`Freezing user space processes failed after 20.00x seconds (N tasks refusing to freeze, wq_busy=0)`.
+The blocked tasks (container-spawned `git`, `python3`, `node`, `env`) sit in `D` state with
+`fuse_getxattr`, `fuse_permission` and `request_wait_answer` in their stacks. `systemd-sleep` then logs
+`Failed to freeze unit user.slice: Connection timed out` and
+`Failed to put system to sleep. System resumed again: Invalid argument`.
+
+**Ruled out.** i915 (no `cx0`/`flip_done` errors); the flatpak document portal (it kept running with
+the same PID, unlike the case in "Testing suspend/resume"); an image change (the same image `461790f4`
+on kernel 7.3.5 suspended cleanly on an earlier boot).
+
+**Cause.** Rootless podman used `fuse-overlayfs` (`mount_program=/usr/bin/fuse-overlayfs` in
+`storage.conf`). Its daemon runs in `user.slice`. systemd freezes `user.slice`, daemon included, and any
+container process that starts at that moment blocks on the frozen FUSE daemon, so the kernel cannot freeze it.
+
+**Evidence (small samples, not a proof of a zero failure rate).** On one boot, 7 of 8 suspends failed
+while a fuse-overlayfs container ran; stopping the container made suspend work. With native rootless
+overlay (no `mount_program`, kernel overlay on btrfs) and a stress loop spawning `env`/`ls`/`cat` in the
+container, 3 of 3 suspends passed with no `fuse-overlayfs` process.
+
+```bash
+# Before suspend: must print nothing
+ps -eo pid,args | grep "[f]use-overlayfs"
+# Right after a failed suspend: blocked tasks, then the freeze result
+ps -eo pid,ppid,stat,wchan:32,cmd | awk '$3 ~ /^D/'
+journalctl -b 0 -k -g 'task:' --since -3min
+journalctl -b 0 -k -g 'Freezing user space processes (failed|completed)'
+```
+
+**Workaround.** Stop containers in the fuse-overlayfs store before suspending (`podman stop <name>`).
+Quit any app holding an exec session first (for example Claude Desktop).
+
+**Fix.** Use a separate native-overlay podman store. Point `CONTAINERS_STORAGE_CONF` at a `storage.conf`
+with `driver = "overlay"`, no `mount_program`, and a `graphroot`/`runroot` different from the old store,
+then recreate the containers there. This is user config under `~/.config/containers`, not part of the
+image. The old store stays untouched for rollback. Rootless native overlay needs kernel >= 5.13
+(`userxattr`); verified on this host (kernel 7.3.5, btrfs).
+
+**Unverified / planned.** Only the samples above back the fix. `ujust tower-health` warning when a
+`fuse-overlayfs` process runs is planned (separate PR, not on `origin/main` yet).
+
 ## Freezes with no kernel trace (i915 GuC / stall detector)
 
 Some stalls on this machine leave **no kernel message at all**. The soft-lockup

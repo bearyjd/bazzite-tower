@@ -27,7 +27,7 @@ The exact system release baseline is
 `sha256:3f9a0d238e69917a33a23710a53963e70b64526cc8e44f9d24787944dcca1f27`.
 `ci/base-refresh.py` verifies its repository-key signature before the exception;
 old/arbitrary digests need destination-bound signed refresh provenance, and a
-missing system tag always fails closed. The legacy run2 recovery is unchanged.
+missing system tag always fails closed.
 
 The candidate `Containerfile` default pin is the digest in `ARG BASE_IMAGE` (read it
 there; this map deliberately does not copy it, it changes with every bump).

@@ -11,13 +11,6 @@
   "sourceTree": "9e451fe9b6b1b4fa26ccb00591d04cc3b5cc1a8b",
   "sourceCreated": "2026-12-04T03:34:45Z",
   "profiles": {
-    "legacy": {
-      "imageTag": "latest",
-      "channels": [
-        "stable",
-        "latest"
-      ]
-    },
     "system": {
       "imageTag": "snitchwatch-system",
       "channels": [
@@ -26,13 +19,6 @@
     }
   },
   "bootstrap": {
-    "legacy": {
-      "allowMissing": true,
-      "digest": null,
-      "runNumber": "2",
-      "failedRunId": "40062419690",
-      "failedHead": "d8407c60f74ceafbcbc2e333198c9fd23ce4e260"
-    },
     "system": {
       "allowMissing": false,
       "digest": "sha256:3f9a0d238e69917a33a23710a53963e70b64526cc8e44f9d24787944dcca1f27"

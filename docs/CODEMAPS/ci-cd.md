@@ -10,7 +10,7 @@ Workflows, highlighted test scripts and the base-change diff filter. Full failur
 | Workflow | Triggers | Flow | Issue label |
 |---|---|---|---|
 | `build.yml` | PR only (no push/schedule/dispatch; weekly :latest-kernel build retired) | PR-only **verify** has two contexts (`snitchwatch-system` on the Containerfile pin, `system-stable` on upstream `:stable`, both system profile), credential-free actual-head checkout/tree proof and local smoke/runtime checks. PR-only **source-gates** runs the source-safety step once, in parallel with the builds; the required `Verify image (...)` contexts (`verify-required`) need both it and `verify`, so none passes without the gate. No release/notify job: build.yml publishes nothing (`base-refresh.yml` publishes `:snitchwatch-system`). source-gates fetches the policy `sourceCommit` (anonymous, depth 1) before the source-safety step, for `tests/test-base-refresh.py` (3 attempts, 5 s apart; the step fails if all fail) | — |
-| `base-refresh.yml` | daily, dispatch; `main` only | policy-pinned accepted product source + fresh immutable upstream base → read-only resolve/build/validate jobs → checkout-free publisher → verified signature, SPDX, build provenance, GitHub attestation and host signature policy → recheck current main policy hash immediately before public pointers. Only the system profile runs: it moves `:snitchwatch-system`. `:stable`/`:latest` are frozen (the legacy refresh jobs were removed; policy legacy entries are inert). No per-base owner approval. resolve fetches the policy `sourceCommit` (anonymous, depth 1) before `tests/test-base-refresh.py` (3 attempts, 5 s apart); if all fail the run stops. a separate `resolve` step then runs `gh attestation verify` on the upstream digest (keyless GitHub build provenance pinned to `ublue-os/bazzite` (exact), the source branch (exact), the OIDC issuer, and a `build.yml` signer workflow that `gh` matches by prefix, not exactly; constants in `ci/base-refresh.py`; policy `upstreamVerification.mode`: `observe` records only, default; `enforce` fails closed; GH_TOKEN scoped to that step; see RUNBOOK "Upstream base attestation check") | — |
+| `base-refresh.yml` | daily, dispatch; `main` only | policy-pinned accepted product source + fresh immutable upstream base → read-only resolve/build/validate jobs → checkout-free publisher → verified signature, SPDX, build provenance, GitHub attestation and host signature policy → recheck current main policy hash immediately before public pointers. Only the system profile runs: it moves `:snitchwatch-system`. `:stable`/`:latest` are frozen (the legacy refresh jobs and policy legacy entries were removed). No per-base owner approval. resolve fetches the policy `sourceCommit` (anonymous, depth 1) before `tests/test-base-refresh.py` (3 attempts, 5 s apart); if all fail the run stops. a separate `resolve` step then runs `gh attestation verify` on the upstream digest (keyless GitHub build provenance pinned to `ublue-os/bazzite` (exact), the source branch (exact), the OIDC issuer, and a `build.yml` signer workflow that `gh` matches by prefix, not exactly; constants in `ci/base-refresh.py`; policy `upstreamVerification.mode`: `observe` records only, default; `enforce` fails closed; GH_TOKEN scoped to that step; see RUNBOOK "Upstream base attestation check") | — |
 | `boot-test.yml` | PR (build paths), Sun 07:00 UTC, dispatch | actual PR-head SHA checkout + head/tree proof in read-only boot job → build → `podman run --systemd=always /sbin/init` → wait running/degraded → exec `tests/boot-check.sh` | `boot-test-failure` (separate non-PR notifier only; no candidate code or checkout) |
 | `base-watch.yml` | daily 05:00 UTC, dispatch | pull `bazzite-nvidia-open:stable` → `rpm -qa` manifest → `ci/base-watch-state.sh restore` reads the last-seen manifest from the orphan `base-watch-state` branch (absent branch = first run; any other git error fails) → `ci/base-diff.py` → heads-up issue → `record` commits the manifest there only if it differs (non-force push, bounded retry; never writes main; offline test `tests/test-base-watch-state.sh` via `just test-ci`) | `base-bump` |
 | `lint.yml` | PR to main (paths: `Containerfile*`, `**.sh`, `Justfile`, itself), dispatch | **advisory** (continue-on-error): `just lint` (shellcheck) + `just lint-containerfile` (hadolint pinned by digest in the Justfile); read-only, 10 min cap |
@@ -37,12 +37,13 @@ smaller accepted-source list.
 checks against their own exact local candidates; nothing is pushed or signed here. Publication
 (push, RPM-inventory SPDX, signing, provenance) happens only in `base-refresh.yml`.
 
-`base-refresh.yml` permits missing-stable initialization only through the
-reviewed, API-verified run2/attempt1 recovery described below; other missing
-baselines hold for independently reviewed recovery. It reads `.github/base-refresh-policy.json`: both product
-profiles pin reviewed source `029240ff0b79be9c63d2d39c6a99fa9f63e57c16`.
-Legacy retains `IMAGE_TAG=latest`; system retains
-`IMAGE_TAG=snitchwatch-system`. Source SHA/tree/cleanliness and profile contracts
+`base-refresh.yml` has no missing-tag initialization: a missing channel tag
+always holds for independently reviewed recovery (the one-time run2 recovery and
+`bootstrap_failure` were removed with the legacy profile). It reads
+`.github/base-refresh-policy.json`: the single `system` profile
+(`IMAGE_TAG=snitchwatch-system`) pins reviewed source
+`029240ff0b79be9c63d2d39c6a99fa9f63e57c16`; `profiles` and `bootstrap` must equal
+exactly that one entry (a legacy entry is refused). Source SHA/tree/cleanliness and profile contracts
 are checked before the build; independent validation checks image/RPM/SPDX
 identity and actual Bazzite/kernel floors (`45.20261105` /
 `7.2.15-ogc1.1.fc45`). The Bazzite version grammar is `NN.NNNNNNNN` with an
@@ -64,7 +65,7 @@ after protected promotion, independent destination signature/SPDX checks,
 exact-head CI and independent policy review. Host runtime acceptance was not
 established; the owner authorized the CI-based release path.
 
-All four refresh artifact consumers (legacy/system validators and publishers)
+Both refresh artifact consumers (system validator and publisher)
 use SHA-pinned download-artifact v8.0.2, strict digest mismatch errors and explicit
 extraction. Each requires the completed download-path output through a quoted
 environment variable before validation/revalidation, trust setup or publication.
@@ -75,10 +76,6 @@ Refresh trust collection checks exact staged policy/key/registry bytes and activ
 key/registry copies. The active policy is an intentional merge with upstream
 rules: require reject default, exact tower signing rule and no more-specific
 tower scope, then bind its complete bytes/hash and independently re-extract it.
-The single reviewed missing-stable recovery is server run2/attempt1 only, tied to
-failed run `40062419690` at `d8407c60f74ceafbcbc2e333198c9fd23ce4e260`;
-GitHub API metadata and complete attempt-1 jobs must prove both publishers were
-skipped. Run3+, reruns, API failure and identity mismatches HOLD.
 
 Historical (r16.1): the promoter bound candidate run `40118265705` to image
 digest `sha256:3f9a0d238e69917a33a23710a53963e70b64526cc8e44f9d24787944dcca1f27`
@@ -87,7 +84,7 @@ its owner `release` environment and fixed-digest promotion are retired. Automati
 base refresh uses the policy-pinned path above; fixed-digest promotion never
 fabricated signed base-refresh provenance.
 
-All stable OCI workflows share `bazzite-tower-stable-writers` with cancellation disabled. The r13 candidate/promoter pipeline (`r13-candidate.yml`, `release.yml`, `ci/r13-candidate-data.py`, `docs/r13-publication.md`) was retired on 2026-11-27; `ci/r13-publication.py` remains as the read-only gate library imported by `ci/base-refresh.py`.
+`base-refresh.yml`, the only OCI tag writer, holds `bazzite-tower-stable-writers` with cancellation disabled; `build.yml` (PR verify only, writes no tags) uses a per-ref `verify-<ref>` group instead. The r13 candidate/promoter pipeline (`r13-candidate.yml`, `release.yml`, `ci/r13-candidate-data.py`, `docs/r13-publication.md`) was retired on 2026-11-27; `ci/r13-publication.py` remains as the read-only gate library imported by `ci/base-refresh.py`.
 
 ## Test scripts (`tests/`)
 

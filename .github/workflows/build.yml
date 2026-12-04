@@ -10,8 +10,8 @@ env:
   IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
 
 concurrency:
-  # Every stable OCI writer shares this lock.
-  group: ${{ github.event_name == 'pull_request' && format('verify-{0}', github.ref) || 'bazzite-tower-stable-writers' }}
+  # PR-verify only; build.yml writes no OCI tags. The stable-writer lock lives in base-refresh.yml.
+  group: verify-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

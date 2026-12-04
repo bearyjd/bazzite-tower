@@ -59,9 +59,8 @@ def policy(root):
     require(value['destination'] == DEST and value['upstream'] == 'ghcr.io/ublue-os/bazzite-nvidia-open' and value['upstreamTag'] == 'stable', 'policy destination/upstream substitution')
     for key in ('sourceCommit', 'sourceTree'):
         pub.hex_value(value[key], 40)
-    require(value['profiles'] == {'legacy': {'imageTag': 'latest', 'channels': ['stable', 'latest']},
-                                  'system': {'imageTag': 'snitchwatch-system', 'channels': ['snitchwatch-system']}}, 'policy profile/channel substitution')
-    require(value['bootstrap'] == {'legacy': {'allowMissing': True, 'digest': None, 'runNumber': '2', 'failedRunId': '40062419690', 'failedHead': 'd8407c60f74ceafbcbc2e333198c9fd23ce4e260'}, 'system': {'allowMissing': False, 'digest': 'sha256:3f9a0d238e69917a33a23710a53963e70b64526cc8e44f9d24787944dcca1f27'}}, 'unreviewed bootstrap exception')
+    require(value['profiles'] == {'system': {'imageTag': 'snitchwatch-system', 'channels': ['snitchwatch-system']}}, 'policy profile/channel substitution')
+    require(value['bootstrap'] == {'system': {'allowMissing': False, 'digest': 'sha256:3f9a0d238e69917a33a23710a53963e70b64526cc8e44f9d24787944dcca1f27'}}, 'unreviewed bootstrap exception')
     require(set(value['nativeSource']) == {'commit', 'tree', 'submoduleCommit'} and set(value['daemonSource']) == {'commit', 'tree'}, 'invalid native source policy')
     for identity in [*value['nativeSource'].values(), *value['daemonSource'].values()]: pub.hex_value(identity, 40)
     pub.hex_value(value['daemonPatchSha256'])
@@ -264,13 +263,12 @@ def installed_profile(image, expected, root):
             active_policy(root, raw_policy)
             result['activePolicy'] = raw_policy.decode('utf-8')
             result['activePolicySha256'] = pub.sha(raw_policy)
-            if expected == 'system':
-                for kind, binary in [('bridge', '/usr/bin/snitchwatch-bridge-cli'), ('daemon', '/usr/bin/opensnitchd')]:
-                    subprocess.run(['podman', 'cp', cid + ':/usr/share/snitchwatch/system-' + kind + '-manifest.json', str(path)], check=True)
-                    manifest = pub.decode(pub.read(path))
-                    subprocess.run(['podman', 'cp', cid + ':' + binary, str(path)], check=True)
-                    require(manifest['binary']['path'] == binary and manifest['binary']['sha256'] == pub.file_sha(path), 'installed native binary/manifest mismatch')
-                    result[kind] = manifest
+            for kind, binary in [('bridge', '/usr/bin/snitchwatch-bridge-cli'), ('daemon', '/usr/bin/opensnitchd')]:
+                subprocess.run(['podman', 'cp', cid + ':/usr/share/snitchwatch/system-' + kind + '-manifest.json', str(path)], check=True)
+                manifest = pub.decode(pub.read(path))
+                subprocess.run(['podman', 'cp', cid + ':' + binary, str(path)], check=True)
+                require(manifest['binary']['path'] == binary and manifest['binary']['sha256'] == pub.file_sha(path), 'installed native binary/manifest mismatch')
+                result[kind] = manifest
             return result
     finally:
         subprocess.run(['podman', 'rm', cid], check=True, stdout=subprocess.DEVNULL)
@@ -309,17 +307,16 @@ def validate(root, data, profile, base, version, execute=False):
     proof = evidence(p, profile, base, version, pub.image_identity(data / 'image.oci.tar'), pub.file_sha(data / 'sbom.json'), inventory_kernel(records))
     installed = pub.decode(pub.read(data / 'installed.json'))
     require(installed['profile'] == profile and installed['trust'] == {name: pub.file_sha(root / path) for name, path in TRUST.items()}, 'installed profile/trust mismatch')
-    require(set(installed) == ({'profile', 'trust', 'activePolicy', 'activePolicySha256', 'bridge', 'daemon'} if profile == 'system' else {'profile', 'trust', 'activePolicy', 'activePolicySha256'}), 'invalid installed evidence inventory')
+    require(set(installed) == {'profile', 'trust', 'activePolicy', 'activePolicySha256', 'bridge', 'daemon'}, 'invalid installed evidence inventory')
     raw_policy = installed['activePolicy'].encode('utf-8')
     require(pub.sha(raw_policy) == installed['activePolicySha256'], 'active installed policy hash mismatch')
     active_policy(root, raw_policy)
-    if profile == 'system':
-        for kind, binary in [('bridge', '/usr/bin/snitchwatch-bridge-cli'), ('daemon', '/usr/bin/opensnitchd')]:
-            manifest = installed[kind]
-            require(manifest['profile'] == 'system' and manifest['source'] == p['nativeSource' if kind == 'bridge' else 'daemonSource'], 'installed native source substitution')
-            require(manifest['binary']['path'] == binary, 'installed native binary path substitution')
-            pub.hex_value(manifest['binary']['sha256'])
-        require(installed['daemon']['patch']['sha256'] == p['daemonPatchSha256'], 'installed daemon patch substitution')
+    for kind, binary in [('bridge', '/usr/bin/snitchwatch-bridge-cli'), ('daemon', '/usr/bin/opensnitchd')]:
+        manifest = installed[kind]
+        require(manifest['profile'] == 'system' and manifest['source'] == p['nativeSource' if kind == 'bridge' else 'daemonSource'], 'installed native source substitution')
+        require(manifest['binary']['path'] == binary, 'installed native binary path substitution')
+        pub.hex_value(manifest['binary']['sha256'])
+    require(installed['daemon']['patch']['sha256'] == p['daemonPatchSha256'], 'installed daemon patch substitution')
     proof['installedSha256'] = pub.file_sha(data / 'installed.json')
     require(pub.decode(pub.read(data / 'build-provenance.json')) == proof, 'base/source/profile/provenance substitution')
     if execute:
@@ -384,40 +381,13 @@ def monotonic(p, proof, previous):
     require(kernel_version(proof['kernel']) >= kernel_version(previous['kernel']), 'kernel downgrade below signed channel baseline')
 
 
-def bootstrap_failure(p):
-    """Check the reviewed run2 recovery's immutable failed-run evidence."""
-    recovery = p['bootstrap']['legacy']
-    route = 'repos/' + p['repository'] + '/actions/runs/' + recovery['failedRunId']
-    previous = pub.decode(command('gh', 'api', route).encode())
-    expected = {'id': int(recovery['failedRunId']), 'head_sha': recovery['failedHead'],
-                'path': WORKFLOW, 'event': 'workflow_dispatch', 'head_branch': 'main',
-                'run_number': 1, 'run_attempt': 1, 'status': 'completed', 'conclusion': 'failure'}
-    require(all(previous.get(key) == value for key, value in expected.items()) and
-            previous.get('repository', {}).get('full_name') == p['repository'], 'bootstrap recovery failed-run identity/status mismatch')
-    packet = pub.decode(command('gh', 'api', route + '/attempts/1/jobs?per_page=100').encode())
-    jobs = packet.get('jobs', [])
-    require(isinstance(packet.get('total_count'), int) and 0 < packet['total_count'] <= 100 and
-            len(jobs) == packet['total_count'] and all(job.get('status') == 'completed' for job in jobs), 'bootstrap recovery incomplete job evidence')
-    publishers = [job for job in jobs if job.get('name') in {'publish-legacy', 'publish-system'}]
-    require(len(publishers) == 2 and {job['name'] for job in publishers} == {'publish-legacy', 'publish-system'} and
-            all(job.get('conclusion') == 'skipped' for job in publishers), 'bootstrap recovery publication was not conclusively skipped')
-
-
 def baseline(root, data, profile, trust_root):
     p = policy(root)
     proof = pub.decode(pub.read(data / 'build-provenance.json'))
     channel = p['profiles'][profile]['channels'][0]
     result = subprocess.run(['skopeo', 'inspect', '--raw', 'docker://' + DEST + ':' + channel], capture_output=True)
-    if result.returncode:
-        # The first-ever run failed before publication. This reviewed recovery
-        # permits exactly server run2/attempt1, with API-confirmed failed run1
-        # evidence and both publishers skipped. Later missing tags still HOLD.
-        require(p['bootstrap'][profile]['allowMissing'] and
-                os.environ.get('GITHUB_RUN_NUMBER') == p['bootstrap']['legacy']['runNumber'] and
-                os.environ.get('GITHUB_RUN_ATTEMPT') == '1' and
-                b'manifest unknown' in result.stderr.lower(), 'cannot establish signed channel baseline; reviewed missing-tag recovery requires workflow run2 and first attempt')
-        bootstrap_failure(p)
-        return
+    # A missing channel tag always HOLDs; there is no reviewed first-run recovery.
+    require(not result.returncode, 'cannot establish signed channel baseline')
     current_digest = 'sha256:' + pub.sha(result.stdout)
     image = DEST + '@' + current_digest
     subprocess.run(['timeout', '180', 'cosign', 'verify', '--key', str(trust_root / 'cosign.pub'), image], check=True, stdout=subprocess.DEVNULL)
@@ -439,7 +409,7 @@ def main():
     parser.add_argument('--control', type=Path, required=True)
     parser.add_argument('--source', type=Path)
     parser.add_argument('--data', type=Path)
-    parser.add_argument('--profile', choices=['legacy', 'system'])
+    parser.add_argument('--profile', choices=['system'])
     parser.add_argument('--base'); parser.add_argument('--version')
     parser.add_argument('--current', type=Path)
     args = parser.parse_args()

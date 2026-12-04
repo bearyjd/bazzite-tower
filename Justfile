@@ -560,11 +560,8 @@ test-ci:
     #!/usr/bin/env bash
     set -euo pipefail
     bash tests/test-base-diff.sh
-    bash tests/test-base-bump.sh
     bash tests/test-base-watch-state.sh
     bash tests/test-verify-media-source.sh
-    python3 tests/test-base-bump-guard.py
-    python3 tests/test-base-bump-workflow.py
     python3 tests/test-koji-head-check.py
 
 # Offline fixture checks with hashed inputs and retained evidence; no runtime claim.

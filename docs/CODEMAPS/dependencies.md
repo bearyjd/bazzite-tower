@@ -4,8 +4,8 @@
 
 ## Base image
 
-`ghcr.io/ublue-os/bazzite-nvidia-open`, **default pinned by digest** (bump
-automation: `base-bump.yml`) — Bazzite KDE + NVIDIA open kernel modules, F44+ — not
+`ghcr.io/ublue-os/bazzite-nvidia-open`, **default pinned by digest** (moved
+by hand in a reviewed PR) — Bazzite KDE + NVIDIA open kernel modules, F44+ — not
 `:stable`, for reproducibility. The 2026-08-28 move to it picked up the i915
 Meteor Lake s2idle-resume fix; proprietary `bazzite-nvidia` was used until
 then but forked onto a kernel track that would not get it (see

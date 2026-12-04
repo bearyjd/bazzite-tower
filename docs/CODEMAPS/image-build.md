@@ -32,7 +32,7 @@ missing system tag always fails closed. The legacy run2 recovery is unchanged.
 
 The candidate `Containerfile` default pin is the digest in `ARG BASE_IMAGE` (read it
 there; this map deliberately does not copy it, it changes with every bump).
-Weekly `base-bump.yml` PRs maintain this default; automatic refresh independently
+It is moved by hand in a reviewed PR; automatic refresh independently
 resolves its base. Neither path changes hardware tuning or proves host eBPF
 compatibility. Both profiles default to allow + ebpf (pinned `Ebpf.ModulesPath`); `proc` is the documented one-key fallback. Not shipping before owner gates A (VM load test) and C (laptop day-run).
 
@@ -230,8 +230,8 @@ kernel; the daemon falls back to `/proc` silently, so `ProcMonitorMethod: ebpf` 
 Failure modes (deliberate, fail-closed; there is no degrade path): every legacy
 image (`:latest`, `:latest-kernel`, safe-pin) now FAILS the build when its base
 lacks a `kernel-devel` matching its `kernel-core` (the `ebpf-kernel` stage
-refuses), so the weekly `base-bump.yml` PRs are exposed to this and a base-bump
-build is expected to fail loudly there rather than ship stale objects. Offline tests: `tests/test-snitchwatch-ebpf.py` (guard fixtures, pins, tree hash,
+refuses), so a base repin PR is exposed to this and is expected to fail loudly
+rather than ship stale objects. Offline tests: `tests/test-snitchwatch-ebpf.py` (guard fixtures, pins, tree hash,
 header tar, handoff/compare, manifest, image check) and
 `tests/test-snitchwatch-ebpf-legacy.py` (legacy pins/pairing, RPM pin and query
 format, the RPM pin's deliberate copies in 95-firewall.sh/ebpf.py/ebpf-check/smoke.sh agreeing with the pins, the system daemon version in smoke.sh agreeing with the daemon pins, prep source-pin, assembly output shape, wiring), and

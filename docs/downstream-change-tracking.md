@@ -193,7 +193,7 @@ Wi-Fi and virtqemud silent-runtime gap that Layer 2 can only approximate.
 > fails the job. Recording follows the issue step, so a failed issue step leaves
 > the old baseline and the next run reports the change again.
 
-**Automated bump PRs (2026-10-21).** `.github/workflows/base-bump.yml` opens a weekly PR moving the `Containerfile` digest pin to upstream `:stable` (`ci/base-bump.sh`, tested offline by `tests/test-base-bump.sh`). It requires a `BUMP_TOKEN` secret so the PR triggers `build.yml`; without it the workflow is a no-op. Merge is automatic only when `ci/base-bump-guard.py` approves (same Fedora major, kernel same-or-newer, policy floor met, and an EMPTY blast-radius package diff between the current pin and the new base; the diff comes from `ci/base-blast-diff.sh`, which pulls each digest with podman one at a time and runs `rpm -qa` like `base-watch.yml`, then `ci/base-diff.py` -- no cheaper manifest source is known since the rpm db lives inside the layers; a non-empty or uncomputable diff means `automerge=false`, and the sanitized full diff is in the PR body; expect most weekly bumps to need a human since kernel/systemd/NetworkManager usually move; the CI pull path is UNVERIFIED against the real registry, tests stub podman). Otherwise it stays manual.
+**Automated bump PRs (removed).** The weekly `base-bump.yml` workflow (and its `BUMP_TOKEN` secret, `ci/base-bump.sh`, guard and blast-diff scripts) was removed by owner decision; the pin is now bumped by hand in a reviewed PR.
 
 On each scheduled run, before/after pulling the base:
 
@@ -226,9 +226,8 @@ eyes before it has a chance to bite.
 ## 4. Strategic option: pin the base by digest (adopted)
 
 > **Decided and implemented.** The `Containerfile` default `BASE_IMAGE` is pinned
-> by digest. Bump PRs come from `.github/workflows/base-bump.yml` (see "Automated
-> bump PRs" under Layer 4), not Renovate: `renovate.json` disables that package.
-> Auto-merge is armed only when the guard passes; otherwise a human decides. The
+> by digest. Bumps are made by hand in a reviewed PR (the weekly bump automation was
+> removed); `renovate.json` disables that package. The
 > pin does not decide every build: `base-refresh.yml` resolves its own base and
 > the `latest-kernel` leg tracks the floating `:stable` tag. The original sketch,
 > written before the decision, is kept below for reference.
@@ -273,4 +272,4 @@ Layers 1–2 landed.
 - `ci/base-watch-state.sh` *(new)* — keeps the last-seen base package manifest
   (`bazzite-nvidia-open-stable.txt`) on the bot-updated `base-watch-state` branch.
 - `Containerfile` / `renovate.json` — digest pin (done) and its update
-  automation (done: `base-bump.yml` and `ci/base-bump.sh`, not Renovate).
+  automation (removed: no bump automation; Renovate disabled for it).

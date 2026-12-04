@@ -40,7 +40,7 @@ any of it.
 | `just snitchwatch-gate [args]` | Offline fixture checks with hashed inputs and retained evidence; no runtime claim |
 | `just test-docker-libvirt-forwarding` | Privileged, opt-in host check of `DOCKER-USER` rules for libvirt NAT bridges; not a CI test |
 | `just check` / `just fix` | Check / auto-format `Justfile`/`*.just` syntax |
-| `just test-ci` | Offline fixture tests for the `ci/` scripts (`ci/base-diff.py`, `ci/base-bump.sh`, `ci/base-blast-diff.sh`, `ci/base-watch-state.sh`, `ci/base-bump-guard.py`, the `base-bump.yml` PR-lookup step, `ci/verify-media-source.sh`) |
+| `just test-ci` | Offline fixture tests for the `ci/` scripts (`ci/base-diff.py`, `ci/base-watch-state.sh`, `ci/verify-media-source.sh`) |
 | `just token-report [--since YYYY-MM-DD] [--project substring] [--json]` | Read-only Claude/Codex usage aggregates from local session logs; defaults to the last seven days, text stays under 40 lines, JSON includes all groups. No message content is emitted |
 | `just clean` | Remove build artifacts (`output/`, manifests, `*_build*`) |
 
@@ -254,13 +254,9 @@ that shape for any new hardware investigation.
   local `just build`. (`build.yml`'s `latest-kernel` legs pass
   `BASE_IMAGE=...:stable` and so ignore the pin.) See
   `.agent_native/agent_roadmap.md` item 8 for why the old "is it safe yet"
-  watcher was removed. The owner stated on 2026-10-21 that the
-  i915 fix is in, so the weekly `base-bump.yml` PRs (`ci/base-bump.sh`) are
-  authorized; merge each one only when CI is green and not mid-release, and
-  still do not hand-edit the pin on a hunch. Note: the scheduled `base-bump.yml`
-  runs of 2026-10-31 through 2026-11-28 failed at the branch push with HTTP 403
-  (permission denied; read from the run logs with `gh`; no fix is recorded as of
-  2026-11-28), so bump PRs may not appear.
+  watcher was removed. The pin is moved only by a hand-written, reviewed PR
+  (the weekly base-bump automation was removed); do not hand-edit the pin on a
+  hunch.
 - **Do not run full container/VM/ISO builds speculatively** — see
   "Verification loop" above for the cheaper alternatives to try first.
 - **`docs/**` changes don't trigger an image rebuild** (`build.yml` has

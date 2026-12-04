@@ -293,9 +293,9 @@ Known-good: `18.1.18.2644` and above.
 
 ## OpenSnitch / Snitchwatch deployment status
 
-The default image selects the legacy TCP user bridge at `127.0.0.1:50051`.
-`SNITCHWATCH_BRIDGE=system` is an explicit image build opt-in and requires
-`FIREWALL_DAEMON=opensnitch`. Both profiles ship `ProcMonitorMethod: ebpf` with
+The default image selects the system profile (`SNITCHWATCH_BRIDGE=system`, which requires
+`FIREWALL_DAEMON=opensnitch`). The `legacy` profile (selectable; the frozen `:latest`/`:stable`
+lineage) uses the TCP user bridge at `127.0.0.1:50051`. Both profiles ship `ProcMonitorMethod: ebpf` with
 `Ebpf.ModulesPath` pinned to the image's per-kernel modules; `proc` is the
 documented one-key fallback (see "OpenSnitch eBPF default, the `proc` fallback"
 below). Both profiles permanently

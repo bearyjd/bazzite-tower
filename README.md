@@ -107,8 +107,9 @@ The image ships a Snitchwatch-tuned `/etc/opensnitchd/default-config.json` with 
 
 Both profiles permanently ship `DefaultAction: allow`: unanswered unruled connections use allow, so headless networking remains available. Deny enforcement is always an explicit operator opt-in, never a rollout end state. A local `DefaultAction: deny` can block every new unruled outbound connection when no decision client answers prompts. `DropWhileAsking` is not enabled by the image; explicitly opting into it can drop traffic while prompts are pending even with the allow default. Explicit firewall rules still apply.
 
-The opt-in image candidate selects `SNITCHWATCH_BRIDGE=system` with
-`FIREWALL_DAEMON=opensnitch`; the default remains `legacy`. The candidate installs
+The image selects `SNITCHWATCH_BRIDGE=system` with
+`FIREWALL_DAEMON=opensnitch` by default; `legacy` stays selectable for the frozen
+`:latest`/`:stable` lineage. The system profile installs
 the pinned native bridge version 0.1.1, system socket/service units and immutable provenance.
 The r15.1 bridge/GUI source pin is `5c969a2e21dc7f5c976e7048aa9f95e5663c7de2`;
 its native bridge, wire protocol, packaging inputs and Flatpak permissions retain

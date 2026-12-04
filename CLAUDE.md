@@ -249,10 +249,9 @@ that shape for any new hardware investigation.
   upstream regression it documents is actually fixed (check for a real fix
   commit, not just a version number moving past 7.0). This is the highest-
   consequence line in the repo. The pin decides builds that do not go through
-  base-refresh and do not pass `BASE_IMAGE`: PR verify legs without a
-  `BASE_IMAGE` arg (`safe-pin` and the `snitchwatch-system` verify leg) plus
-  local `just build`. (`build.yml`'s `latest-kernel` legs pass
-  `BASE_IMAGE=...:stable` and so ignore the pin.) See
+  base-refresh and do not pass `BASE_IMAGE`: the PR `snitchwatch-system` verify leg plus
+  local `just build`. (`build.yml`'s `system-stable` leg passes
+  `BASE_IMAGE=...:stable` and so ignores the pin.) See
   `.agent_native/agent_roadmap.md` item 8 for why the old "is it safe yet"
   watcher was removed. The pin is moved only by a hand-written, reviewed PR
   (the weekly base-bump automation was removed); do not hand-edit the pin on a

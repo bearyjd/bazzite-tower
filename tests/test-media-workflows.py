@@ -43,9 +43,9 @@ class MediaVerified(unittest.TestCase):
     def test_disk_still_verifies(self):
         self.assertIn('cosign verify --key cosign.pub', (ROOT / '.github/workflows/build-disk.yml').read_text())
 
-    def test_iso_stays_dispatch_and_schedule_only(self):
+    def test_iso_is_dispatch_only_while_media_builds_are_paused(self):
         on = ISO_DOC.get('on', ISO_DOC.get(True))
-        self.assertEqual(set(on), {'workflow_dispatch', 'schedule'})
+        self.assertEqual(set(on), {'workflow_dispatch'})
 
     def test_containerfile_has_no_mutable_default(self):
         self.assertNotRegex(code(CONTAINERFILE), r'ARG BASE_IMAGE=\S*:latest')

@@ -438,15 +438,15 @@ class RefreshTests(unittest.TestCase):
 
     def test_partial_alias_failure_has_recovery_summary(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())
-        step = next(s for s in workflow['jobs']['publish-legacy']['steps'] if s.get('name', '').startswith('Reject signed baseline'))
+        step = next(s for s in workflow['jobs']['publish-system']['steps'] if s.get('name', '').startswith('Reject signed baseline'))
         pointer = step['run'][step['run'].index('case "$PROFILE"'):]
         summary = Path(self.tmp.name) / 'summary'
-        env = {**os.environ, 'PROFILE': 'legacy', 'DEST': r.DEST, 'BASE': self.base,
+        env = {**os.environ, 'PROFILE': 'system', 'DEST': r.DEST, 'BASE': self.base,
                'RUNNER_TEMP': self.tmp.name, 'GITHUB_STEP_SUMMARY': str(summary),
                'VALIDATED_DIGEST': 'sha256:' + r.pub.sha(b'{}')}
         mock = """skopeo() {
           if [[ "$1" == inspect ]]; then printf '%s' '{}'; return; fi
-          if [[ "${@: -1}" == *:latest ]]; then return 42; fi
+          if [[ "${@: -1}" == *:snitchwatch-system ]]; then return 42; fi
           while [[ "$#" -gt 0 ]]; do
             if [[ "$1" == --digestfile ]]; then shift; printf '%s' "$VALIDATED_DIGEST" > "$1"; return; fi
             shift
@@ -456,13 +456,13 @@ class RefreshTests(unittest.TestCase):
         result = subprocess.run(['bash', '-c', 'set -euo pipefail\n' + mock + pointer], env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 42, result.stderr)
         text = summary.read_text()
-        self.assertIn('REFRESH_POINTER_FAILURE', text); self.assertIn('attempted=stable latest confirmed=stable', text)
+        self.assertIn('REFRESH_POINTER_FAILURE', text); self.assertIn('attempted=snitchwatch-system confirmed=none', text)
         self.assertIn('expected_digest=' + env['VALIDATED_DIGEST'], text); self.assertIn('Rerun', text)
         self.assertNotIn('REFRESH_PASS', text)
 
     def test_refresh_pass_source_comes_from_the_resolved_policy_not_a_literal(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())
-        for name in ('publish-legacy', 'publish-system'):
+        for name in ('publish-system',):
             with self.subTest(job=name):
                 job = workflow['jobs'][name]
                 self.assertEqual(job['env']['SOURCE'], '${{ needs.resolve.outputs.source }}')
@@ -478,7 +478,7 @@ class RefreshTests(unittest.TestCase):
 
     def test_all_refresh_consumers_require_completed_strict_artifact_download(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())
-        expected = {'validate-legacy', 'validate-system', 'publish-legacy', 'publish-system'}
+        expected = {'validate-system', 'publish-system'}
         consumers = {name for name, job in workflow['jobs'].items()
                      if any(step.get('uses', '').startswith('actions/download-artifact@') for step in job['steps'])}
         self.assertEqual(consumers, expected)
@@ -507,7 +507,7 @@ class RefreshTests(unittest.TestCase):
 
     def test_refresh_download_guards_reject_missing_wrong_and_injected_output(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())
-        for name in ['validate-legacy', 'validate-system', 'publish-legacy', 'publish-system']:
+        for name in ['validate-system', 'publish-system']:
             guard = next(step for step in workflow['jobs'][name]['steps'] if step.get('name') == 'Require completed artifact download')
             marker = Path(self.tmp.name) / 'must-not-execute'
             for value in [self.tmp.name + '/data', None, '', '/wrong', '$(touch ' + str(marker) + ')',
@@ -525,10 +525,11 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(workflow['concurrency'], {'group': 'bazzite-tower-stable-writers', 'cancel-in-progress': False})
         self.assertEqual(set(workflow['on']), {'schedule', 'workflow_dispatch'})
         self.assertIn("github.ref == 'refs/heads/main'", jobs['resolve']['if'])
-        for name in ['build', 'validate-legacy', 'validate-system']:
+        for name in ['build', 'validate-system']:
             self.assertTrue(all(value == 'read' for value in jobs[name]['permissions'].values()))
             self.assertNotIn('secrets.', json.dumps(jobs[name]))
-        for profile in ['legacy', 'system']:
+        self.assertEqual({n for n in jobs if n.endswith('-legacy')}, set())
+        for profile in ['system']:
             steps = jobs['publish-' + profile]['steps']; text = '\n'.join(s.get('run', '') for s in steps)
             self.assertFalse(any('actions/checkout@' in s.get('uses', '') for s in steps))
             self.assertIn('contents/$path?ref=$GITHUB_SHA', text)
@@ -536,7 +537,8 @@ class RefreshTests(unittest.TestCase):
             self.assertIn(' revalidate ', text); self.assertNotIn(' validate ', text)
             self.assertLess(text.index(' baseline '), text.index(' fresh '))
             self.assertLess(text.index(' fresh '), text.index('for tag in'))
-            self.assertIn('channels=(stable latest)', text)
+            self.assertIn('channels=(snitchwatch-system)', text)
+            self.assertNotIn('stable latest', text)
             attest = next(s for s in steps if s.get('name') == 'Publish GitHub build provenance for exact image digest')
             self.assertEqual(attest['with']['subject-name'], r.DEST)
 
@@ -655,7 +657,7 @@ class AcceptedSourceFetchedInCI(unittest.TestCase):
 
     def test_every_job_running_this_file_fetches_the_accepted_commit_first(self):
         callers = self.callers()
-        self.assertEqual(set(callers), {('base-refresh.yml', 'resolve'), ('build.yml', 'release'), ('build.yml', 'source-gates')})
+        self.assertEqual(set(callers), {('base-refresh.yml', 'resolve'), ('build.yml', 'source-gates')})
         for name, (earlier, runner) in callers.items():
             with self.subTest(job=name):
                 [fetch] = [s for s in earlier if s.get('name') == self.STEP]

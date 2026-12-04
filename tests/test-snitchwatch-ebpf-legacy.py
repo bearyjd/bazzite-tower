@@ -254,10 +254,10 @@ class LegacyReviewFixes(base.Workdir):
         self.assertIn('.daemonRpm.release == "%s"' % rpm['release'], branch)
         self.assertIn('.ebpfProgTreeSha256 == "%s"' % LEGACY_PIN['ebpfProgTreeSha256'], branch)
 
-    def test_this_file_runs_in_both_build_workflow_blocks_and_is_listed_for_agents(self):
+    def test_this_file_runs_in_the_build_workflow_source_gate_and_is_listed_for_agents(self):
         import yaml
         jobs = yaml.safe_load((ROOT / '.github/workflows/build.yml').read_text())['jobs']
-        for job in ('source-gates', 'release'):
+        for job in ('source-gates',):
             [step] = [s for s in jobs[job]['steps'] if s.get('name') == 'Validate source safety contracts']
             self.assertEqual(step['run'].splitlines().count('python3 tests/test-snitchwatch-ebpf-legacy.py'), 1, job)
         self.assertIn('python3 tests/test-snitchwatch-ebpf-legacy.py', (ROOT / 'AGENTS.md').read_text())

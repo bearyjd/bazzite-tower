@@ -4,25 +4,10 @@ on:
   pull_request:
     branches:
       - main
-  schedule:
-    - cron: '0 6 * * 0'  # 06:00 UTC every Sunday
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - '**/README.md'
-      - 'docs/**'
-      - 'AGENTS.md'
-      - 'CLAUDE.md'
-  workflow_dispatch:
 
 env:
-  IMAGE_DESC: "Bazzite desktop + QEMU/libvirt/Docker for ThinkPad P1"
-  IMAGE_KEYWORDS: "bootc,ublue,universal-blue,bazzite,virtualization"
-  IMAGE_LOGO_URL: "https://avatars.githubusercontent.com/u/120078124?s=200&v=4"  # Put your own image here for a fancy profile on https://artifacthub.io/!
   IMAGE_NAME: "${{ github.event.repository.name }}"  # output image name, usually same as repo name
   IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
-  DEFAULT_TAG: "latest"
 
 concurrency:
   # Every stable OCI writer shares this lock.
@@ -33,7 +18,7 @@ jobs:
   # The source safety gate runs once, in parallel with the image builds, instead
   # of serially in front of every `verify` leg (~126 s on the critical
   # snitchwatch-system leg). `verify-required` needs it, so no required context
-  # can pass without it; `release` runs the same steps inline (YAML aliases).
+  # can pass without it.
   source-gates:
     name: Validate source safety contracts (pull request)
     if: github.event_name == 'pull_request'
@@ -62,9 +47,7 @@ jobs:
       - name: Install workflow static-check dependency
         run: sudo apt-get update -qq && sudo apt-get install -y python3-yaml
 
-      # Anchored steps are defined once here and reused by `release` below.
-      - &install-just
-        name: Install just
+      - name: Install just
         env:
           JUST_VERSION: "1.40.0"
           JUST_SHA256: 181b91d0ceebe8a57723fb648ed2ce1a44d849438ce2e658339df4f8db5f1263
@@ -78,8 +61,7 @@ jobs:
 
       # The checkout is shallow; tests/test-base-refresh.py reads the policy's
       # accepted commit and fails here without it. Anonymous: the repo is public.
-      - &fetch-accepted-source
-        name: Fetch the accepted source commit
+      - name: Fetch the accepted source commit
         run: |
           set -euo pipefail
           sha="$(python3 -c 'import json;print(json.load(open(".github/base-refresh-policy.json"))["sourceCommit"])')"
@@ -91,8 +73,7 @@ jobs:
           done
           exit 1
 
-      - &validate-source-safety
-        name: Validate source safety contracts
+      - name: Validate source safety contracts
         run: |
           tests/check-supply-chain.sh
           tests/test-rpm-inventory-spdx.sh
@@ -140,7 +121,7 @@ jobs:
     permissions: {}
     strategy:
       matrix:
-        variant: [safe-pin, latest-kernel, snitchwatch-system]
+        variant: [snitchwatch-system, system-stable]
     steps:
       - name: Require the selected verification dependencies to succeed
         env:
@@ -164,12 +145,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: safe-pin
-            build_args: ""
-            tag_base: verify-safe-pin
-          - variant: latest-kernel
-            build_args: "BASE_IMAGE=ghcr.io/ublue-os/bazzite-nvidia-open:stable"
-            tag_base: verify-latest-kernel
           # Opt-in system bridge: a local, credential-free PR candidate.
           # base-refresh.yml publishes the accepted `:snitchwatch-system` target;
           # IMAGE_TAG matches it so this leg also exercises the MOTD assertion.
@@ -179,6 +154,15 @@ jobs:
               SNITCHWATCH_BRIDGE=system
               IMAGE_TAG=snitchwatch-system
             tag_base: verify-snitchwatch-system
+          # Same system profile on the upstream :stable base, so a PR also proves
+          # the next base-refresh candidate; the other leg builds on the pin.
+          - variant: system-stable
+            build_args: |
+              BASE_IMAGE=ghcr.io/ublue-os/bazzite-nvidia-open:stable
+              FIREWALL_DAEMON=opensnitch
+              SNITCHWATCH_BRIDGE=system
+              IMAGE_TAG=snitchwatch-system
+            tag_base: verify-system-stable
 
     steps:
       - name: Prepare environment
@@ -258,510 +242,3 @@ jobs:
           exit "${rc}"
         env:
           TAG_BASE: ${{ matrix.tag_base }}
-
-  release:
-    name: Release image, main only (${{ matrix.variant }})
-    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-24.04
-
-    permissions:
-      attestations: write
-      artifact-metadata: write
-      contents: read
-      packages: write
-      id-token: write
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Automatic accepted-product channels are owned by base-refresh.yml.
-          # This separate opt-in lane continues tracking the current source.
-          - variant: latest-kernel
-            build_args: |
-              BASE_IMAGE=ghcr.io/ublue-os/bazzite-nvidia-open:stable
-              IMAGE_TAG=latest-kernel
-            tag_base: latest-kernel
-            tag_prefix: "latest-kernel-"
-          # The system variant is not published here: base-refresh.yml publishes
-          # `:snitchwatch-system` from the policy-pinned source.
-
-    steps:
-      - name: Prepare environment
-        run: |
-          # Lowercase the image uri
-          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> ${GITHUB_ENV}
-          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> ${GITHUB_ENV}
-
-      # These stage versions are pinned by https://github.com/renovatebot/renovate
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      # This is optional, but if you see that your builds are way too big for the runners, you can enable this by uncommenting the following lines:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
-
-      - name: Install workflow static-check dependency
-        run: sudo apt-get update -qq && sudo apt-get install -y python3-yaml
-
-      - *install-just
-
-      - *fetch-accepted-source
-
-      - *validate-source-safety
-
-      - name: Get current date
-        id: date
-        run: |
-          # This generates a timestamp like what is defined on the ArtifactHub documentation
-          # E.G: 2022-02-08T15:38:15Z'
-          # https://artifacthub.io/docs/topics/repositories/container-images/
-          # https://linux.die.net/man/1/date
-          echo "date=$(date -u +%Y\-%m\-%d\T%H\:%M\:%S\Z)" >> $GITHUB_OUTPUT
-
-      # Image metadata for https://artifacthub.io/ - This is optional but is highly recommended so we all can get a index of all the custom images
-      # The metadata by itself is not going to do anything, you choose if you want your image to be on ArtifactHub or not.
-      - name: Image Metadata
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        id: metadata
-        with:
-          # tag_prefix is "" for the safe-pin leg, so these four lines produce
-          # exactly the pre-matrix tag strings for that leg (latest,
-          # latest.$date, $date, $sha). Every non-default leg (latest-kernel,
-          # snitchwatch-system) gets everything namespaced under its own
-          # tag_prefix so it can never collide with a safe-pin tag in the registry.
-          tags: |
-            type=raw,value=${{ matrix.tag_base }}
-            type=raw,value=${{ matrix.tag_base }}.{{date 'YYYYMMDD'}}
-            type=raw,value=${{ matrix.tag_prefix }}{{date 'YYYYMMDD'}}
-            type=sha,prefix=${{ matrix.tag_prefix }},format=short
-            type=ref,event=pr,prefix=${{ matrix.tag_prefix }}pr-
-          labels: |
-            io.artifacthub.package.readme-url=https://raw.githubusercontent.com/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}/${{ github.sha }}/README.md
-            org.opencontainers.image.created=${{ steps.date.outputs.date }}
-            org.opencontainers.image.description=${{ env.IMAGE_DESC }}
-            org.opencontainers.image.documentation=https://raw.githubusercontent.com/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}/${{ github.sha }}/README.md
-            org.opencontainers.image.source=https://github.com/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}/blob/${{ github.sha }}/Containerfile
-            org.opencontainers.image.title=${{ env.IMAGE_NAME }}
-            org.opencontainers.image.url=https://github.com/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}/tree/${{ github.sha }}
-            org.opencontainers.image.vendor=${{ github.repository_owner }}
-            org.opencontainers.image.version=${{ matrix.tag_base }}.{{date 'YYYYMMDD'}}
-            io.artifacthub.package.deprecated=false
-            io.artifacthub.package.keywords=${{ env.IMAGE_KEYWORDS }}
-            io.artifacthub.package.license=Apache-2.0
-            io.artifacthub.package.logo-url=${{ env.IMAGE_LOGO_URL }}
-            io.artifacthub.package.prerelease=false
-            containers.bootc=1
-          sep-tags: " "
-          sep-annotations: " "
-
-      - name: Build Image
-        id: build_image
-        uses: redhat-actions/buildah-build@719e3c40d8af9790c23eca13f7daa339f2867034 # v3.1.0
-        with:
-          containerfiles: |
-            ./Containerfile
-          # Postfix image name with -custom to make it a little more descriptive
-          # Syntax: https://docs.github.com/en/actions/learn-github-actions/expressions#format
-          image: ${{ env.IMAGE_NAME }}
-          tags: ${{ steps.metadata.outputs.tags }}
-          labels: ${{ steps.metadata.outputs.labels }}
-          build-args: |
-            ${{ matrix.build_args }}
-          oci: false
-          # Pinned explicitly because buildah-build v3.0.0 flipped this default
-          # from false to true. Squashing collapses the image into one layer,
-          # which is precisely what the (currently disabled) Rechunker step below
-          # exists to avoid — a single huge layer costs resumability on every
-          # `bootc upgrade` pull. Inheriting the new default would have changed
-          # published image layering silently, with no smoke-test assertion to
-          # catch it. Keep this line even if it looks redundant.
-          squash: false
-
-      # ── Promotion gate ──────────────────────────────────────────────────────
-      # Run offline assertions against the freshly built (not-yet-pushed) image.
-      # This step sits BEFORE login/push, so a failure here means the broken
-      # image is never published: the `:latest` tag the laptop tracks stays on
-      # the last-good image, and the issue-on-failure step below alerts us.
-      # Runs on PRs too (red check, no issue) so regressions surface pre-merge.
-      - name: Smoke test built image
-        run: |
-          podman run --rm -i "${IMAGE_NAME}:${TAG_BASE}" bash -s < tests/smoke.sh
-        env:
-          TAG_BASE: ${{ matrix.tag_base }}
-
-      # This is deliberately in the release job, not a separate workflow: it
-      # exercises the exact local candidate that will be promoted below. The
-      # PR-only verify job independently rebuilds and runs its own equivalent
-      # check with no registry credentials.
-      - name: Runtime test built image
-        run: |
-          set -uo pipefail
-          container="bztest-${{ matrix.variant }}"
-          cleanup() { podman rm -f "${container}" >/dev/null 2>&1 || true; }
-          trap cleanup EXIT
-
-          podman run -d --name "${container}" --privileged --systemd=always \
-            "${IMAGE_NAME}:${TAG_BASE}" /sbin/init
-
-          booted=
-          for i in $(seq 1 90); do
-            state="$(podman exec "${container}" systemctl is-system-running 2>/dev/null || true)"
-            echo "[${i}] is-system-running: ${state:-<none>}"
-            case "${state}" in
-              running|degraded) booted=1; break ;;
-            esac
-            sleep 2
-          done
-
-          if [[ -z "${booted}" ]]; then
-            echo "::error::image systemd never reached running/degraded"
-            podman exec "${container}" journalctl --no-pager -n 120 2>/dev/null || podman logs "${container}" || true
-            exit 1
-          fi
-
-          podman cp tests/boot-check.sh "${container}":/usr/local/bin/boot-check.sh
-          podman exec "${container}" chmod +x /usr/local/bin/boot-check.sh
-          set +e
-          podman exec "${container}" /usr/local/bin/boot-check.sh
-          rc=$?
-          set -e
-          podman exec "${container}" journalctl --no-pager -n 80 \
-            -u virtqemud.service -u virtqemud.socket \
-            -u bazzite-tower-wifi-backend-guard.service 2>/dev/null || true
-          exit "${rc}"
-        env:
-          TAG_BASE: ${{ matrix.tag_base }}
-
-      # Rechunk is a script that we use on Universal Blue to make sure there isnt a single huge layer when your image gets published.
-      # This does not make your image faster to download, just provides better resumability and fixes a few errors.
-      # Documentation for Rechunk is provided on their github repository at https://github.com/hhd-dev/rechunk
-      # You can enable it by uncommenting the following lines:
-      # - name: Run Rechunker
-      #   id: rechunk
-      #   uses: ublue-os/legacy-rechunk@a925083d9af7cb04b3e2a6e8c01bfa495f38b710 # v1.0.0
-      #   with:
-      #     rechunk: 'ghcr.io/ublue-os/legacy-rechunk:v1.0.0-x86_64'
-      #     ref: "localhost/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}"
-      #     prev-ref: "${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}"
-      #     skip_compression: true
-      #     version: ${{ env.CENTOS_VERSION }}
-      #     labels: ${{ steps.metadata.outputs.labels }} # Rechunk strips out all the labels during build, this needs to be reapplied here with newline separator
-
-      # This is necessary so that the podman socket can find the rechunked image on its storage
-      # - name: Load in podman and tag
-      #   run: |
-      #     IMAGE=$(podman pull ${{ steps.rechunk.outputs.ref }})
-      #     sudo rm -rf ${{ steps.rechunk.outputs.output }}
-      #     for tag in ${{ steps.metadata.outputs.tags }}; do
-      #       podman tag $IMAGE ${{ env.IMAGE_NAME }}:$tag
-      #     done
-
-      # These `if` statements are so that pull requests for your custom images do not make it publish any packages under your name without you knowing
-      # They also check if the runner is on the default branch so that things like the merge queue (if you enable it), are going to work
-      - name: Require release signing key
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        # Only a boolean reaches this step; the key itself is exposed solely to
-        # the cosign steps below, never to the image build.
-        env:
-          HAS_SIGNING_KEY: ${{ secrets.SIGNING_SECRET != '' }}
-        run: |
-          if [[ "${HAS_SIGNING_KEY}" != "true" ]]; then
-            echo "::error::SIGNING_SECRET is required to publish a release image."
-            exit 1
-          fi
-
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # Publish an unreferenced-by-users candidate first. Public tags remain on
-      # their last verified digest until every signing and attestation check
-      # below succeeds.
-      - name: Tag release candidate
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        run: podman tag "${IMAGE_NAME}:${TAG_BASE}" "${IMAGE_NAME}:${CANDIDATE_TAG}"
-        env:
-          TAG_BASE: ${{ matrix.tag_base }}
-          CANDIDATE_TAG: candidate-${{ github.run_id }}-${{ matrix.variant }}
-
-      # This is an installed-RPM inventory, not a whole-filesystem or language
-      # dependency catalog. Query the just-tested local candidate before its
-      # first push, so the later signed predicate remains bound to its digest.
-      - name: Generate SPDX installed-RPM inventory from local candidate
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        timeout-minutes: 3
-        run: |
-          set -euo pipefail
-          candidate="${IMAGE_NAME}:${CANDIDATE_TAG}"
-          inventory="${RUNNER_TEMP}/bazzite-tower-${{ matrix.variant }}.rpms.tsv"
-          sbom="${RUNNER_TEMP}/bazzite-tower-${{ matrix.variant }}.spdx.json"
-          created="$(git log -1 --format=%cI "${GITHUB_SHA}")"
-
-          podman run --rm --entrypoint /usr/bin/rpm "${candidate}" \
-            -qa --qf '%{NAME}\t%{EPOCHNUM}\t%{VERSION}\t%{RELEASE}\t%{ARCH}\n' > "${inventory}"
-          python3 ci/rpm-inventory-spdx.py --input "${inventory}" --output "${sbom}" \
-            --created "${created}"
-          test -s "${sbom}"
-          jq -e 'type == "object" and (.spdxVersion | type == "string" and startswith("SPDX-")) and (.packages | type == "array" and length > 0) and (.relationships | type == "array") and ((.relationships | length) == (.packages | length))' "${sbom}" >/dev/null
-          [[ "$(wc -l < "${inventory}")" -eq "$(jq '.packages | length' "${sbom}")" ]]
-        env:
-          CANDIDATE_TAG: candidate-${{ github.run_id }}-${{ matrix.variant }}
-
-      - name: Push candidate to GHCR
-        uses: redhat-actions/push-to-registry@94ade333c38ecc0e60e94785125d9a52ca423b37 # v3.0.0
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        id: push_candidate
-        env:
-          REGISTRY_USER: ${{ github.actor }}
-          REGISTRY_PASSWORD: ${{ github.token }}
-        with:
-          registry: ${{ env.IMAGE_REGISTRY }}
-          image: ${{ env.IMAGE_NAME }}
-          tags: candidate-${{ github.run_id }}-${{ matrix.variant }}
-          username: ${{ env.REGISTRY_USER }}
-          password: ${{ env.REGISTRY_PASSWORD }}
-
-      # Image signing is mandatory for every default-branch release. PRs never
-      # push and therefore need neither registry nor signing credentials. The
-      # image is signed by digest. Do not replace the key in place: rotation
-      # requires a staged dual-key, dual-signing transition; see RUNBOOK.md.
-      - name: Install Cosign
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        with:
-          cosign-release: 'v2.6.5'
-
-      - name: Sign container image
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        run: |
-          # Sign the immutable digest once, not each mutable tag.
-          cosign sign -y --key env://COSIGN_PRIVATE_KEY \
-            "${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
-        env:
-          DIGEST: ${{ steps.push_candidate.outputs.digest }}
-          COSIGN_EXPERIMENTAL: false
-          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
-          COSIGN_PASSWORD: ""
-
-      - name: Attach signed SBOM attestation
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        run: |
-          cosign attest -y --key env://COSIGN_PRIVATE_KEY --type spdxjson \
-            --predicate "${SBOM}" "${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
-        env:
-          DIGEST: ${{ steps.push_candidate.outputs.digest }}
-          SBOM: ${{ runner.temp }}/bazzite-tower-${{ matrix.variant }}.spdx.json
-          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
-          COSIGN_PASSWORD: ""
-
-      - name: Verify signed image and SBOM
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        # A stuck lookup must fail with a log, not hang until the job limit.
-        timeout-minutes: 10
-        run: |
-          image="${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
-          diagnose() {
-            echo "::group::diagnostics ($(date -u +%FT%TZ))"
-            cosign version 2>&1 | head -12 || true
-            curl -sS -m 10 -o /dev/null -w 'rekor http=%{http_code} t=%{time_total}s\n' https://rekor.sigstore.dev/api/v1/log || echo "rekor unreachable"
-            curl -sS -m 10 -o /dev/null -w 'ghcr http=%{http_code} t=%{time_total}s\n' "https://${IMAGE_REGISTRY}/v2/" || echo "ghcr unreachable"
-            ps -eo pid,etime,args | grep -E 'cosign|docker|skopeo|podman' | grep -v grep | cut -c1-200 || true
-            echo "::endgroup::"
-          }
-          # Bound each command so a stuck lookup reports what it was doing.
-          # stdout is discarded: cosign prints the verified payload there, and
-          # for the SBOM attestation that is the whole base64 SPDX document,
-          # which stalled the runner's log streaming (the check itself had
-          # already passed). The verification summary goes to stderr.
-          run_bounded() {
-            echo "+ $*"
-            timeout 180 "$@" >/dev/null && return 0
-            rc=$?
-            echo "::error::'$*' exited ${rc} (124 = no answer within 180 s)"
-            diagnose
-            return "${rc}"
-          }
-          run_bounded cosign verify --key cosign.pub "${image}"
-          run_bounded cosign verify-attestation --key cosign.pub --type spdxjson "${image}"
-        env:
-          DIGEST: ${{ steps.push_candidate.outputs.digest }}
-
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@9d57eef8c06cd9d6b433effeeb7a6a77b3ff94ad # main
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        with:
-          subject-name: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}
-          subject-digest: ${{ steps.push_candidate.outputs.digest }}
-          push-to-registry: true
-
-      - name: Verify GitHub provenance
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        timeout-minutes: 10
-        run: gh attestation verify "oci://${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}" --repo "${GITHUB_REPOSITORY}"
-        env:
-          DIGEST: ${{ steps.push_candidate.outputs.digest }}
-          GH_TOKEN: ${{ github.token }}
-
-      # Re-pull by the already signed remote digest before creating local public
-      # tags. Promotion therefore cannot use a mutable candidate tag or a stale
-      # local image reference.
-      - name: Prepare verified digest for promotion
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        run: |
-          set -euo pipefail
-          candidate="${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
-          podman pull "${candidate}"
-          for tag in ${TAGS}; do
-            podman tag "${candidate}" "${IMAGE_NAME}:${tag}"
-          done
-        env:
-          DIGEST: ${{ steps.push_candidate.outputs.digest }}
-          TAGS: ${{ steps.metadata.outputs.tags }}
-
-      - name: Promote verified candidate tags
-        uses: redhat-actions/push-to-registry@94ade333c38ecc0e60e94785125d9a52ca423b37 # v3.0.0
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        id: promote
-        env:
-          REGISTRY_USER: ${{ github.actor }}
-          REGISTRY_PASSWORD: ${{ github.token }}
-        with:
-          registry: ${{ env.IMAGE_REGISTRY }}
-          image: ${{ env.IMAGE_NAME }}
-          tags: ${{ steps.metadata.outputs.tags }}
-          username: ${{ env.REGISTRY_USER }}
-          password: ${{ env.REGISTRY_PASSWORD }}
-
-      - name: Verify promoted digest
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        run: |
-          [[ "${PROMOTED_DIGEST}" == "${CANDIDATE_DIGEST}" ]] || {
-            echo "::error::promotion digest ${PROMOTED_DIGEST} did not match verified candidate ${CANDIDATE_DIGEST}"
-            exit 1
-          }
-        env:
-          CANDIDATE_DIGEST: ${{ steps.push_candidate.outputs.digest }}
-          PROMOTED_DIGEST: ${{ steps.promote.outputs.digest }}
-
-  # ── Notification: open/refresh a tracking issue when a release leg's gate
-  # result isn't success ─────────────────────────────────────────────────────
-  # Deliberately a separate job (not steps in `release` gated on `failure()`)
-  # because a step guarded by `if: failure()` only runs if the JOB continues
-  # executing its own remaining steps — it does not run if that job is instead
-  # cancelled/killed mid-step (observed 2026-09-14: three release runs died
-  # partway through the SBOM step, well under any of its configured timeouts,
-  # and every subsequent step — including the `if: failure()` notifier —
-  # was skipped rather than evaluated, so no issue was ever filed for any of
-  # them). A separate job keyed on `needs: release` with `if: always()` is
-  # scheduled independently of how `release` ends, so it still runs even when
-  # a leg is cancelled outright -- confirmed empirically 2026-09-19: this
-  # repo's own `concurrency: cancel-in-progress: true` cancelled an in-flight
-  # `release` while `notify` hadn't started yet, and `notify` still ran to
-  # completion (issues #60/#61 got filed from it, then closed once the
-  # cancelled-conclusion exclusion below was added). Only misses if the
-  # workflow run is torn down before this job is even scheduled -- e.g. a
-  # manual cancel hit early enough, or a concurrency supersede that lands
-  # before `notify` gets queued at all.
-  notify:
-    name: Release gate result (main only)
-    needs: release
-    if: always() && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-24.04
-
-    permissions:
-      issues: write    # open/close a tracking issue per release leg
-      actions: read    # listJobsForWorkflowRun -- works today only because
-                        # the repo is public; explicit so it keeps working
-                        # if that ever changes
-
-    steps:
-      # PR failures already show as a red check on the PR, so this job only
-      # runs for push/schedule on the default branch (see the job `if:`
-      # above). Deduplicated by the `ci-failure-<variant>` label: comment on
-      # the existing open issue instead of opening a second one. (GitHub also
-      # emails the cron's last editor on a scheduled failure, so this is the
-      # tracked, in-repo complement to that.)
-      #
-      # Reads each leg's actual conclusion from the Actions API instead of
-      # `needs.release.result` (which collapses a matrix job into one
-      # success/failure for the whole job) so a failure in one leg cannot
-      # auto-close, or get conflated with, the other leg's tracking issue.
-      - name: Sync tracking issue per release leg
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            const { owner, repo } = context.repo;
-            const runId = context.runId;
-            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${runId}`;
-            // tag_base mirrors the `release` job's matrix, purely for the
-            // human-readable message below — not a build input, so drifting
-            // is cosmetic, not a correctness risk.
-            const TAG_BASE = { 'latest-kernel': 'latest-kernel' };
-            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
-              owner, repo, run_id: runId, per_page: 100,
-            });
-            let matched = 0;
-            for (const variant of Object.keys(TAG_BASE)) {
-              const job = jobs.find(j => j.name === `Release image, main only (${variant})`);
-              if (!job || !job.conclusion || job.conclusion === 'skipped') continue;
-              matched++;
-              // One variant's GitHub API call failing (rate limit, transient
-              // 5xx) must never abort the loop before the other variant is
-              // even looked at -- that's a second leg's failure going
-              // unreported for a reason that has nothing to do with it.
-              try {
-                const label = `ci-failure-${variant}`;
-                if (job.conclusion === 'success') {
-                  const open = await github.rest.issues.listForRepo({ owner, repo, state: 'open', labels: label });
-                  for (const issue of open.data) {
-                    await github.rest.issues.createComment({ owner, repo, issue_number: issue.number, body: `Gate is green again on \`${context.ref}\` (${runUrl}). Closing.` });
-                    await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'closed' });
-                  }
-                  continue;
-                }
-                // `cancelled` is ambiguous: it covers both a routine supersede
-                // (this repo's own `concurrency: cancel-in-progress: true`
-                // killing a stale in-progress run once a newer push lands —
-                // expected, not a failure — observed 2026-09-19, issues #60/#61)
-                // and a genuinely interrupted run. GitHub already reports the
-                // 2026-09-14 incident this job exists for (steps silently
-                // skipped past a real step failure) as `failure`, not
-                // `cancelled`, so only alert on outcomes that are unambiguously
-                // bad — a `cancelled` leg here just means "superseded or
-                // manually stopped," which the next push's own run will report
-                // on if it's still actually broken.
-                if (job.conclusion !== 'failure' && job.conclusion !== 'timed_out') continue;
-                const body = [
-                  `The **${context.workflow}** workflow's \`${variant}\` release leg finished as \`${job.conclusion}\` on \`${context.ref}\` (commit \`${context.sha.slice(0,7)}\`, event \`${context.eventName}\`).`,
-                  ``,
-                  `Run: ${runUrl}`,
-                  ``,
-                  `This usually means an upstream Bazzite change broke the build or release verification (smoke/runtime gate, signature, SBOM, or provenance) — or the job was cancelled/interrupted before finishing. The public \`:${TAG_BASE[variant]}\` tag was **not** promoted and stays on the last-good image.`,
-                  ``,
-                  `See \`docs/downstream-change-tracking.md\` for the failure model and which area each check maps to.`,
-                ].join('\n');
-                const existing = await github.rest.issues.listForRepo({ owner, repo, state: 'open', labels: label });
-                if (existing.data.length > 0) {
-                  await github.rest.issues.createComment({ owner, repo, issue_number: existing.data[0].number, body });
-                } else {
-                  await github.rest.issues.create({ owner, repo, title: `🚨 Image build/smoke gate failing (${variant})`, labels: [label], body });
-                }
-              } catch (err) {
-                core.warning(`notify: failed to sync tracking issue for variant '${variant}': ${err.message}`);
-              }
-            }
-            // A silent no-op here would defeat the whole point of this job:
-            // if neither variant's job name matched (e.g. `release`'s
-            // `name:` or matrix variants drifted out of sync with this
-            // hardcoded lookup), fail loudly instead of reporting nothing.
-            if (matched === 0) {
-              core.setFailed(`notify: found no release-leg jobs matching the expected names for variants [${Object.keys(TAG_BASE).join(', ')}] in this run — the job-name lookup is out of sync with the release job.`);
-            }

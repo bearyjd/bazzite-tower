@@ -7,13 +7,13 @@ no app runtime, database, or frontend; the "program" is a container image that
 becomes a bootable OS.
 
 **Base:** `ghcr.io/ublue-os/bazzite-nvidia-open` (KDE + NVIDIA open kernel
-modules, F44+). The published `:latest`/`:stable` base is **chosen by
+modules, F44+). The published `:snitchwatch-system` base is **chosen by
 `.github/workflows/base-refresh.yml`** (daily): it resolves upstream `:stable` to an
 immutable digest, overrides `BASE_IMAGE` in the accepted source checkout, and rejects bases
 below the floor in `.github/base-refresh-policy.json` (see README, the `stable` channel section).
 The `Containerfile` `BASE_IMAGE` digest pin is the default only for builds that bypass
-base-refresh: local `just build` and PR CI's `safe-pin` and `snitchwatch-system` verify
-legs. It is moved by hand in a reviewed PR (no bump automation). As of 2026-11-28 the
+base-refresh: local `just build` and PR CI's `snitchwatch-system` verify
+leg. It is moved by hand in a reviewed PR (no bump automation). As of 2026-11-28 the
 last change (2026-11-04) was Renovate's, made before Renovate was disabled for this image;
 this map does not track the pinned tag or kernel. The 2026-08-28 move to
 `bazzite-nvidia-open` (then tag `44.20260825`, kernel `7.2.0-ogc6.1`) picked up the i915
@@ -21,13 +21,12 @@ Meteor Lake s2idle-resume fix (kernel 7.2): the proprietary `bazzite-nvidia` had
 onto a kernel track (`ogc-lts`, 6.18.x) that would not receive it; see
 `docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-08-28.md`. Pinned
 rather than `:stable` for reproducibility in those builds.
-`bazzite-nvidia-open:stable` is also built by `build.yml` as the opt-in `:latest-kernel` tag
-(`BASE_IMAGE=...:stable` build-arg, weekly and on push to `main`) — an early-warning channel,
-not a recommendation to boot it. See the `Containerfile` header comment for the
+`bazzite-nvidia-open:stable` is also built by `build.yml` PR CI as the `system-stable` verify leg
+(`BASE_IMAGE=...:stable` build-arg) — an early-warning check, not published. `:latest`/`:stable` are frozen and `:latest-kernel` is retired. See the `Containerfile` header comment for the
 full history.
 **Publishes:** `ghcr.io/bearyjd/bazzite-tower:{latest, latest.YYYYMMDD, YYYYMMDD, <sha>}`
-(`:latest`/`:stable` and `:snitchwatch-system` are published by `base-refresh.yml`; `build.yml` publishes `latest-kernel-*` only)
-and the same shape under `latest-kernel-*` and `snitchwatch-system-*` (opt-in system bridge), cosign-signed by digest.
+(only `:snitchwatch-system` is refreshed, by `base-refresh.yml`; `:latest`/`:stable` are frozen and `build.yml` publishes nothing)
+and the same shape under `snitchwatch-system-*` (system bridge), cosign-signed by digest.
 
 ## Lifecycle (source → running OS)
 
@@ -56,8 +55,8 @@ build_files/build.d/ ─RUN────┘        │
 - `system_files/` — static content baked verbatim into the image (units, recipes, kargs, helpers)
 - `installer/` — separate payload builder for the live/installer ISO (titanoboa input)
 - `Justfile` — local build / VM / test recipes
-- `.github/workflows/build.yml` — PR verify; on `main`, gated push + sign of `:latest-kernel` only
-- `.github/workflows/base-refresh.yml` — gated push + sign of `:latest`/`:stable`, `:snitchwatch-system`
+- `.github/workflows/build.yml` — PR verify only (publishes nothing)
+- `.github/workflows/base-refresh.yml` — gated push + sign of `:snitchwatch-system` (`:latest`/`:stable` frozen)
 
 ## Application firewall boundary
 

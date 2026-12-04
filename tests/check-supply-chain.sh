@@ -79,28 +79,26 @@ assert install_config_path.read_text(encoding="utf-8").strip().endswith(
 key = public_key_path.read_text(encoding="utf-8")
 assert key.startswith("-----BEGIN PUBLIC KEY-----") and key.rstrip().endswith("-----END PUBLIC KEY-----")
 workflow = workflow_path.read_text(encoding="utf-8")
-# metadata-action emits full image references; promotion must not prefix one
-# with another registry/name pair.
-assert 'podman tag "${candidate}" "${IMAGE_NAME}:${tag}"' in workflow
-assert '- name: Verify GitHub provenance' in workflow
-assert 'gh attestation verify "oci://${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}" --repo "${GITHUB_REPOSITORY}"' in workflow
-# The attested predicate is a strict installed-RPM inventory from the exact
-# local candidate. Do not restore the unbounded whole-filesystem Syft scan,
-# archive export, or external scanner download.
-assert 'uses: anchore/sbom-action@' not in workflow
-assert 'uses: anchore/sbom-action/download-syft@' not in workflow
-assert 'podman save --format oci-archive' not in workflow
-assert 'syft/releases/download' not in workflow
-assert 'podman run --rm --entrypoint /usr/bin/rpm "${candidate}"' in workflow
-assert "-qa --qf '%{NAME}\\t%{EPOCHNUM}\\t%{VERSION}\\t%{RELEASE}\\t%{ARCH}\\n' > \"${inventory}\"" in workflow
-assert 'python3 ci/rpm-inventory-spdx.py --input "${inventory}" --output "${sbom}"' in workflow
-assert 'test -s "${sbom}"' in workflow
-assert 'startswith("SPDX-")' in workflow
-assert 'wc -l < "${inventory}"' in workflow
+refresh = (workflow_path.parent / "base-refresh.yml").read_text(encoding="utf-8")
+# build.yml is pull-request verification only since the :latest-kernel release
+# lane was retired: it must not regain any publish, sign or promote capability.
+# (The former release-step assertions on build.yml moved to base-refresh.yml,
+# which owns publication.)
+for token in ('packages: write', 'id-token: write', 'attestations: write', 'cosign sign', 'skopeo copy',
+              'Push candidate to GHCR', 'Promote verified candidate tags', 'Attach signed SBOM attestation'):
+    assert token not in workflow, token
+assert "release:" not in workflow and "notify:" not in workflow
+# The attested predicate is a strict installed-RPM inventory. Do not restore the
+# unbounded whole-filesystem Syft scan, archive export, or external scanner download.
+for text in (workflow, refresh):
+    assert 'uses: anchore/sbom-action@' not in text
+    assert 'uses: anchore/sbom-action/download-syft@' not in text
+    assert 'podman save --format oci-archive' not in text
+    assert 'syft/releases/download' not in text
+assert 'gh attestation verify' in refresh
+assert 'ci/rpm-inventory-spdx.py' in refresh and 'tests/test-rpm-inventory-spdx.sh' in refresh
+assert '- name: Sign exact digest and attest RPM SPDX and base source profile' in refresh
 assert 'tests/test-rpm-inventory-spdx.sh' in workflow
-assert 'image: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.push_candidate.outputs.digest }}' not in workflow
-assert workflow.index('- name: Generate SPDX installed-RPM inventory from local candidate') < workflow.index('- name: Push candidate to GHCR')
-assert workflow.index('- name: Attach signed SBOM attestation') < workflow.index('- name: Promote verified candidate tags')
 PY
 
 echo "Signature policy source is valid and targets ghcr.io/bearyjd/bazzite-tower."

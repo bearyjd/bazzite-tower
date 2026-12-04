@@ -351,8 +351,7 @@ removal, repin through a policy PR and restore the required contexts.
   `:stable`?
 - ISO, disk and installer: repoint to `:snitchwatch-system` (does a fresh install
   need `migrate apply`? unverified) or pause them?
-- The deprecation window (30 days suggested), and whether the frozen tags stay after
-  it (recommended).
+- Decided: the frozen `:latest`/`:stable` tags are never deleted and no cleanup job exists.
 - Should PRs gain a system-profile leg on upstream `:stable`? `base-refresh` builds
   system on `:stable`, but PRs test it only on the pin.
 

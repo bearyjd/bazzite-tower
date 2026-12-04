@@ -89,8 +89,8 @@ Never force-push (including `--force-with-lease`); to update a branch, merge mai
    `python3 tests/test-snitchwatch-image-build-daemon.py`, `tests/check-supply-chain.sh`,
    `python3 tests/test-snitchwatch-system.py`, `python3 tests/test-snitchwatch-gate.py`.
    No `just build` or podman builds; CI builds the images.
-2. PR CI on the exact head: Build + Verify for all three variants (`safe-pin`,
-   `latest-kernel`, `snitchwatch-system`), plus the boot test when it is not
+2. PR CI on the exact head: Build + Verify for both variants (`snitchwatch-system`,
+   `system-stable`), plus the boot test when it is not
    path-filtered. A merge commit's CI does not count; the candidate head is the PR head.
 3. Independent review of the PR (see Roles). Reviewers recompute hashes themselves;
    they do not trust the author's numbers.

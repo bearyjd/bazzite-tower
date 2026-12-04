@@ -12,7 +12,7 @@ name: Watch upstream base
 
 on:
   schedule:
-    - cron: '0 5 * * *'  # 05:00 UTC daily — ahead of the Sunday 06:00 build
+    - cron: '0 5 * * *'  # 05:00 UTC daily — ahead of the daily base-refresh build
   workflow_dispatch:
 
 permissions:

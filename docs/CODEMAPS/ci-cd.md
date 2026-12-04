@@ -9,8 +9,8 @@ Workflows, highlighted test scripts and the base-change diff filter. Full failur
 
 | Workflow | Triggers | Flow | Issue label |
 |---|---|---|---|
-| `build.yml` | push main (ignores README/docs/**), PR, Sun 06:00 UTC, dispatch | PR-only **verify** retains all three contexts (`safe-pin`, `latest-kernel`, `snitchwatch-system`), credential-free actual-head checkout/tree proof and local smoke/runtime checks. PR-only **source-gates** runs the source-safety step once, in parallel with the builds; the required `Verify image (...)` contexts (`verify-required`) need both it and `verify`, so none passes without the gate. Default-branch **release** publishes only opt-in `:latest-kernel` after build/test/signing/SPDX/provenance gates. A separate **notify** job reads each release leg's actual conclusion from the Actions API. source-gates and release fetch the policy `sourceCommit` (anonymous, depth 1) before the source-safety step, for `tests/test-base-refresh.py` (3 attempts, 5 s apart; the step fails if all fail) | `ci-failure-<variant>` |
-| `base-refresh.yml` | daily, dispatch; `main` only | policy-pinned accepted product source + fresh immutable upstream base → read-only resolve/build/validate jobs → checkout-free publisher → verified signature, SPDX, build provenance, GitHub attestation and host signature policy → recheck current main policy hash immediately before public pointers. Legacy moves `:stable` and compatibility `:latest`; reviewed r16.1 system moves only `:snitchwatch-system`. No per-base owner approval. resolve fetches the policy `sourceCommit` (anonymous, depth 1) before `tests/test-base-refresh.py` (3 attempts, 5 s apart); if all fail the run stops. a separate `resolve` step then runs `gh attestation verify` on the upstream digest (keyless GitHub build provenance pinned to `ublue-os/bazzite` (exact), the source branch (exact), the OIDC issuer, and a `build.yml` signer workflow that `gh` matches by prefix, not exactly; constants in `ci/base-refresh.py`; policy `upstreamVerification.mode`: `observe` records only, default; `enforce` fails closed; GH_TOKEN scoped to that step; see RUNBOOK "Upstream base attestation check") | — |
+| `build.yml` | PR only (no push/schedule/dispatch; weekly :latest-kernel build retired) | PR-only **verify** has two contexts (`snitchwatch-system` on the Containerfile pin, `system-stable` on upstream `:stable`, both system profile), credential-free actual-head checkout/tree proof and local smoke/runtime checks. PR-only **source-gates** runs the source-safety step once, in parallel with the builds; the required `Verify image (...)` contexts (`verify-required`) need both it and `verify`, so none passes without the gate. No release/notify job: build.yml publishes nothing (`base-refresh.yml` publishes `:snitchwatch-system`). source-gates fetches the policy `sourceCommit` (anonymous, depth 1) before the source-safety step, for `tests/test-base-refresh.py` (3 attempts, 5 s apart; the step fails if all fail) | — |
+| `base-refresh.yml` | daily, dispatch; `main` only | policy-pinned accepted product source + fresh immutable upstream base → read-only resolve/build/validate jobs → checkout-free publisher → verified signature, SPDX, build provenance, GitHub attestation and host signature policy → recheck current main policy hash immediately before public pointers. Only the system profile runs: it moves `:snitchwatch-system`. `:stable`/`:latest` are frozen (the legacy refresh jobs were removed; policy legacy entries are inert). No per-base owner approval. resolve fetches the policy `sourceCommit` (anonymous, depth 1) before `tests/test-base-refresh.py` (3 attempts, 5 s apart); if all fail the run stops. a separate `resolve` step then runs `gh attestation verify` on the upstream digest (keyless GitHub build provenance pinned to `ublue-os/bazzite` (exact), the source branch (exact), the OIDC issuer, and a `build.yml` signer workflow that `gh` matches by prefix, not exactly; constants in `ci/base-refresh.py`; policy `upstreamVerification.mode`: `observe` records only, default; `enforce` fails closed; GH_TOKEN scoped to that step; see RUNBOOK "Upstream base attestation check") | — |
 | `boot-test.yml` | PR (build paths), Sun 07:00 UTC, dispatch | actual PR-head SHA checkout + head/tree proof in read-only boot job → build → `podman run --systemd=always /sbin/init` → wait running/degraded → exec `tests/boot-check.sh` | `boot-test-failure` (separate non-PR notifier only; no candidate code or checkout) |
 | `base-watch.yml` | daily 05:00 UTC, dispatch | pull `bazzite-nvidia-open:stable` → `rpm -qa` manifest → `ci/base-watch-state.sh restore` reads the last-seen manifest from the orphan `base-watch-state` branch (absent branch = first run; any other git error fails) → `ci/base-diff.py` → heads-up issue → `record` commits the manifest there only if it differs (non-force push, bounded retry; never writes main; offline test `tests/test-base-watch-state.sh` via `just test-ci`) | `base-bump` |
 | `lint.yml` | PR to main (paths: `Containerfile*`, `**.sh`, `Justfile`, itself), dispatch | **advisory** (continue-on-error): `just lint` (shellcheck) + `just lint-containerfile` (hadolint pinned by digest in the Justfile); read-only, 10 min cap |
@@ -18,7 +18,7 @@ Workflows, highlighted test scripts and the base-change diff filter. Full failur
 | `build-disk.yml` | dispatch (platform amd64/arm64), PR (disk.toml path) | resolve `:latest` once to an immutable digest → verify it with `cosign.pub` → `sudo podman pull` that digest and run the digest-pinned bootc-image-builder container directly (no third-party action; `tests/test-build-disk-workflow.py` asserts this and runs in `build.yml`'s source-safety step; resets rootful storage + forces overlay first per BIB#446) → qcow2 disk image (rootfs=btrfs) → artifact or S3. anaconda-iso disabled: upstream BIB#1188 + bazzite#3418 | — |
 | `snitchwatch-daemon-patch.yml` | PR + push main (paths: `build_files/firewall/snitchwatch-system-daemon-*`, its script, itself), dispatch | `tests/test-snitchwatch-daemon-patch.sh`: pinned Fedora builder fetches the pinned, signature-verified Koji toolchain RPMs (helper `fetch` mode) plus live dependency RPMs, applies the pinned OpenSnitch patch to upstream `b404c4c` via the factory's check-source gates, then a `--network=none` container runs gofmt (patched files), `go vet` (netfilter/nftables/statistics/netlink in full; root/ui/rule/procmon without the three analyzers upstream code trips), `go test -race` on root/netfilter/nftables/statistics/netlink/procmon/rule/ui (three upstream ui race failures, one rule timing flake and four upstream procmon `TestCacheEvents*` races skipped by name; upstream's privileged nftables tests skip) and a plain `go test` pass that also runs the skipped tests. The netlink tests use loopback sock_diag and fail rather than skip under `SNITCHWATCH_REQUIRE_CONFINED_TESTS`. Not required (path-filtered). No image build | — |
 | `koji-head-check.yml` | daily 04:30 UTC, dispatch | read-only (`contents: read`, no secrets/issues): `ci/koji-head-check.py` HEADs every pinned Koji `kojiPath` (16 RPMs in the three snitchwatch pin files). Exit 1 (GONE 404/410, FORBIDDEN stable 401/403, or SIZE_MISMATCH) fails the run = the alert; exit 3 (only TRANSIENT: other responses/errors, cause printed, or the 420 s deadline) passes with a `::warning::`. Offline test `tests/test-koji-head-check.py` (both `build.yml` jobs, `just test-ci`) | — |
-| `build-iso.yml` | dispatch, Sun 08:00 UTC | resolve `:latest` once to a digest and `cosign verify` it with `cosign.pub` (`ci/verify-media-source.sh`, fail closed) → `podman build installer/` payload FROM that digest only (live session + Anaconda, Fedora-signed kernel for Secure Boot) → titanoboa → bootable ISO → checksum + cosign sign-blob → artifact or S3 | `iso-failure` |
+| `build-iso.yml` | dispatch only (weekly schedule removed; media builds paused) | resolve `:latest` once to a digest and `cosign verify` it with `cosign.pub` (`ci/verify-media-source.sh`, fail closed) → `podman build installer/` payload FROM that digest only (live session + Anaconda, Fedora-signed kernel for Secure Boot) → titanoboa → bootable ISO → checksum + cosign sign-blob → artifact or S3 | `iso-failure` |
 
 The `installer/` payload + titanoboa contract is documented in
 [iso-build.md](iso-build.md). `base-watch.yml` retries the base-image pull
@@ -29,24 +29,13 @@ storage to fuse-overlayfs, which EINVALs the nested `podman pull`'s literal
 `.wh.*` whiteout writes inside the payload build container (issue #47, PR #48).
 
 **Shared steps** in `build.yml`: `Install just` and `Validate source safety
-contracts` are defined once in `source-gates` (YAML anchors, so it precedes `release`) and aliased in `release`. `verify` no longer runs them (about 126 s plus apt/just/fetch setup was serial in front of every leg; `tests/test-ci-speed.py` pins that the gate is not dropped). A gate failure now shows on the `source-gates` check within minutes, while the required contexts report after the legs finish;
-edit the test list there only. Anchors, not a local composite action: nothing new
-is read from the checkout in the signing job. They cannot cross files, so
-`lint.yml` keeps its own `Install just`; `base-refresh.yml` runs its own,
+contracts` live only in `source-gates`. `verify` does not run them (about 126 s plus apt/just/fetch setup was serial in front of every leg; `tests/test-ci-speed.py` pins that the gate is not dropped). A gate failure shows on the `source-gates` check within minutes, while the required contexts report after the legs finish;
+edit the test list there only. `lint.yml` keeps its own `Install just`; `base-refresh.yml` runs its own,
 smaller accepted-source list.
 
-**Gate ordering** in `build.yml`: both jobs build and run smoke/runtime-systemd
-checks against their own exact local candidates. Before any candidate push, the
-release job queries that immutable local tag's RPM database and creates a
-deterministic SPDX 2.3 installed-RPM inventory; it does not re-pull the
-candidate for SBOM generation. This is intentionally not a whole-filesystem or
-language-dependency catalog. It then pushes the same local candidate, signs and
-verifies the RPM-inventory SBOM against its remote digest, verifies GitHub
-provenance, and only then promotes that unchanged digest to public tags. A
-broken image therefore never advances a published variant (each tag stays
-last-good independently). The separate `notify` job opens — and later
-auto-closes — each leg's labelled tracking issue, independently of whether
-`release` finished cleanly or was cancelled/killed partway through.
+**Gate ordering** in `build.yml`: both verify legs build and run smoke/runtime-systemd
+checks against their own exact local candidates; nothing is pushed or signed here. Publication
+(push, RPM-inventory SPDX, signing, provenance) happens only in `base-refresh.yml`.
 
 `base-refresh.yml` permits missing-stable initialization only through the
 reviewed, API-verified run2/attempt1 recovery described below; other missing
@@ -167,7 +156,7 @@ ISO), `just check`/`lint`/`format`.
 
 ## OpenSnitch resource and eBPF packaging fixtures
 
-The source-contract gates in `build.yml` (the `source-gates` and `release` jobs) run
+The source-contract gates in `build.yml` (the `source-gates` job) run
 `python3 tests/test-snitchwatch-resources.py` alongside the daemon/image
 fixtures; `base-refresh.yml` does not run it. It checks interval CPU accounting using monotonic
 elapsed time, RSS/thread series, identity changes, missing/permission/timeouts,

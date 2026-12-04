@@ -129,14 +129,14 @@ class WorkflowContracts(unittest.TestCase):
                 self.assertFalse(any('checkout@' in s.get('uses', '') for s in notifier['steps']))
                 self.assertFalse(any('run' in s for s in notifier['steps']))
             else:
-                release_checkout = next(s for s in workflow['jobs']['release']['steps'] if s.get('name') == 'Checkout')
-                self.assertEqual(release_checkout['with']['ref'], '${{ github.sha }}')
+                self.assertNotIn('release', workflow['jobs'])
+                self.assertNotIn('notify', workflow['jobs'])
 
     def test_yaml_and_privilege_boundaries(self):
         # PyYAML is a local static-check convenience, not a runtime dependency.
         import yaml
         workflow = yaml.safe_load((ROOT / '.github/workflows/build.yml').read_text())
-        self.assertEqual([m['variant'] for m in workflow['jobs']['release']['strategy']['matrix']['include']], ['latest-kernel'])
+        self.assertNotIn('release', workflow['jobs'])
         self.assertFalse(workflow['concurrency']['cancel-in-progress'])
         self.assertIn('bazzite-tower-stable-writers', workflow['concurrency']['group'])
 

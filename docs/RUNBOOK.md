@@ -35,8 +35,10 @@ sudo systemctl reboot
 `:latest` (alias `:stable`) is refreshed daily (07:17 UTC) by `.github/workflows/base-refresh.yml`,
 which resolves upstream `bazzite-nvidia-open:stable` to an immutable digest and builds the
 accepted source on it (also publishing `:snitchwatch-system` for the system profile), rejecting bases below the floor in `.github/base-refresh-policy.json`.
-The `Containerfile` `BASE_IMAGE` pin does not decide this base. `build.yml` (weekly Sun 06:00 UTC
-and on push to `main`) publishes only the opt-in `:latest-kernel` channel.
+The `Containerfile` `BASE_IMAGE` pin does not decide this base. `build.yml` only verifies pull requests (no weekly or push run; `:latest-kernel` is retired).
+`:latest`/`:stable` are frozen (not refreshed; stay pullable indefinitely, never deleted, no cleanup job exists); only `:snitchwatch-system` is refreshed.
+
+**Known gap (local default vs PR checks):** the `Containerfile` still defaults to `SNITCHWATCH_BRIDGE=legacy` on the pinned base, so a local `just build`/`just smoke` builds a profile that no required PR check builds (the PR verify legs pass `SNITCHWATCH_BRIDGE=system`). `boot-test.yml` (path-filtered, not a required check) is the only other coverage. Flipping the default to `system` is a follow-up.
 
 ## Rollback (do this first when a boot goes bad)
 
@@ -53,15 +55,13 @@ sudo bootc switch --enforce-container-sigpolicy ghcr.io/bearyjd/bazzite-tower:la
 ```
 
 Tag scheme (`latest`, `latest.YYYYMMDD`, `YYYYMMDD`, `<short-sha>`):
-[README "Tags"](../README.md#tags). A second, opt-in `:latest-kernel` variant
-also exists, tracking upstream `bazzite-nvidia-open:stable`'s current kernel.
+[README "Tags"](../README.md#tags). The opt-in `:latest-kernel` variant is retired (no new builds); it formerly tracked upstream `bazzite-nvidia-open:stable`'s current kernel.
 The Meteor Lake cx0 DPLL s2idle-resume regression that once made this variant
 risky is now fixed upstream (mainline 7.2, commit `062499cc4813b5a3`) and
 `:latest` itself moved onto a kernel carrying the fix on 2026-08-28 — see
 `Containerfile`'s header comment and
 `docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-08-28.md` for the full
-chain of reasoning. `:latest-kernel` is still worth checking against that doc
-before switching, since it floats independently and could in principle regress
+chain of reasoning. Any leftover `:latest-kernel` image floats independently of the accepted channels and could in principle regress
 again on a future kernel bump.
 
 ## Health-gated rollback (greenboot) and pinning the known-good deployment
@@ -1049,8 +1049,7 @@ Then one dispatched `base-refresh.yml` run on main must show `upstream_signature
 and no warning, ideally across several days (including a digest built from a different
 trigger/ref, which `--source-ref` would reject), then a reviewed PR changes only
 `"mode": "observe"` to `"enforce"`. If upstream moves its build workflow or branch,
-`enforce` fails closed until a reviewed PR updates the constants and tests. The opt-in
-`:latest-kernel` build in `build.yml` is not covered by this check.
+`enforce` fails closed until a reviewed PR updates the constants and tests. The PR `system-stable` verify leg in `build.yml` is not covered by this check.
 
 ## Docker without silent root
 
@@ -1758,9 +1757,9 @@ Both publishers run source contracts → build → **smoke gate** → **boot che
 any push, then sign **by digest** and verify before moving public tags. A failed gate
 leaves those tags on last-good.
 
-- `base-refresh.yml` (daily) publishes `:latest`/`:stable` and `:snitchwatch-system`
-  from the policy-pinned source. It files no issue; failures show in the Actions run.
-- `build.yml` (`main`) publishes only the opt-in `:latest-kernel` channel.
+- `base-refresh.yml` (daily) publishes `:snitchwatch-system` from the policy-pinned source;
+  `:latest`/`:stable` are frozen. It files no issue; failures show in the Actions run.
+- `build.yml` verifies pull requests only; it publishes nothing.
 - PR checks: the source-safety gate runs in the `source-gates` job in parallel with the image builds ('Validate source safety contracts (pull request)'). The required `Verify image (...)` contexts need both it and the build legs, so a gate failure is visible on `source-gates` minutes in, while the required contexts report when the legs finish.
 
 Guard workflows open — and later auto-close — labelled tracking issues:
@@ -1768,7 +1767,7 @@ Guard workflows open — and later auto-close — labelled tracking issues:
 <!-- AUTO-GENERATED:ci-labels (from .github/workflows/) -->
 | Label | Workflow | Meaning |
 |---|---|---|
-| `ci-failure-<variant>` | `build.yml` | the release leg (only `latest-kernel`) failed or timed out at any stage (contracts, build, smoke, boot check, SBOM, push, signing, provenance, promotion) |
+| `ci-failure-<variant>` | (retired) | `build.yml` no longer has a release/notify job; existing issues carrying this label may be closed manually |
 | `boot-test-failure` | `boot-test.yml` | image built but misbehaved at runtime |
 | `base-bump` | `base-watch.yml` | upstream base changed a blast-radius package |
 | `iso-failure` | `build-iso.yml` | titanoboa live/installer ISO build failed |
@@ -1849,7 +1848,7 @@ use that version or check what the host actually enforces: switching with
 The repository policy uses `matchRepository`: it proves a digest was signed by
 this repository key, but it does not guarantee freshness. A registry (or a
 compromised signing process) could point `:latest` at an older, still-signed
-digest. The same holds for a swap between `:latest` and `:latest-kernel` (or
+digest. The same holds for a swap between the frozen `:latest` and `:latest-kernel` (or
 `:snitchwatch-system`), and `minimumBaseVersion`/`minimumKernel` gate CI
 publishing only, not what the host pulls. For rollback-sensitive hosts, record a reviewed image digest and switch
 to that immutable reference instead of a tag:

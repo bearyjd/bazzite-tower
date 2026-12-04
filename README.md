@@ -23,7 +23,7 @@
 </div>
 <!-- glowup:hero end -->
 
-A custom [bootc](https://github.com/bootc-dev/bootc) image derived from `ghcr.io/ublue-os/bazzite-nvidia-open`, tailored for an NVIDIA RTX-equipped desktop/laptop workstation that doubles as a virtualization host and developer machine. The published `:latest`/`:stable` base is refreshed daily by `.github/workflows/base-refresh.yml` (which also publishes `:snitchwatch-system`; the opt-in `:latest-kernel` channel is built weekly and on push to `main` by `build.yml`); images are signed with cosign and published to `ghcr.io/bearyjd/bazzite-tower`.
+A custom [bootc](https://github.com/bootc-dev/bootc) image derived from `ghcr.io/ublue-os/bazzite-nvidia-open`, tailored for an NVIDIA RTX-equipped desktop/laptop workstation that doubles as a virtualization host and developer machine. `:snitchwatch-system` is refreshed daily by `.github/workflows/base-refresh.yml`; `:latest`/`:stable` are frozen (no longer updated, never deleted, no cleanup job) and `:latest-kernel` is retired (`build.yml` only verifies pull requests); images are signed with cosign and published to `ghcr.io/bearyjd/bazzite-tower`.
 
 ## Why this exists
 
@@ -132,7 +132,7 @@ localhost/bazzite-tower snitchwatch-system-vm <unused-port>`; `VM_GATE_SSH=1`
 belongs only to this test image. Pull-request CI builds a local
 `verify-snitchwatch-system` candidate with read-only publishing permissions.
 Releases publish it as the opt-in `:snitchwatch-system` tag (see [Tags](#tags));
-`:latest` and `:latest-kernel` keep the legacy bridge. The GUI is a separate
+The frozen `:latest`/`:stable` tags keep the legacy bridge. The GUI is a separate
 per-user Flatpak and is **not** part of that image.
 
 October 4–5 disposable-VM results cover the reviewed bridge/GUI artifacts,
@@ -363,12 +363,11 @@ release path.
   in the accepted source checkout. It rejects bases below Bazzite `45.20261105`
   / kernel `7.2.15-ogc1.1.fc45` and stale policy before publication.
 
-**`latest-kernel` — opt-in development channel**
+**`latest-kernel` — retired**
 
-- `latest-kernel` / `latest-kernel.YYYYMMDD` / `latest-kernel-YYYYMMDD` / `latest-kernel-<short-sha>`
-- `build.yml` publishes this channel from current `main`, using upstream
-  `bazzite-nvidia-open:stable`. It does not move the accepted product channels.
-  Check `docs/research/i915-bug-report/` before booting it on the ThinkPad P1.
+- No longer built or published; existing `latest-kernel*` tags are left in place, unmaintained.
+- PR CI now verifies the system profile on upstream `bazzite-nvidia-open:stable` (`Verify image (system-stable)`) instead.
+- `:latest`/`:stable` are frozen: they remain signed and pullable indefinitely (no cleanup job exists, they are never deleted) but receive no updates or security fixes. Move to `:snitchwatch-system`.
 
 **`snitchwatch-system` — automatic Bazzite refresh of the r16.1 system product**
 
@@ -414,7 +413,7 @@ The open kernel modules are NVIDIA's default for Turing and newer — there's a 
 | `system_files/` | Static content copied verbatim into the image (systemd units, ujust recipes, bootc kargs) |
 | `disk_config/disk.toml` | qcow2 config for bootc-image-builder |
 | `installer/` | Live-ISO payload (live KDE session + Anaconda) built FROM bazzite-tower, fed to titanoboa by `build-iso.yml` / `just build-iso-live` |
-| `.github/workflows/build.yml` | CI: source contracts, build, **smoke and boot gates**; on `main` publishes and cosign-signs only `:latest-kernel` |
+| `.github/workflows/build.yml` | CI: source contracts, build, **smoke and boot gates**; PR verification only (no publishing; `base-refresh.yml` publishes `:snitchwatch-system`) |
 | `.github/workflows/build-disk.yml` | CI: produce a qcow2 disk image on demand (anaconda-iso disabled — upstream blockers) |
 | `.github/workflows/build-iso.yml` | CI: build a bootable, Secure-Boot live/installer ISO via titanoboa |
 | `.github/workflows/boot-test.yml` | CI: boot the image under systemd and check runtime behaviour |
@@ -455,7 +454,7 @@ The numbers are execution order, and order matters: the sysusers fixup (`40-`) h
 
 ## build.yml
 
-The [build.yml](./.github/workflows/build.yml) GitHub Actions workflow creates the custom OCI image and publishes it to the GitHub Container Registry (GHCR); here it publishes only the opt-in `:latest-kernel` channel (`base-refresh.yml` publishes the others). The image name matches the GitHub repository name. Several environment variables at the start of the workflow may be of interest to change.
+The [build.yml](./.github/workflows/build.yml) GitHub Actions workflow creates the custom OCI image and publishes it to the GitHub Container Registry (GHCR); it only verifies pull requests and publishes nothing (`base-refresh.yml` publishes `:snitchwatch-system`). The image name matches the GitHub repository name. Several environment variables at the start of the workflow may be of interest to change.
 
 # Building Disk Images
 

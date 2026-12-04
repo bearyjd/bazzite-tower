@@ -36,6 +36,9 @@ concurrency:
 
 jobs:
   build:
+    # Media builds are paused: the PR path trigger (disk.toml / this file) is inert.
+    # workflow_dispatch still runs. To resume PR-triggered builds, remove this `if`.
+    if: github.event_name != 'pull_request'
     name: Build ${{ matrix.variant }} disk image
     runs-on: ${{ (inputs.platform || 'amd64') == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     strategy:

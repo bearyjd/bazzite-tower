@@ -827,7 +827,7 @@ Operating the system candidate:
   limiting can drop lines, and journal rotation/retention drops old ones (the
   oldest line, 2026-11-04, is probably the retention boundary, not the first
   timeout ever). The daemon
-  patch with `patchSha256` `ad713d01…` gives the worker channel a one-packet
+  patch with `patchSha256` `41022147…` gives the worker channel a one-packet
   buffer, which removes the known cause (the dispatcher stuck behind busy
   workers). The timeout and its accept remain. Keeping fail-open or returning
   `NF_DROP` on that timeout is an **open owner decision**: fail-closed costs a
@@ -839,7 +839,7 @@ Operating the system candidate:
     (channel 1 is the primary queue).
   - Images whose shipped patch carries the counter
     (`sha256sum /usr/share/snitchwatch/daemon/opensnitch-shutdown-repair.patch`
-    gives `ad713d01…`, or a later repin that keeps it) also write
+    gives `41022147…`, or a later repin that keeps it) also write
     `grep 'hand-off timeouts:' /var/log/opensnitchd.log | tail -n 3`.
     Each line is warning level, so the shipped `LogLevel` 2 writes it. It gives
     one queue's total since the daemon started, and is exact where present

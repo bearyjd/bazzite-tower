@@ -14,13 +14,15 @@
 # and replace the digest below in its own PR.
 ARG BASE_IMAGE=ghcr.io/ublue-os/bazzite-nvidia-open@sha256:1afdfa96a8011ae269e8a79dc550e1024fb953f19b3a0483c6522ad4d5d1f3d1
 ARG FIREWALL_DAEMON=opensnitch
-ARG SNITCHWATCH_BRIDGE=legacy
+ARG SNITCHWATCH_BRIDGE=system
 ARG VM_GATE_SSH=0
-# Which published tag this build represents (`latest` or `latest-kernel`) --
-# purely descriptive, consumed by 98-rebrand-motd.sh so the login MOTD on a
-# :latest-kernel machine doesn't claim to be :latest. CI passes this via
-# --build-arg per matrix leg (see build.yml); does not affect what gets built.
-ARG IMAGE_TAG=latest
+# Which published tag this build represents -- descriptive, consumed by
+# 98-rebrand-motd.sh so the login MOTD names the right channel. It must match
+# the bridge profile: tests/smoke.sh requires `snitchwatch-system` when the
+# profile is `system`, and `latest`/`latest-kernel` only for `legacy`. The
+# defaults therefore change together; CI passes both via --build-arg (see
+# build.yml, base-refresh.yml). Does not affect what gets built.
+ARG IMAGE_TAG=snitchwatch-system
 
 # Allow build scripts to be referenced without being copied into the final image
 FROM scratch AS ctx

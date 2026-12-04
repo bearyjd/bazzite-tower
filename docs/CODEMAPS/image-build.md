@@ -44,7 +44,7 @@ compatibility. Both profiles default to allow + ebpf (pinned `Ebpf.ModulesPath`)
 5. `RUN --mount=bind,from=ctx … /ctx/build.sh` — modifications (caches: /var/cache, /var/log; tmpfs /tmp)
 6. `RUN bootc container lint`
 
-**Known gap:** `ARG SNITCHWATCH_BRIDGE` still defaults to `legacy` on the pin, so local `just build`/`just smoke` builds a profile that no required PR verify leg builds (both legs pass `SNITCHWATCH_BRIDGE=system`). `boot-test.yml` (path-filtered, not required) is the only other coverage. Flipping the default to `system` is a follow-up.
+**Default profile:** `ARG SNITCHWATCH_BRIDGE` defaults to `system` and `ARG IMAGE_TAG` to `snitchwatch-system` (smoke requires that tag whenever the profile is `system`), so a local `just build`/`just smoke` builds the profile the PR verify legs and `base-refresh.yml` build. `legacy` stays selectable (`--build-arg SNITCHWATCH_BRIDGE=legacy --build-arg IMAGE_TAG=latest`) for the frozen `:latest`/`:stable` lineage; no CI leg builds it. `boot-test.yml` (path-filtered, not required) builds with the defaults, so it now exercises the system profile.
 
 Before the final image: `snitchwatch-legacy` (`FROM scratch`: marker plus the per-kernel eBPF
 overlay assembled by the `ebpf-legacy-*` stages below) or the
@@ -163,9 +163,9 @@ carry, because line ranges drift and filenames do not.
 | `80-ras-microcode.sh` | dnf rasdaemon (enable); **mask `mcelog.service`**; dnf microcode_ctl (latest) |
 | `86-stall-detect.sh` | enable `bazzite-tower-stall-detect.service`: samples `CLOCK_MONOTONIC` and on a gap records which kernel workers sat in D state (the i915 GuC TLB-invalidation freeze leaves no watchdog trace) |
 | `90-power-thermal.sh` | dnf thermald (enable); enable `bazzite-tower-power-tuning.service` (balanced EPP + platform-profile). SOF audio: **no install** — bypassed via the `dsp_driver=1` karg |
-| `95-firewall.sh` | Firewall selector. Default `opensnitch`: pinned v1.8.0 RPM extraction, Snitchwatch config + enablement. `SNITCHWATCH_BRIDGE=system` opts into the pinned native bridge/system overlay; legacy remains default. Any other `FIREWALL_DAEMON` value fails the build (the Portmaster spike was removed) |
+| `95-firewall.sh` | Firewall selector. Default `opensnitch`: pinned v1.8.0 RPM extraction, Snitchwatch config + enablement. `SNITCHWATCH_BRIDGE=system` (the default) selects the pinned native bridge/system overlay; `legacy` stays selectable. Any other `FIREWALL_DAEMON` value fails the build (the Portmaster spike was removed) |
 | `97-vm-gate-ssh.sh` | `VM_GATE_SSH=1` (off by default, `:latest` unaffected): enables `sshd.socket` so VM-gate testing (`just run-vm-ssh`) can SSH in instead of needing a GUI console. `build-snitchwatch-system-vm` already passes this build-arg |
-| `98-rebrand-motd.sh` | overwrites the identity fields (`image-name`/`image-vendor`/`image-ref`/`image-tag`/`image-branch`) in `/usr/share/ublue-os/image-info.json` from the upstream base's own identity to `bazzite-tower`'s — the login MOTD template reads this file directly, so left unmodified it always claims the machine is running the upstream base image. `image-tag`/`image-branch` come from the `IMAGE_TAG` build-arg (Containerfile `ARG IMAGE_TAG=latest`, CI passes `snitchwatch-system` for both verify legs, matching the published tag, so the MOTD assertion is exercised) |
+| `98-rebrand-motd.sh` | overwrites the identity fields (`image-name`/`image-vendor`/`image-ref`/`image-tag`/`image-branch`) in `/usr/share/ublue-os/image-info.json` from the upstream base's own identity to `bazzite-tower`'s — the login MOTD template reads this file directly, so left unmodified it always claims the machine is running the upstream base image. `image-tag`/`image-branch` come from the `IMAGE_TAG` build-arg (Containerfile `ARG IMAGE_TAG=snitchwatch-system`, CI passes `snitchwatch-system` for both verify legs, matching the published tag, so the MOTD assertion is exercised) |
 | `99-cleanup.sh` | `dnf clean all` |
 
 `FIREWALL_DAEMON`, `SNITCHWATCH_BRIDGE` and `VM_GATE_SSH` reach `95-firewall.sh`/`97-vm-gate-ssh.sh`
@@ -175,8 +175,8 @@ command-prefix on the `RUN`, so the runner's shell has them and every child
 
 ## Snitchwatch image-consumer gate
 
-`SNITCHWATCH_BRIDGE=legacy` is the default and does not compile a native bridge.
-The opt-in `system` profile requires `FIREWALL_DAEMON=opensnitch` and consumes a
+`SNITCHWATCH_BRIDGE=system` is the default (with `IMAGE_TAG=snitchwatch-system`); `legacy` does not compile a native bridge.
+The `system` profile requires `FIREWALL_DAEMON=opensnitch` and consumes a
 native version 0.1.1 release built from an exact clean Git source/submodule checkout using the
 pinned Fedora 45 builder. Source, RPM toolchain inventory, licenses and binary
 identity accompany the original release artifact. The installer extracts only
@@ -206,7 +206,7 @@ NFQUEUE is available. Rootless container checks cannot replace the VM gate.
 Legacy builds retain upstream RPM extraction of the daemon and incur no native snitchwatch compilation (no scanner, bridge, daemon or snitchwatch checkout); only the per-kernel eBPF modules are built.
 eBPF objects (`opensnitch.o`, `opensnitch-procs.o`, `opensnitch-dns.o`; the
 native Go executable does not embed them): both profiles ship objects compiled at
-image build. Legacy (the Containerfile default; no PR verify leg builds it) builds them from OpenSnitch v1.8.0
+image build. Legacy (selectable, no longer the Containerfile default; no CI leg builds it) builds them from OpenSnitch v1.8.0
 (b404c4c6, `ebpf_prog` tree sha256 39512718…, fetched by the `ebpf-legacy-*` stages) because
 its daemon is the upstream v1.8.0 release RPM: pairing is enforced by a reviewed
 version-to-commit table in `snitchwatch-system-ebpf.py` plus the RPM pin in the pins

@@ -9,11 +9,8 @@
 #
 # Pinned by digest (not just tag): a tag is a mutable label at the registry, a
 # digest is a hash of the actual content -- see "Strategic option: pin the base
-# by digest" in docs/downstream-change-tracking.md. The pin is advanced weekly by
-# .github/workflows/base-bump.yml (ci/base-bump.sh), which opens a PR against
-# upstream `bazzite-nvidia-open:stable`; the smoke gate judges it and a human
-# merges. The upstream version and kernel are recorded in each bump PR. To move
-# it by hand: `skopeo inspect docker://ghcr.io/ublue-os/bazzite-nvidia-open:stable`
+# by digest" in docs/downstream-change-tracking.md. The pin is advanced by hand,
+# in its own reviewed PR (no automation): `skopeo inspect docker://ghcr.io/ublue-os/bazzite-nvidia-open:stable`
 # and replace the digest below in its own PR.
 ARG BASE_IMAGE=ghcr.io/ublue-os/bazzite-nvidia-open@sha256:1afdfa96a8011ae269e8a79dc550e1024fb953f19b3a0483c6522ad4d5d1f3d1
 ARG FIREWALL_DAEMON=opensnitch

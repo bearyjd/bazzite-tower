@@ -60,8 +60,8 @@ Feature acceptance is now only: merge the pin PR (below), then make the new
 product source the automatic-refresh source with an independently reviewed
 `.github/base-refresh-policy.json` repin. The retired candidate/promoter
 sequence is no longer available. Laptop runtime testing is not required before
-the repin (owner decision 2026-11-27). A weekly base-bump PR updates the candidate
-`Containerfile` pin; merging it does not accept features.
+the repin (owner decision 2026-11-27). The candidate
+`Containerfile` pin is moved by hand in a reviewed PR; merging it does not accept features.
 
 Automatic refresh updates registry tags sequentially. `stable` and `latest` are verified to resolve to the same digest on success, but the registry has no transaction spanning both tags. A partial transport failure reports attempted tags, confirmed tags and the expected digest in the run summary; an attempted write may have completed despite a lost response. Rerun the refresh workflow with the same reviewed policy to verify the signed baseline and repair the aliases.
 

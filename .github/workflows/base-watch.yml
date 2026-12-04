@@ -4,7 +4,7 @@
 # it against the last-seen manifest kept on the base-watch-state
 # branch, never on main (ci/base-watch-state.sh). If anything
 # in our blast radius (qemu/libvirt/NetworkManager/Docker/kernel/systemd/polkit/
-# bootc) moved, it opens or comments on a `base-bump` heads-up issue — so a risky
+# bootc) moved, it opens or comments on a `base-bump`-labelled heads-up issue — so a risky
 # upstream change gets human eyes BEFORE the next image build, even when the build
 # would still pass. The smoke gate in build.yml remains the thing that actually
 # blocks a broken image; this is purely informational.

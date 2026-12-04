@@ -55,9 +55,8 @@ class SourceGatesJob(unittest.TestCase):
     def test_gate_is_not_duplicated_serially_in_the_matrix_leg(self):
         self.assertEqual(gate_steps('verify'), [])
 
-    def test_release_still_runs_the_gate_inline_before_publishing(self):
-        [step] = gate_steps('release')
-        self.assertTrue(set(ORIGINAL_GATE) <= set(step['run'].splitlines()))
+    def test_release_job_is_retired(self):
+        self.assertNotIn('release', JOBS)
 
     def test_job_is_pull_request_only_unprivileged_and_unrelated_to_the_legs(self):
         job = JOBS['source-gates']
@@ -83,14 +82,13 @@ class SourceGatesJob(unittest.TestCase):
 
 
 class RequiredContexts(unittest.TestCase):
-    def test_required_context_names_and_matrix_are_unchanged(self):
+    def test_required_context_names_and_matrix(self):
         req = JOBS['verify-required']
         self.assertEqual(req['name'], 'Verify image (${{ matrix.variant }})')
-        self.assertEqual(req['strategy']['matrix']['variant'], ['safe-pin', 'latest-kernel', 'snitchwatch-system'])
+        self.assertEqual(req['strategy']['matrix']['variant'], ['snitchwatch-system', 'system-stable'])
         self.assertEqual(JOBS['verify']['name'], 'Build and test image (${{ matrix.variant }})')
-        self.assertEqual(JOBS['release']['name'], 'Release image, main only (${{ matrix.variant }})')
         self.assertEqual([m['variant'] for m in JOBS['verify']['strategy']['matrix']['include']],
-                         ['safe-pin', 'latest-kernel', 'snitchwatch-system'])
+                         ['snitchwatch-system', 'system-stable'])
 
     def test_required_contexts_fail_unless_the_gate_job_succeeded(self):
         req = JOBS['verify-required']

@@ -15,7 +15,8 @@
 # binaries), so the job first builds the `installer/` payload image and feeds
 # that to titanoboa — see docs/CODEMAPS/iso-build.md.
 #
-# Dispatch + weekly only — ISO builds are heavy. No pull_request trigger by design.
+# Dispatch only — ISO builds are heavy and media builds are paused (item 10: the
+# weekly schedule was removed; :latest is frozen). No pull_request trigger by design.
 name: Build live ISO
 
 on:
@@ -26,8 +27,6 @@ on:
         required: false
         default: false
         type: boolean
-  schedule:
-    - cron: '0 8 * * 0'  # 08:00 UTC Sunday — after the 06:00 image build
 
 env:
   IMAGE_NAME: "${{ github.event.repository.name }}"

@@ -44,6 +44,8 @@ compatibility. Both profiles default to allow + ebpf (pinned `Ebpf.ModulesPath`)
 5. `RUN --mount=bind,from=ctx … /ctx/build.sh` — modifications (caches: /var/cache, /var/log; tmpfs /tmp)
 6. `RUN bootc container lint`
 
+**Known gap:** `ARG SNITCHWATCH_BRIDGE` still defaults to `legacy` on the pin, so local `just build`/`just smoke` builds a profile that no required PR verify leg builds (both legs pass `SNITCHWATCH_BRIDGE=system`). `boot-test.yml` (path-filtered, not required) is the only other coverage. Flipping the default to `system` is a follow-up.
+
 Before the final image: `snitchwatch-legacy` (`FROM scratch`: marker plus the per-kernel eBPF
 overlay assembled by the `ebpf-legacy-*` stages below) or the
 opt-in system bridge, selected by `FROM snitchwatch-${SNITCHWATCH_BRIDGE} AS snitchwatch-selected`

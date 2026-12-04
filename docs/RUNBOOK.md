@@ -38,6 +38,8 @@ accepted source on it (also publishing `:snitchwatch-system` for the system prof
 The `Containerfile` `BASE_IMAGE` pin does not decide this base. `build.yml` only verifies pull requests (no weekly or push run; `:latest-kernel` is retired).
 `:latest`/`:stable` are frozen (not refreshed; stay pullable indefinitely, never deleted, no cleanup job exists); only `:snitchwatch-system` is refreshed.
 
+**Known gap (local default vs PR checks):** the `Containerfile` still defaults to `SNITCHWATCH_BRIDGE=legacy` on the pinned base, so a local `just build`/`just smoke` builds a profile that no required PR check builds (the PR verify legs pass `SNITCHWATCH_BRIDGE=system`). `boot-test.yml` (path-filtered, not a required check) is the only other coverage. Flipping the default to `system` is a follow-up.
+
 ## Rollback (do this first when a boot goes bad)
 
 ```bash

@@ -83,7 +83,9 @@ class SigningActionPins(unittest.TestCase):
             with self.subTest(action=action):
                 use = re.compile(rf'^\s*(?:-\s+)?uses:\s*{re.escape(action)}@(.*?)\s*$', re.M)
                 found = [(path.name, pin) for path in WORKFLOWS for pin in use.findall(path.read_text())]
-                self.assertGreaterEqual(len({name for name, _ in found}), 2, found)
+                # docker/login-action is used only by base-refresh.yml since build.yml's
+                # release job was retired; the others still span several workflows.
+                self.assertGreaterEqual(len({name for name, _ in found}), 1 if action == 'docker/login-action' else 2, found)
                 for name, pin in found:
                     self.assertRegex(pin, PIN, f'{name}: {action} needs a full SHA and "# vX.Y.Z"')
                 self.assertEqual(len({pin for _, pin in found}), 1, found)

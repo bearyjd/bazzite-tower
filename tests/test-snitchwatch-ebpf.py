@@ -715,10 +715,10 @@ class Wiring(unittest.TestCase):
         self.assertIn('kernelRelease', system)
         self.assertIn('sha256sum', system)
 
-    def test_tests_run_in_both_build_workflow_blocks(self):
+    def test_tests_run_in_the_build_workflow_source_gate(self):
         import yaml
         jobs = yaml.safe_load((ROOT / '.github/workflows/build.yml').read_text())['jobs']
-        for job in ('source-gates', 'release'):
+        for job in ('source-gates',):
             [step] = [s for s in jobs[job]['steps'] if s.get('name') == 'Validate source safety contracts']
             self.assertEqual(step['run'].splitlines().count('python3 tests/test-snitchwatch-ebpf.py'), 1, job)
 

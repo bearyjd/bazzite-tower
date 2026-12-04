@@ -193,7 +193,11 @@ runtime-unverified until owner gates A and C (`bazzite-tower-opensnitch-ebpf-che
 one process build per exec (ancestry is upstream's full walk), an exact
 sock_diag lookup for connected TCP with the dump as fallback, names-only
 `/proc/<pid>/fd` listing (the `/proc` pid order is upstream's), and GOMAXPROCS 4 unless `GOMAXPROCS` is set (`-workers` stays 16,
-no unit change). Separate daemon provenance binds the patch, module
+no unit change). The primary hand-off keeps upstream's fail-open 1 ms timeout,
+but the worker channel has a one-packet buffer so the dispatcher no longer sits
+behind busy workers (SW-3), and per-queue timeout totals go to
+`/var/log/opensnitchd.log` as `hand-off timeouts:` lines, at most one per queue
+per 10 s (RUNBOOK "Operating the system candidate"). Separate daemon provenance binds the patch, module
 locks, generated protocol files, Go/protoc toolchain, RPM inventory, licenses
 and actual `/usr/bin/opensnitchd` hash. Both manifests are checked by smoke
 and boot tests; the boot check verifies the running daemon executable when

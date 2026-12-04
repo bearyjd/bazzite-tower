@@ -442,8 +442,15 @@ Open items:
   workers only after UI connect, rule reload, process-monitor and DNS setup.
   Dispatch now starts with the queue. Neither r3 nor r4 produced a timeout in
   10 daemon restarts under connection load, so that window is small in
-  practice. The 1 ms accept-on-timeout still applies when all workers are
-  busy.
+  practice. The 1 ms accept-on-timeout still exists. Until the daemon patch
+  carrying the buffer (`ad713d01…`) ships, it fires when all workers are busy:
+  the dispatcher sits on the unbuffered worker channel with the held packet
+  and, once a worker takes it, is only runnable when the next packet arrives.
+  That patch gives the worker channel a one-packet buffer, so the dispatcher is back on its receive before any
+  worker takes the held packet (Go test with GOMAXPROCS 1; a short preemption
+  window remains, and no runtime measurement yet). Timeouts are counted per
+  queue in `/var/log/opensnitchd.log` (`hand-off timeouts:`); on timeout the
+  packet is still accepted unchecked (fail-open, owner decision open).
 - ~~A GUI Allow creates a destination-only rule.~~ Fixed in Snitchwatch
   `670f42c` (#44): a remembered "This host" answer now writes `list` =
   `process.path` (sensitive) AND `dest.ip`/`dest.host`; VM-confirmed on r5.

@@ -217,7 +217,7 @@ index eff9220b..4ef3ea7e 100644
  		})
  	}()
  }
-@@ -286,10 +319,100 @@ Exit:
+@@ -286,10 +319,107 @@ Exit:
  	log.Debug("worker #%d exit", id)
  }
  
@@ -269,6 +269,13 @@ index eff9220b..4ef3ea7e 100644
 +// most one line per queue per interval to the log file.
 +const handoffTimeoutLogInterval = 10 * time.Second
 +
++// What a hand-off timeout does to the packet, per queue, for the log line.
++// Compile-time constants: the line never interpolates untrusted data.
++const (
++	primaryHandoffEffect = "each packet accepted without a rule check"
++	repeatHandoffEffect  = "each packet bypassed the DefaultAction"
++)
++
 +// handoffCounter names one queue's running count of hand-off timeouts.
 +type handoffCounter struct {
 +	queue, effect string
@@ -319,7 +326,7 @@ index eff9220b..4ef3ea7e 100644
  	for i := 0; i < workers; i++ {
  		go worker(i)
  	}
-@@ -368,11 +491,57 @@ func initSystemdResolvedMonitor() {
+@@ -368,11 +498,57 @@ func initSystemdResolvedMonitor() {
  	}()
  }
  
@@ -379,7 +386,7 @@ index eff9220b..4ef3ea7e 100644
  	if resolvMonitor != nil {
  		resolvMonitor.Close()
  	}
-@@ -418,30 +587,48 @@ func onPacket(packet netfilter.Packet) {
+@@ -418,30 +594,48 @@ func onPacket(packet netfilter.Packet) {
  	}
  
  	// search a match in preloaded rules
@@ -436,7 +443,7 @@ index eff9220b..4ef3ea7e 100644
  	if r == nil {
  		// no rule matched
  		// Note that as soon as we set a verdict on a packet, the next packet in the netfilter queue
-@@ -449,37 +636,34 @@ func acceptOrDeny(packet *netfilter.Packet, con *conman.Connection) *rule.Rule {
+@@ -449,37 +643,34 @@ func acceptOrDeny(packet *netfilter.Packet, con *conman.Connection) *rule.Rule {
  
  		// send a request to the UI client if
  		// 1) connected and running and 2) we are not already asking
@@ -494,7 +501,7 @@ index eff9220b..4ef3ea7e 100644
  		}
  		packet = &pkt
  
-@@ -489,11 +673,13 @@ func acceptOrDeny(packet *netfilter.Packet, con *conman.Connection) *rule.Rule {
+@@ -489,11 +680,13 @@ func acceptOrDeny(packet *netfilter.Packet, con *conman.Connection) *rule.Rule {
  			con.DstHost = dns.HostOr(con.DstIP, con.DstHost)
  		}
  
@@ -512,7 +519,7 @@ index eff9220b..4ef3ea7e 100644
  		}
  		ok := false
  		pers := ""
-@@ -530,10 +716,12 @@ func acceptOrDeny(packet *netfilter.Packet, con *conman.Connection) *rule.Rule {
+@@ -530,10 +723,12 @@ func acceptOrDeny(packet *netfilter.Packet, con *conman.Connection) *rule.Rule {
  	}
  	if packet == nil {
  		log.Debug("Packet nil after processing rules")
@@ -526,7 +533,7 @@ index eff9220b..4ef3ea7e 100644
  		applyDefaultAction(packet, con)
  		ruleName := log.Green(r.Name)
  		log.Info("DISABLED (%s) %s %s -> %s:%d (%s)", uiClient.DefaultAction(), log.Bold(log.Green("✔")), log.Bold(con.Process.Path), log.Bold(con.To()), con.DstPort, ruleName)
-@@ -554,7 +742,27 @@ func acceptOrDeny(packet *netfilter.Packet, con *conman.Connection) *rule.Rule {
+@@ -554,7 +749,27 @@ func acceptOrDeny(packet *netfilter.Packet, con *conman.Connection) *rule.Rule {
  		log.Debug("%s %s -> %d:%s => %s:%d, mark: %x (%s)", log.Bold(log.Red("✘")), log.Bold(con.Process.Path), con.SrcPort, log.Bold(con.SrcIP.String()), log.Bold(con.To()), con.DstPort, packet.Mark, log.Red(r.Name))
  	}
  
@@ -555,7 +562,7 @@ index eff9220b..4ef3ea7e 100644
  }
  
  func main() {
-@@ -574,6 +782,7 @@ func main() {
+@@ -574,6 +789,7 @@ func main() {
  	setupLogging()
  	setupProfiling()
  	setupSignals()
@@ -563,7 +570,7 @@ index eff9220b..4ef3ea7e 100644
  
  	log.Important("Starting %s v%s", core.Name, core.Version)
  
-@@ -611,6 +820,14 @@ func main() {
+@@ -611,6 +827,14 @@ func main() {
  
  	setupWorkers()
  	setupQueues(qNum)
@@ -574,11 +581,11 @@ index eff9220b..4ef3ea7e 100644
 +	// check, so dispatch starts with the queue.
 +	dispatched := dispatchPackets(ctx.Done(), pktChan, wrkChan)
 +	startHandoffTimeoutReport(ctx.Done(),
-+		handoffCounter{"primary", "each packet accepted without a rule check", queue.HandoffTimeouts}, handoffCounter{"repeat", "each packet bypassed the DefaultAction", repeatQueue.HandoffTimeouts})
++		handoffCounter{"primary", primaryHandoffEffect, queue.HandoffTimeouts}, handoffCounter{"repeat", repeatHandoffEffect, repeatQueue.HandoffTimeouts})
  
  	// queue and firewall rules should be ready by now
  
-@@ -665,19 +882,11 @@ func main() {
+@@ -665,19 +889,11 @@ func main() {
  	initSystemdResolvedMonitor()
  
  	log.Info("Running on netfilter queue #%d ...", queueNum)
@@ -4245,7 +4252,7 @@ new file mode 100644
 index 00000000..7bbe484c
 --- /dev/null
 +++ b/daemon/packet_dispatch_test.go
-@@ -0,0 +1,302 @@
+@@ -0,0 +1,304 @@
 +package main
 +
 +import (
@@ -4413,7 +4420,7 @@ index 00000000..7bbe484c
 +// however many timeouts happen in between, and only when it moved.
 +func TestHandoffTimeoutChangesAreCountedAndRateLimited(t *testing.T) {
 +	var primary, repeat atomic.Uint64
-+	counters := []handoffCounter{{"primary", "each packet accepted without a rule check", primary.Load}, {"repeat", "each packet bypassed the DefaultAction", repeat.Load}}
++	counters := []handoffCounter{{"primary", primaryHandoffEffect, primary.Load}, {"repeat", repeatHandoffEffect, repeat.Load}}
 +	last, out := make([]uint64, len(counters)), &handoffLog{}
 +	check := func() []string {
 +		logHandoffTimeoutChanges(last, out.logf, counters)
@@ -4425,7 +4432,7 @@ index 00000000..7bbe484c
 +	for i := 0; i < 100000; i++ { // a flood between two checks
 +		primary.Add(1)
 +	}
-+	want := "hand-off timeouts: primary queue 100000 since start (each packet accepted without a rule check)"
++	want := "hand-off timeouts: primary queue 100000 since start (" + primaryHandoffEffect + ")"
 +	if lines := check(); len(lines) != 1 || lines[0] != want {
 +		t.Fatalf("flood logged %q, want exactly [%q]", lines, want)
 +	}
@@ -4435,8 +4442,10 @@ index 00000000..7bbe484c
 +	repeat.Add(1)
 +	primary.Add(2)
 +	lines := check()
-+	if len(lines) != 2 || !strings.Contains(lines[0], "primary queue 100002 ") || !strings.Contains(lines[1], "repeat queue 1 ") {
-+		t.Fatalf("running totals per queue: got %q", lines)
++	wantPrimary := "hand-off timeouts: primary queue 100002 since start (" + primaryHandoffEffect + ")"
++	wantRepeat := "hand-off timeouts: repeat queue 1 since start (" + repeatHandoffEffect + ")"
++	if len(lines) != 2 || lines[0] != wantPrimary || lines[1] != wantRepeat {
++		t.Fatalf("running totals per queue: got %q, want [%q %q]", lines, wantPrimary, wantRepeat)
 +	}
 +}
 +

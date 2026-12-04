@@ -112,7 +112,7 @@ The image selects `SNITCHWATCH_BRIDGE=system` with
 `:latest`/`:stable` lineage. A third profile, `none`
 (`SNITCHWATCH_BRIDGE=none FIREWALL_DAEMON=none`), builds plain Bazzite customizations with no
 OpenSnitch, Snitchwatch, bridge, rules, GUI, deny helpers or firewall ujust recipes. It is built
-and verified by the PR leg `Verify image (latest-stable)` only; **publishing `:latest` from it is
+and verified by the PR job `Verify image (latest-stable)` only; **publishing `:latest` from it is
 not enabled yet** (the policy and refresh workflow change come in a later PR) and `:latest` stays
 frozen until then. The system profile installs
 the pinned native bridge version 0.1.1, system socket/service units and immutable provenance.

@@ -39,6 +39,10 @@ def none_branch():
     return text[start:text.index('\nfi\n', start)]
 
 
+def system_file_paths():
+    return [p for p in SYSTEM_FILES.rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.suffix != '.pyc']
+
+
 def listed_paths():
     return set(re.findall(r'^\s+(/\S+?)(?: \\)?$', none_branch().split('rmdir')[0], re.M))
 
@@ -61,15 +65,13 @@ class ModePairing(unittest.TestCase):
 
 class DeleteList(unittest.TestCase):
     def test_delete_list_matches_a_scan_of_system_files(self):
-        scanned = {'/' + p.relative_to(SYSTEM_FILES).as_posix() for p in SYSTEM_FILES.rglob('*')
-                   if p.is_file() and re.search('snitch', p.relative_to(SYSTEM_FILES).as_posix(), re.I)}
+        scanned = {'/' + p.relative_to(SYSTEM_FILES).as_posix() for p in system_file_paths()
+                   if re.search('snitch', p.relative_to(SYSTEM_FILES).as_posix(), re.I)}
         self.assertEqual(listed_paths(), scanned)
 
     def test_content_mentions_outside_the_list_are_known(self):
         listed = listed_paths()
-        for p in SYSTEM_FILES.rglob('*'):
-            if not p.is_file():
-                continue
+        for p in system_file_paths():
             rel = p.relative_to(SYSTEM_FILES).as_posix()
             if '/' + rel in listed or rel in KEPT_IN_NONE or p == JUSTFILE:
                 continue

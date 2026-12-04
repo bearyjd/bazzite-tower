@@ -183,12 +183,16 @@ class Diagnostics(unittest.TestCase):
             output = self.health_with_marker("none\n", uid)
             self.assertIn("OpenSnitch eBPF runtime: N/A (no firewall in this image)", output)
             self.assertNotIn("UNKNOWN (needs root; run", output)
+        footer = self.health_with_marker("none\n", "1000")
+        self.assertIn("Not running as root: RAS, LUKS version and TPM2 keyslot show UNKNOWN", footer)
+        self.assertNotIn("Not running as root: RAS, OpenSnitch eBPF runtime", footer)
 
     def test_ebpf_runtime_is_unchanged_for_opensnitch_or_a_missing_marker(self):
         for content in ("opensnitch\n", None):
             output = self.health_with_marker(content, "1000")
             self.assertIn("UNKNOWN (needs root; run", output)
             self.assertNotIn("N/A (no firewall", output)
+            self.assertIn("Not running as root: RAS, OpenSnitch eBPF runtime, LUKS version", output)
 
     def test_ebpf_runtime_shows_only_the_result_line_as_root(self):
         for verdict, status in (("PASS", 0), ("WARN", 0), ("FAIL", 1)):

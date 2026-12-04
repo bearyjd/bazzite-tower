@@ -17,7 +17,7 @@ class NoPublishJobs(unittest.TestCase):
     """
 
     def test_release_and_notify_jobs_are_gone(self):
-        self.assertEqual(set(DOC['jobs']), {'source-gates', 'verify-required', 'verify'})
+        self.assertEqual(set(DOC['jobs']), {'source-gates', 'verify-required', 'verify', 'verify-latest-stable'})
 
     def test_workflow_is_pull_request_only(self):
         on = DOC.get('on', DOC.get(True))

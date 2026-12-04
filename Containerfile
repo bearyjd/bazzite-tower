@@ -19,7 +19,8 @@ ARG VM_GATE_SSH=0
 # Which published tag this build represents -- descriptive, consumed by
 # 98-rebrand-motd.sh so the login MOTD names the right channel. It must match
 # the bridge profile: tests/smoke.sh requires `snitchwatch-system` when the
-# profile is `system`, and `latest`/`latest-kernel` only for `legacy`. The
+# profile is `system`, `latest` only for `none`, and `latest`/`latest-kernel`
+# only for `legacy`. The
 # defaults therefore change together; CI passes both via --build-arg (see
 # build.yml, base-refresh.yml). Does not affect what gets built.
 ARG IMAGE_TAG=snitchwatch-system
@@ -210,7 +211,8 @@ FROM snitchwatch-${SNITCHWATCH_BRIDGE} AS snitchwatch-selected
 FROM ${BASE_IMAGE}
 
 # OpenSnitch is the only supported firewall daemon (the Portmaster spike was
-# abandoned and removed); build_files/build.d/95-firewall.sh rejects any other value.
+# abandoned and removed), or `none` (paired only with SNITCHWATCH_BRIDGE=none: no
+# firewall at all); build_files/build.d/95-firewall.sh rejects any other value.
 ARG FIREWALL_DAEMON
 ARG SNITCHWATCH_BRIDGE
 

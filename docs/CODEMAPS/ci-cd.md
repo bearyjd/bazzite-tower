@@ -42,7 +42,7 @@ always holds for independently reviewed recovery (the one-time run2 recovery and
 `bootstrap_failure` were removed with the legacy profile). It reads
 `.github/base-refresh-policy.json`: the single `system` profile
 (`IMAGE_TAG=snitchwatch-system`) pins reviewed source
-`029240ff0b79be9c63d2d39c6a99fa9f63e57c16`; `profiles` and `bootstrap` must equal
+`6561f5d301a3c55c7ff76fd9ef358cf285a20a3f`; `profiles` and `bootstrap` must equal
 exactly that one entry (a legacy entry is refused). Source SHA/tree/cleanliness and profile contracts
 are checked before the build; independent validation checks image/RPM/SPDX
 identity and actual Bazzite/kernel floors (`45.20261105` /

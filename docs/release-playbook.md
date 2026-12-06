@@ -17,7 +17,7 @@ explicit owner instruction.
 
 `base-refresh.yml` runs daily and by dispatch on `main`, without a per-base owner
 approval. `.github/base-refresh-policy.json` pins accepted product source
-`029240ff0b79be9c63d2d39c6a99fa9f63e57c16`: reviewed r16.1 system publishes only
+`6561f5d301a3c55c7ff76fd9ef358cf285a20a3f`: reviewed r16.1 system publishes only
 `:snitchwatch-system`. The legacy `:stable` and `:latest` tags are frozen and are no
 longer published. The system profile uses this exact product source.
 The workflow resolves a fresh immutable Bazzite base, enforces the

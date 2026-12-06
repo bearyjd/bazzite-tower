@@ -16,6 +16,7 @@ on:
     paths:
       - 'build_files/firewall/snitchwatch-system-daemon-*'
       - 'tests/test-snitchwatch-daemon-patch.sh'
+      - 'tests/snitchwatch-system-daemon-test*'
       - '.github/workflows/snitchwatch-daemon-patch.yml'
   push:
     branches:
@@ -23,6 +24,7 @@ on:
     paths:
       - 'build_files/firewall/snitchwatch-system-daemon-*'
       - 'tests/test-snitchwatch-daemon-patch.sh'
+      - 'tests/snitchwatch-system-daemon-test*'
       - '.github/workflows/snitchwatch-daemon-patch.yml'
   workflow_dispatch:
 

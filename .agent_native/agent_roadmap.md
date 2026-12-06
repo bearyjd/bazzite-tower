@@ -101,8 +101,8 @@ not a required gate. See `docs/CONTRIBUTING.md` "Code style".
 ## 7. Run the downstream OpenSnitch patch's tests somewhere automatic — DONE (2026-10-07)
 
 `just test-snitchwatch-daemon-patch` (`tests/test-snitchwatch-daemon-patch.sh`)
-applies `build_files/firewall/snitchwatch-system-daemon-shutdown.patch` to upstream
-`b404c4c` and runs the Go (`-race`, then plain) and C harness tests, offline in a
+applies the runtime patch and the separately pinned test patch to upstream
+`a1353848`, then runs the Go (`-race`, then plain) and C harness tests, offline in a
 `--network=none` container. CI runs it as
 `.github/workflows/snitchwatch-daemon-patch.yml` on path-filtered PRs; it is not a
 required check. Three known upstream `ui` race tests are skipped by name in the
@@ -359,11 +359,18 @@ removal, repin through a policy PR and restore the required contexts.
 
 ## 11. Split the daemon patch into runtime and test-only patches — OPEN
 
-**Problem:** `build_files/firewall/snitchwatch-system-daemon-shutdown.patch` mixes
-runtime and test code. The whole file is hash-pinned and shipped in the image, so a
-test-only edit costs a daemon pin and policy repin. **Do not simply strip the
+**Source split verification:** The shipped patch has 31 runtime files and the
+test-only patch under `tests/` has 32 Go/C test files. Applying both to the
+pinned upstream commit `a1353848` reproduces the original patch's Git tree
+`fdd48a34400122d2b611694f661bf28c414f8da4`, with all 63 post-apply file hashes
+preserved. The Go/C gate, installed binary comparison and later policy repin
+remain to be verified.
+
+**Problem:** `build_files/firewall/snitchwatch-system-daemon-shutdown.patch` previously mixed
+runtime and test code. Shipping the hash-pinned combined file made a
+test-only edit cost a daemon pin and policy repin. **Do not simply strip the
 tests:** that undoes item 7, whose reason is a stall that shipped in a reviewed patch
-and was caught only by a VM cold-boot gate. Nothing here is implemented.
+and was caught only by a VM cold-boot gate.
 
 **Evidence** (measured on 2026-11-28; size counts remeasured on 2026-12-01):
 
@@ -408,8 +415,7 @@ the pins at `sourceCommit`, so a hand-edited mismatch there fails that test;
 
 **A split is not a no-op**, even if the binary is identical: the shipped patch,
 manifest and provenance change, so there is a new image digest and readiness hashes
-new values. **Unverified:** that the binary is byte-identical, and the split
-mechanics; no split or build was run.
+new values. **Unverified:** whether the built binary is byte-identical.
 
 **Acceptance criteria:**
 
@@ -419,10 +425,10 @@ mechanics; no split or build was run.
    runtime then the test patch to the pinned commit gives the same `git write-tree`
    as the combined patch. Keep the `snitchwatch-system-daemon-` name prefix, or
    update the workflow path filter.
-3. Runtime pins: new `patchSha256`; `patchedFiles` goes from 59 to 29 with those 29
+3. Runtime pins: new `patchSha256`; `patchedFiles` goes from 63 to 31 with those 31
    hashes unchanged; `EXPECTED_PINS_SHA256` in `-daemon-verify.py` is edited by hand
    (`ci/repin-snitchwatch.py` updates only the bridge verifier); the test's count
-   becomes 29; `daemonPatchSha256` moves only in the later policy repin
+   becomes 31; `daemonPatchSha256` moves only in the later policy repin
    (`ci/repin-snitchwatch.py policy`).
 4. Test patch pins live in a separate file, not in the shipped daemon pins, so a
    test-only edit needs no daemon pin or policy repin. The gate

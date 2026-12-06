@@ -25,6 +25,8 @@ set -euo pipefail
 
 FACTORY_FILES=(snitchwatch-system-daemon-pins.json snitchwatch-system-daemon-shutdown.patch
     snitchwatch-system-daemon-stage.py)
+TEST_FILES=(snitchwatch-system-daemon-test-pins.py snitchwatch-system-daemon-test-pins.json
+    snitchwatch-system-daemon-tests.patch)
 # Pinned names come from toolchainRpms (Koji, verified by the helper); the rest
 # are live. Together they must cover the factory's dnf list (checked in host).
 TOOLCHAIN_RPMS=(golang libnetfilter_queue-devel libnfnetlink-devel pkgconf-pkg-config
@@ -135,6 +137,8 @@ PY
     local pins=/work/factory/snitchwatch-system-daemon-pins.json
     local patch=/work/factory/snitchwatch-system-daemon-shutdown.patch
     local stage=/work/factory/snitchwatch-system-daemon-stage.py
+    local test_patch=/work/factory/snitchwatch-system-daemon-tests.patch
+    local combined_pins=/work/combined-pins.json
     local src=/work/src repository commit tree
     repository=$(pin sourceRepository)
     commit=$(pin sourceCommit)
@@ -178,9 +182,16 @@ PY
     (cd "$src/daemon" && retry go mod download)
     # go mod download may rewrite go.sum; prove go.mod/go.sum still match moduleLocks.
     python3 "$stage" check-source --pins "$pins" --source "$src" --patch "$patch" --patched
+    # The image factory verifies just the runtime patch. The test gate adds a
+    # disjoint, separately pinned patch and reuses the exact inventory check.
+    python3 /work/factory/snitchwatch-system-daemon-test-pins.py \
+        "$pins" /work/factory/snitchwatch-system-daemon-test-pins.json "$test_patch" > "$combined_pins"
+    git -C "$src" apply --check "$test_patch"
+    git -C "$src" apply "$test_patch"
+    python3 "$stage" check-source --pins "$combined_pins" --source "$src" --patch "$patch" --patched
     # Patched Go files, relative to daemon/, for the gofmt check (upstream's
     # own files are not all gofmt-clean, so only the patch is held to it).
-    python3 - "$pins" > /work/patched-go-files.txt <<'PY'
+    python3 - "$combined_pins" > /work/patched-go-files.txt <<'PY'
 import json, sys
 for name in sorted(json.load(open(sys.argv[1]))['patchedFiles']):
     if name.startswith('daemon/') and name.endswith('.go'):
@@ -328,6 +339,9 @@ PY
     mkdir "$work/factory"
     for name in "${FACTORY_FILES[@]}"; do
         cp "$factory/$name" "$work/factory/$name"
+    done
+    for name in "${TEST_FILES[@]}"; do
+        cp "$repo_root/tests/$name" "$work/factory/$name"
     done
     cp "$factory/snitchwatch-system-toolchain.sh" "$work/factory/snitchwatch-system-toolchain.sh"
     cp "${BASH_SOURCE[0]}" "$work/factory/test-snitchwatch-daemon-patch.sh"

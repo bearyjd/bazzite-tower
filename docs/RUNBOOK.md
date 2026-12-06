@@ -1752,7 +1752,8 @@ any push, then sign **by digest** and verify before moving public tags. A failed
 leaves those tags on last-good.
 
 - `base-refresh.yml` (daily) publishes `:snitchwatch-system` from the policy-pinned source;
-  `:latest`/`:stable` are frozen. It files no issue; failures show in the Actions run.
+  the owner’s reviewed dispatch with `publish_latest=true` can publish the
+  `none` profile as `:latest`. `:stable` stays frozen. Failures show in the Actions run.
 - `build.yml` verifies pull requests only; it publishes nothing.
 - PR checks: the source-safety gate runs in the `source-gates` job in parallel with the image builds ('Validate source safety contracts (pull request)'). The required `Verify image (...)` contexts need both it and the build legs, so a gate failure is visible on `source-gates` minutes in, while the required contexts report when the legs finish.
 

@@ -44,11 +44,10 @@ compatibility. Both profiles default to allow + ebpf (pinned `Ebpf.ModulesPath`)
 5. `RUN --mount=bind,from=ctx … /ctx/build.sh` — modifications (caches: /var/cache, /var/log; tmpfs /tmp)
 6. `RUN bootc container lint`
 
-**Default profile:** `ARG SNITCHWATCH_BRIDGE` defaults to `system` and `ARG IMAGE_TAG` to `snitchwatch-system` (smoke requires that tag whenever the profile is `system`), so a local `just build`/`just smoke` builds the profile the PR verify legs and `base-refresh.yml` build. `legacy` stays selectable (`--build-arg SNITCHWATCH_BRIDGE=legacy --build-arg IMAGE_TAG=latest`) for the frozen `:stable` lineage; no CI leg builds it. `none` (`--build-arg SNITCHWATCH_BRIDGE=none --build-arg FIREWALL_DAEMON=none --build-arg IMAGE_TAG=latest`, MOTD tag `latest` only) omits OpenSnitch and Snitchwatch and retains Bazzite’s enabled firewalld unit. It is built by the separate `latest-stable` PR job; the independent refresh dispatch lane can publish it as `:latest`. ISO and disk workflows and `just build-iso-live` default to `:snitchwatch-system`. `boot-test.yml` (path-filtered, not required) builds with the defaults, so it now exercises the system profile.
+**Default profile:** `ARG SNITCHWATCH_BRIDGE` defaults to `system` and `ARG IMAGE_TAG` to `snitchwatch-system`. Local builds, the system PR verify legs, and `boot-test.yml` use those defaults. The plain-Bazzite `none` profile uses `--build-arg SNITCHWATCH_BRIDGE=none --build-arg FIREWALL_DAEMON=none --build-arg IMAGE_TAG=latest`. Both profiles retain Bazzite’s enabled firewalld service. The `none` profile omits OpenSnitch and Snitchwatch. The independent `latest-stable` PR job verifies it, and the reviewed refresh dispatch can publish it as `:latest`. ISO and disk workflows and `just build-iso-live` default to `:snitchwatch-system`. Legacy is retired from build source.
 
-Before the final image: `snitchwatch-none` (`FROM scratch`, copies only `build_files/firewall/snitchwatch-none-marker` to the profile marker; no ancestry on prep/daemon/bridge/scanner/eBPF stages), `snitchwatch-legacy` (`FROM scratch`: marker plus the per-kernel eBPF
-overlay assembled by the `ebpf-legacy-*` stages below) or the
-opt-in system bridge, selected by `FROM snitchwatch-${SNITCHWATCH_BRIDGE} AS snitchwatch-selected`
+Before the final image: `snitchwatch-none` (`FROM scratch`, copies only `build_files/firewall/snitchwatch-none-marker` to the profile marker; no ancestry on prep/daemon/bridge/scanner/eBPF stages) or the
+default system bridge, selected by `FROM snitchwatch-${SNITCHWATCH_BRIDGE} AS snitchwatch-selected`
 (the final image copies only its `/out/`). The system bridge is split so that the
 bridge's third-party build scripts cannot reach anything trusted later (H1):
 
@@ -61,11 +60,7 @@ bridge's third-party build scripts cannot reach anything trusted later (H1):
 | `snitchwatch-daemon` | prep | yes | `snitchwatch-system-daemon-build.sh` (unchanged) into `/work/daemon-out`, then `handoff.py check daemon` (an extra file fails here) and `export daemon` | `/handoff/daemon`: the daemon verifier's `REQUIRED` + manifest |
 | `ebpf-kernel` | `${BASE_IMAGE}` | `--network=none` | `snitchwatch-system-ebpf.py kernel-export` (Track A): refuses unless `rpm -q kernel-core`, `rpm -q kernel-devel`, the one `/usr/src/kernels/<r>` and the one `/usr/lib/modules/<r>` agree and `<r>/.config` is byte-identical to `/usr/lib/modules/<r>/config` (message names both versions; missing kernel-devel fails, never a Fedora-header fallback; the container's running kernel is never read); deterministic tar of the header tree (owner 0:0, mtime 0, in-tree symlinks only) | `/handoff/ebpf-kernel`: `kernel-headers.tar` + `kernel-facts.json` |
 | `snitchwatch-ebpf-prep` | prep | yes | `snitchwatch-system-ebpf-prep.sh`: online probe, `ebpf.py check-pins` (digest anchor, before any download), `toolchain.sh install snitchwatch-system-ebpf-pins.json` (clang21/clang21-libs/clang21-resource-filesystem/llvm21/llvm21-libs/llvm21-filesystem 21.1.8-10.fc45, signed Koji, size+sha256+sig+NEVRA+header digest; clang 23 cannot build these modules) + live `make`, `rpm -qa` inventory. Kept out of prep so scanner/bridge/daemon/assembly ancestry has no compiler | `/work/ebpf` (to the two compiles) |
-| `snitchwatch-ebpf` / `snitchwatch-ebpf-rebuild` | ebpf-prep | `--network=none` | one script, `snitchwatch-system-ebpf-build.sh`, same fixed `/work/ebpf` paths, differing only in handoff kind: offline probe, inventory `cmp` (tool checked first: a missing `cmp` is reported as such, never as a difference; legacy prep installs `diffutils` with `make git-core`), `handoff.py check ebpf-kernel`, `ebpf.py build` (daemon/module pairing check, tools owned by the pinned RPMs, reporting 21.1.8 and clean under `rpm -V`, tarball digest vs facts, `ebpf_prog` extracted as raw git blobs from prep's verified `vendor/opensnitch` checkout and tree-sha256 checked, `make -B -R -r` with explicit `KERNEL_VER`/`KERNEL_DIR`/`KERNEL_HEADERS`/`KERNEL_ARCH`, `CC="clang-21 -DCC_USING_FENTRY -fms-extensions -Wno-microsoft-anon-tag"`, `LLC=llc-21`, `llvm-strip-21 -g`, mode 0644); both are ancestors of nothing; the compile runs as root (accepted deviation SEC L1: no uid-65534 drop; follow-up: `setpriv` uid 65534 + chown 0:0 at export) | `/handoff/ebpf`: 3 `.o`, `kernel-facts.json`, `build-info.json`, `build.log`; `/handoff/ebpf-rebuild`: the same minus the log |
-| `ebpf-legacy-base` | pinned `fedora:45@sha256` | yes | `snitchwatch-system-ebpf-legacy-base.sh`: `dnf install python3` (absent from the bare image) |  |
-| `ebpf-legacy-prep` | legacy-base | yes | the same `snitchwatch-system-ebpf-prep.sh` with `SNITCHWATCH_BRIDGE=legacy`: `check-pins`, Koji clang21/llvm21 + `make git-core`, then `git fetch --depth=1` of the one pinned OpenSnitch commit b404c4c6 (v1.8.0, no `--filter`: the offline compile reads blobs with `cat-file`) into `/work/ebpf/source`; `rpm -qa` inventory | `/work/ebpf` |
-| `ebpf-legacy` / `ebpf-legacy-rebuild` | legacy-prep | `--network=none` | the same `snitchwatch-system-ebpf-build.sh` (`legacy`: `--repo /work/ebpf/source`, no daemon/native pins), same fixed paths; `ebpf_prog` tree sha256 re-verified offline | `/handoff/ebpf` / `/handoff/ebpf-rebuild` (same kinds as system) |
-| `ebpf-legacy-assembly` | legacy-base (no compiler in its ancestry) | `--network=none` | `snitchwatch-system-ebpf-legacy-assemble.sh`: probe, handoff checks, byte-identical `compare-ebpf`, `ebpf.py stage --profile legacy`, profile marker | `/out`, copied by `snitchwatch-legacy` |
+| `snitchwatch-ebpf` / `snitchwatch-ebpf-rebuild` | ebpf-prep | `--network=none` | one script, `snitchwatch-system-ebpf-build.sh`, same fixed `/work/ebpf` paths, differing only in handoff kind: offline probe, inventory `cmp` (tool checked first: a missing `cmp` is reported as such, never as a difference), `handoff.py check ebpf-kernel`, `ebpf.py build` (daemon/module pairing check, tools owned by the pinned RPMs, reporting 21.1.8 and clean under `rpm -V`, tarball digest vs facts, `ebpf_prog` extracted as raw git blobs from prep's verified `vendor/opensnitch` checkout and tree-sha256 checked, `make -B -R -r` with explicit `KERNEL_VER`/`KERNEL_DIR`/`KERNEL_HEADERS`/`KERNEL_ARCH`, `CC="clang-21 -DCC_USING_FENTRY -fms-extensions -Wno-microsoft-anon-tag"`, `LLC=llc-21`, `llvm-strip-21 -g`, mode 0644); both are ancestors of nothing; the compile runs as root (accepted deviation SEC L1: no uid-65534 drop; follow-up: `setpriv` uid 65534 + chown 0:0 at export) | `/handoff/ebpf`: 3 `.o`, `kernel-facts.json`, `build-info.json`, `build.log`; `/handoff/ebpf-rebuild`: the same minus the log |
 | `snitchwatch-system` | prep | `--network=none` | `/tools/snitchwatch-system-assemble.sh` (tools re-copied from scratch `ctx`): offline probe, inventory `cmp`, prep checkout re-hashed, `/handoff` root-owned and not g/o-writable, `handoff.py check` ×4, daemon verify, `handoff.py compare-bridge` (the two bridge tarballs must be byte-identical), `handoff.py check ebpf`/`ebpf-rebuild` + `compare-ebpf` (objects, facts and build info byte-identical), non-executing `bridge_artifact.py verify --extract-to` against the sibling's sha256, `stage.py` (bridge `--version` and upstream `stage.sh`/`--help` as uid 65534 with `no_new_privs` (fails closed), empty env, `stage.sh` timeout 300 s; root adopts only the 9 `stage.sh` paths), daemon handoff re-checked, `merge` (refuses overlap), `check ebpf-kernel-facts` + `ebpf.py stage` (refuses unless ebpf-kernel's own facts, COPYed directly, equal the compile handoff's; manifest from the pins, facts and hashes taken here) + `merge` of the eBPF overlay, daemon + system verifiers | `/out` |
 
 Trust argument: the FROM chain of scanner, daemon and assembly is prep only; both bridge stages are the base
@@ -75,7 +70,7 @@ entries (an xattr listing error other than "not supported" is a refusal); assemb
 `pins.json`, the staged file set and modes are unchanged (provenance gained one key in M1 step 3, below), so `EXPECTED_PINS_SHA256`
 and base-refresh `validate-system` do not move. Static contracts: `tests/test-snitchwatch-image-stages.py`.
 Only a CI build proves: buildah 1.33.7 accepts and enforces `RUN --network=none` (the in-build probe
-fails loudly if not), unused-stage skipping still keeps `fedora:45` out of the legacy legs, 65534
+fails loudly if not), unused-stage skipping keeps the native builder out of the none profile, 65534
 can be entered in the build user namespace, and disk fits the extra stage commits.
 M1 step 1 (bridge offline): the bridge build scripts cannot reach the network (no second-stage download,
 no exfiltration over the network; the tarball and the public CI log still leave the stage). The build uses
@@ -163,7 +158,7 @@ carry, because line ranges drift and filenames do not.
 | `80-ras-microcode.sh` | dnf rasdaemon (enable); **mask `mcelog.service`**; dnf microcode_ctl (latest) |
 | `86-stall-detect.sh` | enable `bazzite-tower-stall-detect.service`: samples `CLOCK_MONOTONIC` and on a gap records which kernel workers sat in D state (the i915 GuC TLB-invalidation freeze leaves no watchdog trace) |
 | `90-power-thermal.sh` | dnf thermald (enable); enable `bazzite-tower-power-tuning.service` (balanced EPP + platform-profile). SOF audio: **no install** — bypassed via the `dsp_driver=1` karg |
-| `95-firewall.sh` | Firewall selector. Default `opensnitch`: pinned v1.8.0 RPM extraction, Snitchwatch config + enablement. `SNITCHWATCH_BRIDGE=system` (the default) selects the pinned native bridge/system overlay; `legacy` stays selectable. `FIREWALL_DAEMON=none` (paired only with `SNITCHWATCH_BRIDGE=none`, enforced by `snitchwatch-system-mode.sh`) writes `none` to the firewall marker, `rm`s (no `-f`) every OpenSnitch/Snitchwatch file `COPY system_files/` brought in, strips the `# BEGIN/END snitchwatch` ujust recipe block from `60-custom.just` (fails if a marker is missing), and exits; `64-` (rsyslog packages) and `96-` (deny guard) skip for none. `tests/test-firewall-none.py` pins the delete list to a scan of `system_files/`. Any other `FIREWALL_DAEMON` value fails the build (the Portmaster spike was removed) |
+| `95-firewall.sh` | Firewall selector. Default `opensnitch`: pinned v1.8.0 RPM extraction, Snitchwatch config + enablement. `SNITCHWATCH_BRIDGE=system` (the default) selects the pinned native bridge/system overlay. `FIREWALL_DAEMON=none` (paired only with `SNITCHWATCH_BRIDGE=none`, enforced by `snitchwatch-system-mode.sh`) writes `none` to the firewall marker, `rm`s (no `-f`) every OpenSnitch/Snitchwatch file `COPY system_files/` brought in, strips the `# BEGIN/END snitchwatch` ujust recipe block from `60-custom.just` (fails if a marker is missing), and exits; `64-` (rsyslog packages) and `96-` (deny guard) skip for none. `tests/test-firewall-none.py` pins the delete list to a scan of `system_files/`. Any other `FIREWALL_DAEMON` value fails the build (the Portmaster spike was removed) |
 | `97-vm-gate-ssh.sh` | `VM_GATE_SSH=1` (off by default, `:latest` unaffected): enables `sshd.socket` so VM-gate testing (`just run-vm-ssh`) can SSH in instead of needing a GUI console. `build-snitchwatch-system-vm` already passes this build-arg |
 | `98-rebrand-motd.sh` | overwrites the identity fields (`image-name`/`image-vendor`/`image-ref`/`image-tag`/`image-branch`) in `/usr/share/ublue-os/image-info.json` from the upstream base's own identity to `bazzite-tower`'s — the login MOTD template reads this file directly, so left unmodified it always claims the machine is running the upstream base image. `image-tag`/`image-branch` come from the `IMAGE_TAG` build-arg (Containerfile `ARG IMAGE_TAG=snitchwatch-system`, CI passes `snitchwatch-system` for both verify legs, matching the published tag, so the MOTD assertion is exercised) |
 | `99-cleanup.sh` | `dnf clean all` |
@@ -175,7 +170,7 @@ command-prefix on the `RUN`, so the runner's shell has them and every child
 
 ## Snitchwatch image-consumer gate
 
-`SNITCHWATCH_BRIDGE=system` is the default (with `IMAGE_TAG=snitchwatch-system`); `legacy` does not compile a native bridge.
+`SNITCHWATCH_BRIDGE=system` is the default (with `IMAGE_TAG=snitchwatch-system`).
 The `system` profile requires `FIREWALL_DAEMON=opensnitch` and consumes a
 native version 0.1.1 release built from an exact clean Git source/submodule checkout using the
 pinned Fedora 45 builder. Source, RPM toolchain inventory, licenses and binary
@@ -203,18 +198,8 @@ locks, generated protocol files, Go/protoc toolchain, RPM inventory, licenses
 and actual `/usr/bin/opensnitchd` hash. Both manifests are checked by smoke
 and boot tests; the boot check verifies the running daemon executable when
 NFQUEUE is available. Rootless container checks cannot replace the VM gate.
-Legacy builds retain upstream RPM extraction of the daemon and incur no native snitchwatch compilation (no scanner, bridge, daemon or snitchwatch checkout); only the per-kernel eBPF modules are built.
-eBPF objects (`opensnitch.o`, `opensnitch-procs.o`, `opensnitch-dns.o`; the
-native Go executable does not embed them): both profiles ship objects compiled at
-image build. Legacy (selectable, no longer the Containerfile default; no CI leg builds it) builds them from OpenSnitch v1.8.0
-(b404c4c6, `ebpf_prog` tree sha256 39512718…, fetched by the `ebpf-legacy-*` stages) because
-its daemon is the upstream v1.8.0 release RPM: pairing is enforced by a reviewed
-version-to-commit table in `snitchwatch-system-ebpf.py` plus the RPM pin in the pins
-(`daemonRpm`: name, version, release, sha256), and `95-firewall.sh` runs
-`ebpf.py check-rpm` on the downloaded RPM before extracting it, so an RPM bump that
-is not re-pinned fails the build. Its manifest also records `daemonRpm`. (Intent
-change: legacy used to carry the RPM objects and had to have no manifest.) The system profile ships objects compiled at
-image build (Track A stages above) from the daemon's own OpenSnitch commit
+The system profile ships three eBPF objects (`opensnitch.o`,
+`opensnitch-procs.o`, and `opensnitch-dns.o`) compiled at image build (Track A stages above) from the daemon's own OpenSnitch commit
 (a1353848, pinned with its `ebpf_prog` tree sha256 in
 `snitchwatch-system-ebpf-pins.json`, digest-anchored by
 `EXPECTED_EBPF_PINS_SHA256` in `snitchwatch-system-ebpf.py`) against BASE_IMAGE's
@@ -223,22 +208,17 @@ own kernel-devel. Assembly stages them at `/usr/share/bazzite-tower/opensnitch-e
 removes the staging dir and keeps `/usr/share/bazzite-tower/ebpf-manifest.json`
 (commit, tree sha, kernel release, kernel config sha256, headers digest, clang,
 toolchain NEVRAs, compile-stage RPM inventory sha256 (compile-stage-reported, informational, not verified provenance), per-object sha256). `bazzite-tower-opensnitch-ebpf-check` fails closed on a
-missing/nonregular/non-BPF object and, for system, unless the manifest kernel is
+missing/nonregular/non-BPF object and requires the manifest kernel to be
 the image's single `/usr/lib/modules/*` release, its config sha256 matches that
-kernel's `config`, and every on-disk object hash matches (legacy: also unless the manifest commit is the pinned v1.8.0
-commit and it records the pinned 1.8.0 daemon RPM (name, version, release, sha256) and the pinned tree sha; the helper does not verify the RPM itself, `check-rpm` at build time is the binding); smoke repeats these with `jq`/`sha256sum`. This is not proof that probes load on the running
+kernel's `config`, and every on-disk object hash matches; smoke repeats these with `jq`/`sha256sum`. This is not proof that probes load on the running
 kernel; the daemon falls back to `/proc` silently, so `ProcMonitorMethod: ebpf` is judged by `bazzite-tower-opensnitch-ebpf-check --runtime` (in readiness and `tower-health`).
-Failure modes (deliberate, fail-closed; there is no degrade path): every legacy
-build FAILS when its base lacks a `kernel-devel` matching its `kernel-core`
+The system build fails when its base lacks a `kernel-devel` matching its `kernel-core`
 (the `ebpf-kernel` stage refuses), so a base repin PR is exposed to this and is expected to fail loudly
 rather than ship stale objects. Offline tests: `tests/test-snitchwatch-ebpf.py` (guard fixtures, pins, tree hash,
 header tar, handoff/compare, manifest, image check) and
-`tests/test-snitchwatch-ebpf-legacy.py` (legacy pins/pairing, RPM pin and query
-format, the RPM pin's deliberate copies in 95-firewall.sh/ebpf.py/ebpf-check/smoke.sh agreeing with the pins, the system daemon version in smoke.sh agreeing with the daemon pins, prep source-pin, assembly output shape, wiring), and
 `tests/test-snitchwatch-resources.py` (ELF fixtures, interval accounting).
 
-Only the system candidate changes the image-intent OpenSnitch address to
-`unix:opensnitchd.sock`; both profiles permanently retain `DefaultAction: allow`
+The system profile uses `unix:opensnitchd.sock` with `DefaultAction: allow`
 and `ProcMonitorMethod: ebpf` with `Ebpf.ModulesPath` pinned (`proc` is the documented fallback; stage/verify require ebpf + the pin, readiness accepts either and WARNs on proc). Deny enforcement requires explicit operator opt-in. Upstream `stage.sh` installs the
 `opensnitch.service.d/snitchwatch-system-bridge.conf` drop-in (`Wants=`/`After=`
 the gRPC socket, `WorkingDirectory=-/run/snitchwatch`), pinned by hash; it also

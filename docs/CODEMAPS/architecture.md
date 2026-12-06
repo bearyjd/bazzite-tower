@@ -60,15 +60,13 @@ build_files/build.d/ ─RUN────┘        │
 
 ## Application firewall boundary
 
-`build_files/build.d/95-firewall.sh` selects the firewall and the independent
-`SNITCHWATCH_BRIDGE=legacy|system` profile. `system` is the default (with `IMAGE_TAG=snitchwatch-system`); `legacy` stays selectable for the
-frozen `:latest`/`:stable` lineage. In legacy, OpenSnitch
-1.8.0 uses TCP `127.0.0.1:50051` and the user bridge is separately installed.
-Both profiles retain `proc` and fail-open `allow`; eBPF stays off. Both profiles ship BPF
-objects built per kernel at image build from their daemon's own commit (Track A,
-manifest-checked; runtime-unverified): system a1353848, legacy v1.8.0 b404c4c6 (the RPM daemon's release).
+`build_files/build.d/95-firewall.sh` supports the default `system` profile and
+the firewall-free `none` profile. The system profile ships fail-open `allow` and
+per-kernel BPF objects compiled from the same pinned OpenSnitch commit as its
+daemon. Existing legacy installations can migrate using the shipped reference
+configuration and migration helper.
 
-The opt-in system candidate consumes a pinned native build and stages units
+The system profile consumes a pinned native build and stages units
 from the same Snitchwatch source. It supplies `/usr/bin/snitchwatch-bridge-cli`,
 root-only gRPC and GUI-group Unix sockets, sysusers/tmpfiles, licensing and an
 immutable installed-overlay manifest. The candidate separately compiles the

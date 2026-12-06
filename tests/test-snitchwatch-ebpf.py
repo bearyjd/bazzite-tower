@@ -27,9 +27,6 @@ PINS = json.loads((FACTORY / 'snitchwatch-system-pins.json').read_text())
 DAEMON_PINS = json.loads((FACTORY / 'snitchwatch-system-daemon-pins.json').read_text())
 CHECK = ROOT / 'system_files/usr/libexec/bazzite-tower-opensnitch-ebpf-check'
 HANDOFF = FACTORY / 'snitchwatch-system-handoff.py'
-LEGACY_COMMIT = 'b404c4c6316760fa7bc415509d3f8d747f7dc9cc'
-LEGACY_PIN = json.loads(EBPF_PINS_PATH.read_text())['profiles']['legacy']
-LEGACY_RPM = {**{k: LEGACY_PIN['daemonRpm'][k] for k in ('name', 'version', 'release', 'sha256')}, 'tag': LEGACY_PIN['tag']}
 R72 = '7.2.15-ogc1.1.fc45.x86_64'
 R73 = '7.3.4-ogc6.1.fc45.x86_64'
 BPF_HEADER = b'\x7fELF\x02\x01\x01' + bytes(9) + (1).to_bytes(2, 'little') + (247).to_bytes(2, 'little') \
@@ -80,10 +77,12 @@ class Pins(unittest.TestCase):
         self.assertEqual(system['opensnitchCommit'], DAEMON_PINS['sourceCommit'])
         self.assertEqual(system['opensnitchCommit'], PINS['submoduleCommit'])
         self.assertEqual(system['ebpfProgTreeSha256'], 'c37c309a548ec5518aec25bd4602d7c5672fb8e94ab9430893615aeafe0e4537')
-        legacy = self.pins['profiles']['legacy']
-        self.assertEqual(legacy['opensnitchCommit'], 'b404c4c6316760fa7bc415509d3f8d747f7dc9cc')
-        self.assertEqual(legacy['ebpfProgTreeSha256'], '39512718023e91e3d48bdaa6f0c958a5457ebb8df560dbd53d348f55551c6fd6')
         self.e['check_pairing'](self.pins, 'system', DAEMON_PINS, PINS)
+
+    def test_pairing_refuses_the_retired_profile(self):
+        self.assertEqual(set(self.pins['profiles']), {'system'})
+        with self.assertRaisesRegex(self.e['Refusal'], "unsupported eBPF build profile 'legacy'"):
+            self.e['check_pairing'](self.pins, 'legacy', DAEMON_PINS, PINS)
 
     def test_pairing_refuses_a_half_landed_repin(self):
         for daemon, native in (({**DAEMON_PINS, 'sourceCommit': 'f' * 40}, PINS),
@@ -379,43 +378,14 @@ class EbpfHandoff(Workdir):
             self.assertEqual(on_disk['objects'][name], hashlib.sha256(data).hexdigest())
             self.assertEqual(os.stat(staged / 'opensnitch-ebpf' / name).st_mode & 0o7777, 0o644)
 
-    def test_legacy_assembly_manifest_pairs_with_the_rpm_and_needs_no_system_pins(self):
-        legacy = self.pins['profiles']['legacy']
+    def test_stage_cli_requires_system_pins(self):
         handoff = self.write_stage(self.root / 'ebpf')
-        info = json.loads((handoff / 'build-info.json').read_text())
-        (handoff / 'build-info.json').write_text(json.dumps({**info, 'opensnitchCommit': legacy['opensnitchCommit'],
-                                                             'ebpfProgTreeSha256': legacy['ebpfProgTreeSha256']}))
-        manifest = self.e['stage_overlay'](EBPF_PINS_PATH, 'legacy', None, None, handoff, self.root / 'overlay', self.direct)
-        self.assertEqual(manifest['profile'], 'legacy')
-        self.assertEqual(manifest['opensnitchCommit'], 'b404c4c6316760fa7bc415509d3f8d747f7dc9cc')
-        self.assertEqual(manifest['ebpfProgTreeSha256'], '39512718023e91e3d48bdaa6f0c958a5457ebb8df560dbd53d348f55551c6fd6')
-        self.assertEqual(manifest['daemonRpm'], {**legacy['daemonRpm'], 'tag': 'v1.8.0'})
-        self.assertEqual(manifest['objectsDir'], '/usr/lib/opensnitchd/ebpf')
-        self.assertTrue((self.root / 'overlay/usr/share/bazzite-tower/opensnitch-ebpf/opensnitch.o').is_file())
-        # The system manifest gains no RPM field (system behaviour is unchanged).
-        system = self.e['stage_overlay'](EBPF_PINS_PATH, 'system', DAEMON_PINS, PINS, self.write_stage(self.root / 'ebpf2'),
-                                         self.root / 'overlay2', self.direct)
-        self.assertNotIn('daemonRpm', system)
-
-    def test_legacy_assembly_refuses_modules_built_from_the_system_commit(self):
-        handoff = self.write_stage(self.root / 'ebpf')  # build-info names the system commit
-        with self.assertRaises(self.e['Refusal']) as caught:
-            self.e['stage_overlay'](EBPF_PINS_PATH, 'legacy', None, None, handoff, self.root / 'overlay', self.direct)
-        self.assertIn('opensnitchCommit', str(caught.exception))
-
-    def test_stage_cli_needs_system_pins_only_for_the_system_profile(self):
-        legacy = self.pins['profiles']['legacy']
-        handoff = self.write_stage(self.root / 'ebpf')
-        info = json.loads((handoff / 'build-info.json').read_text())
-        (handoff / 'build-info.json').write_text(json.dumps({**info, 'opensnitchCommit': legacy['opensnitchCommit'],
-                                                             'ebpfProgTreeSha256': legacy['ebpfProgTreeSha256']}))
-        base = ['python3', '-B', str(EBPF), 'stage', '--pins', str(EBPF_PINS_PATH), '--kernel-facts', str(self.direct)]
-        ok = subprocess.run([*base, '--profile', 'legacy', str(handoff), str(self.root / 'out-legacy')], capture_output=True, text=True)
-        self.assertEqual(ok.returncode, 0, ok.stderr)
-        refused = subprocess.run([*base, '--profile', 'system', str(handoff), str(self.root / 'out-system')], capture_output=True, text=True)
-        self.assertEqual(refused.returncode, 1)
-        self.assertIn('ebpf: stage:', refused.stderr)
-        self.assertIn('daemon and snitchwatch pins', refused.stderr)
+        args = ['python3', '-B', str(EBPF), 'stage', '--pins', str(EBPF_PINS_PATH),
+                '--kernel-facts', str(self.direct), '--profile', 'system', str(handoff), str(self.root / 'out')]
+        refused = subprocess.run(args, capture_output=True, text=True)
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn('--daemon-pins', refused.stderr)
+        self.assertIn('--native-pins', refused.stderr)
 
     def test_assembly_manifest_refuses_inconsistent_build_info(self):
         for key, value in (('kernelRelease', R73), ('clang', 'clang version 23.1.5'),
@@ -596,7 +566,7 @@ class ImageCheck(Workdir):
         super().setUp()
         self.c = load(CHECK)
 
-    def image(self, profile='system', modules=(R72,), manifest=True, kernel=R72, commit=None, rpm='default'):
+    def image(self, profile='system', modules=(R72,), manifest=True, kernel=R72, commit=None):
         root = self.root / ('img-%d' % len(list(self.root.iterdir())))
         objects = root / 'usr/lib/opensnitchd/ebpf'
         objects.mkdir(parents=True)
@@ -614,10 +584,9 @@ class ImageCheck(Workdir):
         if manifest:
             (share / 'ebpf-manifest.json').write_text(json.dumps({
                 'schemaVersion': 1, 'profile': profile, 'kernelRelease': kernel, 'objects': hashes,
-                'objectsDir': '/usr/lib/opensnitchd/ebpf', 'ebpfProgTreeSha256': LEGACY_PIN['ebpfProgTreeSha256'] if profile == 'legacy' else 'b' * 64,
-                'opensnitchCommit': commit or (LEGACY_COMMIT if profile == 'legacy' else 'a' * 40),
-                'clangVersion': '21.1.8', 'kernelConfigSha256': hashlib.sha256(b'CONFIG_BPF=y\n').hexdigest(),
-                **({'daemonRpm': LEGACY_RPM if rpm == 'default' else rpm} if profile == 'legacy' and rpm is not None else {})}))
+                'objectsDir': '/usr/lib/opensnitchd/ebpf', 'ebpfProgTreeSha256': 'b' * 64,
+                'opensnitchCommit': commit or 'a' * 40,
+                'clangVersion': '21.1.8', 'kernelConfigSha256': hashlib.sha256(b'CONFIG_BPF=y\n').hexdigest()}))
         return root
 
     def run_check(self, root):
@@ -652,12 +621,15 @@ class ImageCheck(Workdir):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('opensnitch-dns.o', result.stderr)
 
-    def test_system_and_legacy_both_require_the_manifest(self):
-        # INTENT CHANGE: legacy used to be required to carry NO manifest (RPM objects); it is now built like system.
-        self.assertNotEqual(self.run_check(self.image(manifest=False)).returncode, 0)
-        missing = self.run_check(self.image(profile='legacy', manifest=False))
+    def test_system_requires_the_manifest(self):
+        missing = self.run_check(self.image(manifest=False))
         self.assertNotEqual(missing.returncode, 0)
         self.assertIn('ebpf-manifest.json', missing.stderr)
+
+    def test_retired_profile_is_refused(self):
+        retired = self.run_check(self.image(profile='legacy'))
+        self.assertNotEqual(retired.returncode, 0)
+        self.assertIn("unknown bridge profile 'legacy'", retired.stderr)
 
     def test_a_manifest_for_the_other_profile_is_refused(self):
         root = self.image(profile='legacy')
@@ -676,7 +648,53 @@ class ImageCheck(Workdir):
         self.assertNotEqual(self.run_check(root).returncode, 0)
 
 
+class BuilderInventory(Workdir):
+    def inventory_check(self):
+        text = (FACTORY / 'snitchwatch-system-ebpf-build.sh').read_text()
+        start = text.index("command -v cmp")
+        return text[start:text.index('ebpf_pins=')]
+
+    def run_inventory_check(self, bins, live, recorded):
+        work = self.root / 'work'
+        work.mkdir()
+        (work / 'rpm-inventory.txt').write_text(recorded)
+        tools = self.root / 'bin'
+        tools.mkdir()
+        rpm = tools / 'rpm'
+        rpm.write_text('#!/bin/bash\nprintf %s "$LIVE_INVENTORY"\n')
+        rpm.chmod(0o755)
+        for name in bins:
+            (tools / name).symlink_to(subprocess.run(['bash', '-c', 'command -v ' + name], capture_output=True, text=True).stdout.strip())
+        return subprocess.run(['/usr/bin/bash', '--noprofile', '--norc', '-c', 'set -euo pipefail\nwork=$1\n' + self.inventory_check() + 'echo OK', 'x', str(work)],
+                              capture_output=True, text=True, env={'PATH': str(tools), 'LIVE_INVENTORY': live})
+
+    def test_inventory_check_reports_a_missing_cmp_distinctly_and_never_as_a_difference(self):
+        result = self.run_inventory_check(['sort', 'bash'], 'a\n', 'a\n')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('cmp (diffutils) is missing', result.stderr)
+        self.assertNotIn('RPM set differs', result.stderr)
+        self.assertNotIn('command not found', result.stderr)
+
+    def test_inventory_check_still_refuses_any_difference_and_accepts_equal_sets(self):
+        tools = ['sort', 'cmp', 'bash']
+        for live in ('a\nb\n', 'b\n', ''):
+            with self.subTest(live=live):
+                self.setUp()
+                refused = self.run_inventory_check(tools, live, 'a\n')
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('RPM set differs', refused.stderr)
+        self.setUp()
+        ok = self.run_inventory_check(tools, 'a\n', 'a\n')
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn('OK', ok.stdout)
+
+
 class Wiring(unittest.TestCase):
+    def test_smoke_daemon_version_case_equals_the_pinned_system_daemon(self):
+        # Same duplication for the source-built system daemon.
+        version = json.loads((FACTORY / 'snitchwatch-system-daemon-pins.json').read_text())['daemonVersion']
+        smoke = (ROOT / 'tests/smoke.sh').read_text()
+        self.assertEqual(re.findall(r'^system\) opensnitch_version="([^"]+)" ;;$', smoke, re.M), [version])
     def test_firewall_step_installs_built_objects_before_the_check(self):
         text = (ROOT / 'build_files/build.d/95-firewall.sh').read_text()
         cpio = text.index('rpm2cpio')
@@ -688,7 +706,7 @@ class Wiring(unittest.TestCase):
     def firewall_text(self):
         return (ROOT / 'build_files/build.d/95-firewall.sh').read_text()
 
-    def test_firewall_step_installs_the_built_objects_for_both_profiles(self):
+    def test_system_firewall_step_installs_the_built_objects(self):
         text = self.firewall_text()
         install = text.index('/usr/share/bazzite-tower/opensnitch-ebpf/')
         # The loop is no longer inside an `if system` block: the preceding non-comment line must not gate on the bridge.

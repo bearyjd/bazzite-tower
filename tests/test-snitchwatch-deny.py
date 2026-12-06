@@ -1022,8 +1022,6 @@ class ReadinessSemantics(DenyBase):
     def test_image_ships_allow_everywhere(self):
         for name in ("opensnitchd-default-config.json", "opensnitchd-system-bridge-config.json"):
             self.assertEqual(json.loads((REPO/"system_files/usr/share/bazzite-tower"/name).read_text())["DefaultAction"], "allow")
-        legacy = (LIBEXEC/"bazzite-tower-opensnitch-readiness").read_text()
-        self.assertIn("'.DefaultAction == \"allow\"'", legacy)
         for build_time in ("ci/snitchwatch-system-verify.py", "ci/snitchwatch-system-stage.py"):
             path = REPO/build_time
             if path.exists():

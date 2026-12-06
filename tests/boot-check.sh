@@ -101,7 +101,6 @@ soft "opensnitch eBPF runtime check (needs kprobes)" \
 # NFQUEUE. Actual interception and SELinux authorization remain VM gates.
 bridge_profile="$(< /usr/share/bazzite-tower/snitchwatch-bridge-profile)"
 case "${bridge_profile}" in
-legacy) ;;
 system)
     say "== Snitchwatch system bridge runtime =="
     hard "installed system provenance verifies" /usr/libexec/snitchwatch/verify-system-manifest.py --root /

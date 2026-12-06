@@ -3,7 +3,7 @@
 
 Extracts the jq program from tests/smoke.sh and runs it against fixture
 image-info.json documents: a system bridge profile must carry a
-snitchwatch-system* tag, a legacy profile must carry a latest* tag.
+snitchwatch-system* tag, the none profile must carry the latest tag.
 """
 import json
 from pathlib import Path
@@ -38,9 +38,9 @@ class MotdTag(unittest.TestCase):
         self.assertTrue(passes("system", "snitchwatch-system"))
         self.assertTrue(passes("system", "snitchwatch-system-candidate"))
 
-    def test_legacy_profile_accepts_latest_tags(self):
-        self.assertTrue(passes("legacy", "latest"))
-        self.assertTrue(passes("legacy", "latest-kernel"))
+    def test_retired_profile_rejects_latest_tags(self):
+        self.assertFalse(passes("legacy", "latest"))
+        self.assertFalse(passes("legacy", "latest-kernel"))
 
     def test_legacy_profile_rejects_system_tags(self):
         self.assertFalse(passes("legacy", "snitchwatch-system"))

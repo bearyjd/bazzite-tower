@@ -7,7 +7,7 @@
 set -euo pipefail
 factory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 bash "$factory/snitchwatch-system-mode.sh"
-[[ "${SNITCHWATCH_BRIDGE:-legacy}" == system ]] || { echo 'native factory requires system mode' >&2; exit 1; }
+[[ "${SNITCHWATCH_BRIDGE:-}" == system ]] || { echo 'native factory requires system mode' >&2; exit 1; }
 [[ $# -eq 2 && -d "$1/source" && "$2" == /?* && ! -e "$2" ]] || { echo 'scanner stage: usage WORK NEW-HANDOFF' >&2; exit 1; }
 [[ -e /run/.containerenv || -e /.dockerenv ]] && [[ ! -e /run/.toolboxenv && ! -e /run/host ]] || {
     echo 'native factory requires a fresh builder container' >&2; exit 1;

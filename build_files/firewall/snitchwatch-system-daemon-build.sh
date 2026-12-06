@@ -3,7 +3,7 @@
 set -euo pipefail
 factory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 bash "$factory/snitchwatch-system-mode.sh"
-[[ "${SNITCHWATCH_BRIDGE:-legacy}" == system && $# == 1 && "$1" != / ]] || exit 1
+[[ "${SNITCHWATCH_BRIDGE:-}" == system && $# == 1 && "$1" != / ]] || exit 1
 [[ -e /run/.containerenv || -e /.dockerenv ]] && [[ ! -e /run/.toolboxenv && ! -e /run/host ]] || exit 1
 # Go, protoc and libnetfilter_queue come from pinned, signature-checked Koji RPMs;
 # only the remaining build tools are installed live.

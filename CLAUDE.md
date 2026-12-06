@@ -238,7 +238,7 @@ that shape for any new hardware investigation.
   so explicitly; don't silently delete the check.
 - **Know which base a build uses.** The published `:snitchwatch-system` laptop
   image's base is NOT the `Containerfile` pin: `.github/workflows/base-refresh.yml`
-  (daily for `:snitchwatch-system`, dispatch-only for the firewall-free `:latest` cutover;
+  (daily for `:snitchwatch-system`, dispatch-only for the `:latest` cutover without OpenSnitch or Snitchwatch;
   `:stable` stays frozen) resolves upstream `ghcr.io/ublue-os/bazzite-nvidia-open:stable` to an
   immutable digest and overrides `BASE_IMAGE` in the accepted source checkout,
   rejecting bases below the floor in `.github/base-refresh-policy.json`

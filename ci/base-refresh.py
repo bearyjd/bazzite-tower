@@ -246,19 +246,25 @@ def active_policy(root, data):
     require(not any(scope.startswith(DEST) and scope != DEST and scope[len(DEST):len(DEST) + 1] in {':', '@', '/'} for scope in docker), 'active policy more-specific repository override')
 
 
-def check_none_firewall(image):
+def check_image_firewall(image, profile):
     # Used in the credential-free build and validation jobs. The publisher only
     # checks the resulting evidence and the independently validated digest.
     script = r"""
-found=$(find /usr /etc -xdev \( -iname '*opensnitch*' -o -iname '*snitchwatch*' \) \
-    ! -path /usr/share/bazzite-tower/snitchwatch-bridge-profile -print -quit)
-[[ -z "$found" ]]
-[[ -z "$(getent passwd snitchwatch)" ]]
-[[ -z "$(getent group snitchwatch-ui)" ]]
+if ! firewalld_state=$(systemctl --root=/ is-enabled firewalld.service) || [[ "$firewalld_state" != enabled ]]; then
+    printf '%s\n' 'firewalld.service must be enabled in the installed image' >&2
+    exit 1
+fi
+if [[ "$1" == none ]]; then
+    found=$(find /usr /etc -xdev \( -iname '*opensnitch*' -o -iname '*snitchwatch*' \) \
+        ! -path /usr/share/bazzite-tower/snitchwatch-bridge-profile -print -quit)
+    [[ -z "$found" ]]
+    [[ -z "$(getent passwd snitchwatch)" ]]
+    [[ -z "$(getent group snitchwatch-ui)" ]]
+fi
 """
     subprocess.run(['podman', 'run', '--rm', '--network=none', '--read-only',
                     '--cap-drop=all', '--security-opt=no-new-privileges', '--entrypoint', '/usr/bin/bash',
-                    image, '-eu', '-c', script], check=True)
+                    image, '-eu', '-c', script, '--', profile], check=True)
 
 
 def installed_profile(image, expected, root):
@@ -289,14 +295,14 @@ def installed_profile(image, expected, root):
                 image_info = pub.decode(pub.read(path))
                 tag = PROFILES[expected]['imageTag']
                 require(image_info.get('image-tag') == tag and image_info.get('image-branch') == tag, 'installed image tag mismatch')
-                check_none_firewall(image)
-                return result
-            for kind, binary in [('bridge', '/usr/bin/snitchwatch-bridge-cli'), ('daemon', '/usr/bin/opensnitchd')]:
-                subprocess.run(['podman', 'cp', cid + ':/usr/share/snitchwatch/system-' + kind + '-manifest.json', str(path)], check=True)
-                manifest = pub.decode(pub.read(path))
-                subprocess.run(['podman', 'cp', cid + ':' + binary, str(path)], check=True)
-                require(manifest['binary']['path'] == binary and manifest['binary']['sha256'] == pub.file_sha(path), 'installed native binary/manifest mismatch')
-                result[kind] = manifest
+            else:
+                for kind, binary in [('bridge', '/usr/bin/snitchwatch-bridge-cli'), ('daemon', '/usr/bin/opensnitchd')]:
+                    subprocess.run(['podman', 'cp', cid + ':/usr/share/snitchwatch/system-' + kind + '-manifest.json', str(path)], check=True)
+                    manifest = pub.decode(pub.read(path))
+                    subprocess.run(['podman', 'cp', cid + ':' + binary, str(path)], check=True)
+                    require(manifest['binary']['path'] == binary and manifest['binary']['sha256'] == pub.file_sha(path), 'installed native binary/manifest mismatch')
+                    result[kind] = manifest
+            check_image_firewall(image, expected)
             return result
     finally:
         subprocess.run(['podman', 'rm', cid], check=True, stdout=subprocess.DEVNULL)

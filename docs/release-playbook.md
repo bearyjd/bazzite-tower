@@ -18,11 +18,13 @@ explicit owner instruction.
 `base-refresh.yml` runs daily and by dispatch on `main`, without a per-base owner
 approval. `.github/base-refresh-policy.json` pins accepted product source
 `6561f5d301a3c55c7ff76fd9ef358cf285a20a3f`: the system profile publishes `:snitchwatch-system` on schedule or dispatch.
-A separate dispatch-only lane publishes the firewall-free profile as `:latest`
+A separate dispatch-only lane publishes the profile without OpenSnitch or Snitchwatch as `:latest`
 from the same accepted source and resolved upstream digest. `:stable` stays frozen.
 The workflow resolves a fresh immutable Bazzite base, enforces the
 `45.20261105` / `7.2.15-ogc1.1.fc45` floor and rejects stale policy, then requires
 build/test/signing/SPDX/provenance/host-policy gates before publication.
+Credential-free validation checks that Bazzite’s firewalld service is enabled
+in the actual image for both active profiles.
 
 Historically, the r16.1 refresh-policy transition merged only after protected
 promotion, independent destination signature/SPDX checks, green CI on the exact

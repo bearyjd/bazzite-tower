@@ -34,7 +34,8 @@ sudo systemctl reboot
 
 `:snitchwatch-system` refreshes daily (07:17 UTC) or by dispatch through
 `.github/workflows/base-refresh.yml`. The reviewed dispatch also runs an independent
-firewall-free `none` build to move `:latest`; `:stable` stays frozen. Both builds use
+`none` build to move `:latest`; `:stable` stays frozen. Both active profiles retain
+Bazzite’s enabled firewalld service. Both builds use
 one immutable upstream Bazzite digest and the floors in `.github/base-refresh-policy.json`.
 `build.yml` verifies pull requests. `:latest-kernel` is retired.
 
@@ -294,7 +295,7 @@ Known-good: `18.1.18.2644` and above.
 ## OpenSnitch / Snitchwatch deployment status
 
 The default image selects the system profile (`SNITCHWATCH_BRIDGE=system`, which requires
-`FIREWALL_DAEMON=opensnitch`). The `none` profile (`SNITCHWATCH_BRIDGE=none FIREWALL_DAEMON=none`) ships no firewall at all;
+`FIREWALL_DAEMON=opensnitch`). The `none` profile (`SNITCHWATCH_BRIDGE=none FIREWALL_DAEMON=none`) omits OpenSnitch and Snitchwatch and retains Bazzite’s enabled firewalld service;
 `ujust tower-health` reports the eBPF check as N/A there. The reviewed refresh dispatch can publish it as `:latest`. The `legacy` profile (selectable; the frozen `:stable`
 lineage) uses the TCP user bridge at `127.0.0.1:50051`. Both profiles ship `ProcMonitorMethod: ebpf` with
 `Ebpf.ModulesPath` pinned to the image's per-kernel modules; `proc` is the

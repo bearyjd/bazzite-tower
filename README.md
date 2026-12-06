@@ -23,7 +23,7 @@
 </div>
 <!-- glowup:hero end -->
 
-A custom [bootc](https://github.com/bootc-dev/bootc) image derived from `ghcr.io/ublue-os/bazzite-nvidia-open`, tailored for an NVIDIA RTX-equipped desktop/laptop workstation that doubles as a virtualization host and developer machine. `:snitchwatch-system` is refreshed daily by `.github/workflows/base-refresh.yml`; `:latest` switches to the firewall-free profile on the reviewed dispatch, `:stable` stays frozen on the legacy profile, and `:latest-kernel` is retired (`build.yml` only verifies pull requests); images are signed with cosign and published to `ghcr.io/bearyjd/bazzite-tower`.
+A custom [bootc](https://github.com/bootc-dev/bootc) image derived from `ghcr.io/ublue-os/bazzite-nvidia-open`, tailored for an NVIDIA RTX-equipped desktop/laptop workstation that doubles as a virtualization host and developer machine. `:snitchwatch-system` is refreshed daily by `.github/workflows/base-refresh.yml`; `:latest` switches to the profile without OpenSnitch or Snitchwatch on the reviewed dispatch, `:stable` stays frozen on the legacy profile, and `:latest-kernel` is retired (`build.yml` only verifies pull requests); images are signed with cosign and published to `ghcr.io/bearyjd/bazzite-tower`.
 
 ## Why this exists
 
@@ -111,7 +111,8 @@ The image selects `SNITCHWATCH_BRIDGE=system` with
 `FIREWALL_DAEMON=opensnitch` by default; `legacy` stays selectable for the frozen
 `:stable` lineage. A third profile, `none`
 (`SNITCHWATCH_BRIDGE=none FIREWALL_DAEMON=none`), builds plain Bazzite customizations with no
-OpenSnitch, Snitchwatch, bridge, rules, GUI, deny helpers or firewall ujust recipes. It is built
+OpenSnitch, Snitchwatch, their bridge, rules, GUI, deny helpers or ujust recipes. Both active
+profiles retain Bazzite’s enabled firewalld service. The `none` profile is built
 and verified by the PR job `Verify image (latest-stable)`. The reviewed refresh dispatch
 can publish it as `:latest`. The system profile installs
 the pinned native bridge version 0.1.1, system socket/service units and immutable provenance.
@@ -362,7 +363,7 @@ release path.
 
 - `stable` keeps the signed legacy product and receives no updates.
 - `latest` keeps the legacy image until the owner dispatches the reviewed cutover.
-  Thereafter it selects the firewall-free `none` profile. During the cutover,
+  Thereafter it selects the `none` profile, which retains upstream firewalld. During the cutover,
   the two active builds use the same resolved upstream digest and publish independently.
 
 **`latest-kernel` — retired**

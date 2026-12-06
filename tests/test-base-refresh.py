@@ -119,11 +119,15 @@ class RefreshTests(unittest.TestCase):
         files['/etc/containers/registries.d/bazzite-tower.yaml'] = files['/usr/share/bazzite-tower/containers/registries.d/bazzite-tower.yaml']
         return files
 
-    def extract_fixture(self, files, profile='system'):
+    def extract_fixture(self, files, profile='system', firewalld_enabled=True):
         def run(argv, **kwargs):
             if argv[:2] == ['podman', 'cp']:
                 self.assertTrue(argv[2].startswith('fixture-cid:'))
                 Path(argv[3]).write_bytes(files[argv[2].split(':', 1)[1]])
+            elif argv[:2] == ['podman', 'run']:
+                self.assertEqual(argv[-2:], ['--', profile])
+                if not firewalld_enabled:
+                    raise subprocess.CalledProcessError(1, argv)
             else:
                 self.assertEqual(argv, ['podman', 'rm', 'fixture-cid'])
         with patch.object(r, 'command', return_value='fixture-cid'), patch.object(r.subprocess, 'run', side_effect=run):
@@ -449,7 +453,7 @@ class RefreshTests(unittest.TestCase):
 
     def test_none_evidence_requires_actual_installed_marker_and_checks(self):
         files = self.installed_files()
-        with patch.object(r, 'check_none_firewall') as check, self.assertRaisesRegex(ValueError, 'installed bridge profile mismatch'):
+        with patch.object(r, 'check_image_firewall') as check, self.assertRaisesRegex(ValueError, 'installed bridge profile mismatch'):
             self.extract_fixture(files, 'none')
         check.assert_not_called()
         files['/usr/share/bazzite-tower/snitchwatch-bridge-profile'] = b'none\n'
@@ -461,10 +465,12 @@ class RefreshTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'installed image tag mismatch'):
             self.extract_fixture(files, 'none')
         files['/usr/share/ublue-os/image-info.json'] = b'{"image-tag":"latest","image-branch":"latest"}'
-        with patch.object(r, 'check_none_firewall') as check:
+        with patch.object(r, 'check_image_firewall') as check:
             installed = self.extract_fixture(files, 'none')
-        check.assert_called_once_with('fixture-image')
+        check.assert_called_once_with('fixture-image', 'none')
         self.assertEqual(set(installed), {'profile', 'trust', 'activePolicy', 'activePolicySha256'})
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.extract_fixture(files, 'none', firewalld_enabled=False)
 
         proof = r.evidence(self.policy, 'none', self.base, self.version, self.proof['image'],
                            self.proof['sbomSha256'], self.proof['kernel'])
@@ -483,12 +489,40 @@ class RefreshTests(unittest.TestCase):
 
     def test_none_image_probe_is_read_only_and_network_isolated(self):
         with patch.object(r.subprocess, 'run') as run:
-            r.check_none_firewall('fixture-image')
+            r.check_image_firewall('fixture-image', 'none')
         command = run.call_args.args[0]
         for option in ['--network=none', '--read-only', '--cap-drop=all', '--security-opt=no-new-privileges']:
             self.assertIn(option, command)
         self.assertTrue(run.call_args.kwargs['check'])
-        self.assertIn("'*opensnitch*'", command[-1])
+        self.assertIn("'*opensnitch*'", command[-3])
+
+    def test_firewalld_must_be_enabled_offline_for_both_profiles(self):
+        fixture = """
+systemctl() {
+    [[ "$*" == "--root=/ is-enabled firewalld.service" ]] || return 99
+    printf '%s\n' "$FIREWALLD_STATE"
+    return "$FIREWALLD_STATUS"
+}
+find() { printf '%s' "$SNITCH_PATH"; }
+getent() { return 2; }
+"""
+        for profile in ('system', 'none'):
+            with patch.object(r.subprocess, 'run') as run:
+                r.check_image_firewall('fixture-image', profile)
+            argv = run.call_args.args[0]
+            self.assertEqual(argv[-2:], ['--', profile])
+            script = fixture + argv[-3]
+            for state, status, path, success in [
+                ('enabled', 0, '', True),
+                ('enabled', 1, '', False),
+                ('disabled', 1, '', False),
+                ('masked', 1, '', False),
+                ('enabled', 0, '/usr/bin/opensnitchd', profile == 'system'),
+            ]:
+                env = {**os.environ, 'FIREWALLD_STATE': state, 'FIREWALLD_STATUS': str(status), 'SNITCH_PATH': path}
+                with self.subTest(profile=profile, state=state, status=status, path=path):
+                    result = subprocess.run(['bash', '-eu', '-c', script, '--', profile], env=env, capture_output=True)
+                    self.assertEqual(result.returncode == 0, success, result.stderr.decode())
 
     def test_partial_alias_failure_has_recovery_summary(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())

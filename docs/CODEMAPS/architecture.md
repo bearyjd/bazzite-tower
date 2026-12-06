@@ -22,11 +22,11 @@ onto a kernel track (`ogc-lts`, 6.18.x) that would not receive it; see
 `docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-08-28.md`. Pinned
 rather than `:stable` for reproducibility in those builds.
 `bazzite-nvidia-open:stable` is also built by `build.yml` PR CI as the `system-stable` verify leg
-(`BASE_IMAGE=...:stable` build-arg) — an early-warning check, not published; the separate `latest-stable` job does the same for the `none` (no-firewall) profile. `:latest`/`:stable` are frozen and `:latest-kernel` is retired. See the `Containerfile` header comment for the
+(`BASE_IMAGE=...:stable` build-arg) — an early-warning check, not published; the separate `latest-stable` job does the same for the `none` profile, which omits OpenSnitch and Snitchwatch. `:stable` stays frozen and `:latest-kernel` is retired. See the `Containerfile` header comment for the
 full history.
-**Publishes:** `ghcr.io/bearyjd/bazzite-tower:{latest, latest.YYYYMMDD, YYYYMMDD, <sha>}`
-(only `:snitchwatch-system` is refreshed, by `base-refresh.yml`; `:latest`/`:stable` are frozen and `build.yml` publishes nothing)
-and the same shape under `snitchwatch-system-*` (system bridge), cosign-signed by digest.
+**Publishes:** `base-refresh.yml` refreshes `:snitchwatch-system` and can publish
+the `none` profile as `:latest` on the owner’s reviewed dispatch with
+`publish_latest=true`. Both are cosign-signed by digest.
 
 ## Lifecycle (source → running OS)
 
@@ -56,7 +56,7 @@ build_files/build.d/ ─RUN────┘        │
 - `installer/` — separate payload builder for the live/installer ISO (titanoboa input)
 - `Justfile` — local build / VM / test recipes
 - `.github/workflows/build.yml` — PR verify only (publishes nothing)
-- `.github/workflows/base-refresh.yml` — gated push + sign of `:snitchwatch-system` (`:latest`/`:stable` frozen)
+- `.github/workflows/base-refresh.yml` — gated publishing of `:snitchwatch-system` and owner-opted-in publishing of `:latest`
 
 ## Application firewall boundary
 

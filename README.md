@@ -23,7 +23,7 @@
 </div>
 <!-- glowup:hero end -->
 
-A custom [bootc](https://github.com/bootc-dev/bootc) image derived from `ghcr.io/ublue-os/bazzite-nvidia-open`, tailored for an NVIDIA RTX-equipped desktop/laptop workstation that doubles as a virtualization host and developer machine. `:snitchwatch-system` is refreshed daily by `.github/workflows/base-refresh.yml`; `:latest`/`:stable` are frozen (no longer updated, never deleted, no cleanup job) and `:latest-kernel` is retired (`build.yml` only verifies pull requests); images are signed with cosign and published to `ghcr.io/bearyjd/bazzite-tower`.
+A custom [bootc](https://github.com/bootc-dev/bootc) image derived from `ghcr.io/ublue-os/bazzite-nvidia-open`, tailored for an NVIDIA RTX-equipped desktop/laptop workstation that doubles as a virtualization host and developer machine. `:snitchwatch-system` is refreshed daily by `.github/workflows/base-refresh.yml`; `:latest` switches to the firewall-free profile on the reviewed dispatch, `:stable` stays frozen on the legacy profile, and `:latest-kernel` is retired (`build.yml` only verifies pull requests); images are signed with cosign and published to `ghcr.io/bearyjd/bazzite-tower`.
 
 ## Why this exists
 
@@ -109,12 +109,11 @@ Both profiles permanently ship `DefaultAction: allow`: unanswered unruled connec
 
 The image selects `SNITCHWATCH_BRIDGE=system` with
 `FIREWALL_DAEMON=opensnitch` by default; `legacy` stays selectable for the frozen
-`:latest`/`:stable` lineage. A third profile, `none`
+`:stable` lineage. A third profile, `none`
 (`SNITCHWATCH_BRIDGE=none FIREWALL_DAEMON=none`), builds plain Bazzite customizations with no
 OpenSnitch, Snitchwatch, bridge, rules, GUI, deny helpers or firewall ujust recipes. It is built
-and verified by the PR job `Verify image (latest-stable)` only; **publishing `:latest` from it is
-not enabled yet** (the policy and refresh workflow change come in a later PR) and `:latest` stays
-frozen until then. The system profile installs
+and verified by the PR job `Verify image (latest-stable)`. The reviewed refresh dispatch
+can publish it as `:latest`. The system profile installs
 the pinned native bridge version 0.1.1, system socket/service units and immutable provenance.
 The r15.1 bridge/GUI source pin is `5c969a2e21dc7f5c976e7048aa9f95e5663c7de2`;
 its native bridge, wire protocol, packaging inputs and Flatpak permissions retain
@@ -138,7 +137,7 @@ localhost/bazzite-tower snitchwatch-system-vm <unused-port>`; `VM_GATE_SSH=1`
 belongs only to this test image. Pull-request CI builds a local
 `verify-snitchwatch-system` candidate with read-only publishing permissions.
 Releases publish it as the opt-in `:snitchwatch-system` tag (see [Tags](#tags));
-The frozen `:latest`/`:stable` tags keep the legacy bridge. The GUI is a separate
+The frozen `:stable` tag keeps the legacy bridge. The GUI is a separate
 per-user Flatpak and is **not** part of that image.
 
 October 4–5 disposable-VM results cover the reviewed bridge/GUI artifacts,
@@ -361,34 +360,29 @@ release path.
 
 **`stable` — frozen (no longer refreshed)**
 
-- `stable` and compatibility alias `latest` select the same legacy product
-  (`SNITCHWATCH_BRIDGE=legacy`, `IMAGE_TAG=latest`). Existing `:latest` hosts
-  continue receiving this channel.
-- Frozen, no longer refreshed: `base-refresh.yml` runs daily and by dispatch on `main` but publishes only
-  `:snitchwatch-system`. It resolves upstream
-  `bazzite-nvidia-open:stable` to an immutable digest and overrides `BASE_IMAGE`
-  in the accepted source checkout. It rejects bases below Bazzite `45.20261105`
-  / kernel `7.2.15-ogc1.1.fc45` and stale policy before publication.
+- `stable` keeps the signed legacy product and receives no updates.
+- `latest` keeps the legacy image until the owner dispatches the reviewed cutover.
+  Thereafter it selects the firewall-free `none` profile. During the cutover,
+  the two active builds use the same resolved upstream digest and publish independently.
 
 **`latest-kernel` — retired**
 
 - No longer built or published; existing `latest-kernel*` tags are left in place, unmaintained.
 - PR CI now verifies the system profile on upstream `bazzite-nvidia-open:stable` (`Verify image (system-stable)`) instead.
-- `:latest`/`:stable` are frozen: they remain signed and pullable indefinitely (no cleanup job exists, they are never deleted) but receive no updates or security fixes. Move to `:snitchwatch-system`.
 
 **`snitchwatch-system` — automatic Bazzite refresh of the r16.1 system product**
 
 - Remains a separate opt-in channel; it is not an alias for `stable`.
 - Uses the reviewed r16.1 system profile with `SNITCHWATCH_BRIDGE=system` and
   `FIREWALL_DAEMON=opensnitch`, refreshed by `base-refresh.yml` against the same
-  immutable upstream base. Both profiles retain `DefaultAction: allow` and
+  immutable upstream base. The system profile retains `DefaultAction: allow` and
   `ProcMonitorMethod: ebpf` (pinned `Ebpf.ModulesPath`); these gates do not establish host eBPF loading, which the runtime check (`bazzite-tower-opensnitch-ebpf-check --runtime`) reports on the host.
 - **Switching is not just `bootc switch`.** `/etc` survives `bootc rollback`, so the
   profile change has its own transaction (RUNBOOK, "OpenSnitch / Snitchwatch
   deployment status"). Order: `sudo bootc switch --enforce-container-sigpolicy
   ghcr.io/bearyjd/bazzite-tower:snitchwatch-system`, reboot, `ujust
   snitchwatch-system-migrate check`, then `apply`. **To go back, run `ujust
-  snitchwatch-system-migrate rollback` first**, then switch to `:latest` or `bootc
+  snitchwatch-system-migrate rollback` first**, then switch to the frozen legacy `:stable` tag or use `bootc
   rollback`; otherwise the legacy image boots with the system socket address in
   `/etc/opensnitchd/default-config.json` and the firewall silently fails open.
 
@@ -461,7 +455,7 @@ The numbers are execution order, and order matters: the sysusers fixup (`40-`) h
 
 ## build.yml
 
-The [build.yml](./.github/workflows/build.yml) GitHub Actions workflow creates the custom OCI image and publishes it to the GitHub Container Registry (GHCR); it only verifies pull requests and publishes nothing (`base-refresh.yml` publishes `:snitchwatch-system`). The image name matches the GitHub repository name. Several environment variables at the start of the workflow may be of interest to change.
+The `build.yml` workflow verifies the OCI image on pull requests. `base-refresh.yml` publishes reviewed images to the GitHub Container Registry (GHCR). The image name matches the GitHub repository name. Several environment variables at the start of the workflow may be of interest to change.
 
 # Building Disk Images
 

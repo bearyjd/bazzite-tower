@@ -42,6 +42,10 @@ UPSTREAM_TIMEOUT = 120
 UPSTREAM_IMAGE = 'ghcr.io/ublue-os/bazzite-nvidia-open'
 DIGEST_BASE = re.compile(re.escape(UPSTREAM_IMAGE) + r'@(sha256:[0-9a-f]{64})')
 UPSTREAM_MODES = ('observe', 'enforce')
+PROFILES = {'system': {'imageTag': 'snitchwatch-system', 'channels': ['snitchwatch-system']},
+            'none': {'imageTag': 'latest', 'channels': ['latest']}}
+LEGACY_LATEST = {'imageTag': 'latest', 'channels': ['stable', 'latest']}
+NONE_BOOTSTRAP = "sha256:3a18ee851eb3a049e783f39c37eca006c1bf51bd776f2091f8fc73975a87bff7"
 TRUST = {'cosign.pub': 'cosign.pub', 'policy.json': 'system_files/usr/share/bazzite-tower/containers/policy.json',
          'bazzite-tower.yaml': 'system_files/usr/share/bazzite-tower/containers/registries.d/bazzite-tower.yaml'}
 
@@ -59,8 +63,8 @@ def policy(root):
     require(value['destination'] == DEST and value['upstream'] == 'ghcr.io/ublue-os/bazzite-nvidia-open' and value['upstreamTag'] == 'stable', 'policy destination/upstream substitution')
     for key in ('sourceCommit', 'sourceTree'):
         pub.hex_value(value[key], 40)
-    require(value['profiles'] == {'system': {'imageTag': 'snitchwatch-system', 'channels': ['snitchwatch-system']}}, 'policy profile/channel substitution')
-    require(value['bootstrap'] == {'system': {'allowMissing': False, 'digest': 'sha256:3f9a0d238e69917a33a23710a53963e70b64526cc8e44f9d24787944dcca1f27'}}, 'unreviewed bootstrap exception')
+    require(value['profiles'] == PROFILES, 'policy profile/channel substitution')
+    require(value['bootstrap'] == {'none': {'allowMissing': False, 'digest': NONE_BOOTSTRAP}, 'system': {'allowMissing': False, 'digest': 'sha256:3f9a0d238e69917a33a23710a53963e70b64526cc8e44f9d24787944dcca1f27'}}, 'unreviewed bootstrap exception')
     require(set(value['nativeSource']) == {'commit', 'tree', 'submoduleCommit'} and set(value['daemonSource']) == {'commit', 'tree'}, 'invalid native source policy')
     for identity in [*value['nativeSource'].values(), *value['daemonSource'].values()]: pub.hex_value(identity, 40)
     pub.hex_value(value['daemonPatchSha256'])
@@ -242,6 +246,21 @@ def active_policy(root, data):
     require(not any(scope.startswith(DEST) and scope != DEST and scope[len(DEST):len(DEST) + 1] in {':', '@', '/'} for scope in docker), 'active policy more-specific repository override')
 
 
+def check_none_firewall(image):
+    # Used in the credential-free build and validation jobs. The publisher only
+    # checks the resulting evidence and the independently validated digest.
+    script = r"""
+found=$(find /usr /etc -xdev \( -iname '*opensnitch*' -o -iname '*snitchwatch*' \) \
+    ! -path /usr/share/bazzite-tower/snitchwatch-bridge-profile -print -quit)
+[[ -z "$found" ]]
+[[ -z "$(getent passwd snitchwatch)" ]]
+[[ -z "$(getent group snitchwatch-ui)" ]]
+"""
+    subprocess.run(['podman', 'run', '--rm', '--network=none', '--read-only',
+                    '--cap-drop=all', '--security-opt=no-new-privileges', '--entrypoint', '/usr/bin/bash',
+                    image, '-eu', '-c', script], check=True)
+
+
 def installed_profile(image, expected, root):
     cid = command('podman', 'create', image, '/usr/bin/true')
     try:
@@ -263,6 +282,15 @@ def installed_profile(image, expected, root):
             active_policy(root, raw_policy)
             result['activePolicy'] = raw_policy.decode('utf-8')
             result['activePolicySha256'] = pub.sha(raw_policy)
+            if expected == 'none':
+                subprocess.run(['podman', 'cp', cid + ':/usr/share/bazzite-tower/firewall-daemon', str(path)], check=True)
+                require(path.read_bytes() == b'none\n', 'installed firewall daemon mismatch')
+                subprocess.run(['podman', 'cp', cid + ':/usr/share/ublue-os/image-info.json', str(path)], check=True)
+                image_info = pub.decode(pub.read(path))
+                tag = PROFILES[expected]['imageTag']
+                require(image_info.get('image-tag') == tag and image_info.get('image-branch') == tag, 'installed image tag mismatch')
+                check_none_firewall(image)
+                return result
             for kind, binary in [('bridge', '/usr/bin/snitchwatch-bridge-cli'), ('daemon', '/usr/bin/opensnitchd')]:
                 subprocess.run(['podman', 'cp', cid + ':/usr/share/snitchwatch/system-' + kind + '-manifest.json', str(path)], check=True)
                 manifest = pub.decode(pub.read(path))
@@ -307,16 +335,20 @@ def validate(root, data, profile, base, version, execute=False):
     proof = evidence(p, profile, base, version, pub.image_identity(data / 'image.oci.tar'), pub.file_sha(data / 'sbom.json'), inventory_kernel(records))
     installed = pub.decode(pub.read(data / 'installed.json'))
     require(installed['profile'] == profile and installed['trust'] == {name: pub.file_sha(root / path) for name, path in TRUST.items()}, 'installed profile/trust mismatch')
-    require(set(installed) == {'profile', 'trust', 'activePolicy', 'activePolicySha256', 'bridge', 'daemon'}, 'invalid installed evidence inventory')
+    expected_fields = {'profile', 'trust', 'activePolicy', 'activePolicySha256'}
+    if profile == 'system':
+        expected_fields.update({'bridge', 'daemon'})
+    require(set(installed) == expected_fields, 'invalid installed evidence inventory')
     raw_policy = installed['activePolicy'].encode('utf-8')
     require(pub.sha(raw_policy) == installed['activePolicySha256'], 'active installed policy hash mismatch')
     active_policy(root, raw_policy)
-    for kind, binary in [('bridge', '/usr/bin/snitchwatch-bridge-cli'), ('daemon', '/usr/bin/opensnitchd')]:
-        manifest = installed[kind]
-        require(manifest['profile'] == 'system' and manifest['source'] == p['nativeSource' if kind == 'bridge' else 'daemonSource'], 'installed native source substitution')
-        require(manifest['binary']['path'] == binary, 'installed native binary path substitution')
-        pub.hex_value(manifest['binary']['sha256'])
-    require(installed['daemon']['patch']['sha256'] == p['daemonPatchSha256'], 'installed daemon patch substitution')
+    if profile == 'system':
+        for kind, binary in [('bridge', '/usr/bin/snitchwatch-bridge-cli'), ('daemon', '/usr/bin/opensnitchd')]:
+            manifest = installed[kind]
+            require(manifest['profile'] == 'system' and manifest['source'] == p['nativeSource' if kind == 'bridge' else 'daemonSource'], 'installed native source substitution')
+            require(manifest['binary']['path'] == binary, 'installed native binary path substitution')
+            pub.hex_value(manifest['binary']['sha256'])
+        require(installed['daemon']['patch']['sha256'] == p['daemonPatchSha256'], 'installed daemon patch substitution')
     proof['installedSha256'] = pub.file_sha(data / 'installed.json')
     require(pub.decode(pub.read(data / 'build-provenance.json')) == proof, 'base/source/profile/provenance substitution')
     if execute:
@@ -374,9 +406,12 @@ def attestations(data, verified, digest):
                     for v in envelopes(verified / (name + '.json'))), 'signed predicate/subject substitution: ' + name)
 
 
-def monotonic(p, proof, previous):
+def monotonic(p, proof, previous, legacy_cutover=False):
+    profile = 'legacy' if legacy_cutover else proof['profile']
+    identity = LEGACY_LATEST if legacy_cutover else p['profiles'][profile]
     require(previous.get('kind') == 'accepted-source-base-refresh' and previous.get('repository') == p['repository'] and
-            previous.get('workflow') == WORKFLOW and previous.get('ref') == p['ref'] and previous.get('profile') == proof['profile'], 'previous refresh provenance identity mismatch')
+            previous.get('workflow') == WORKFLOW and previous.get('ref') == p['ref'] and previous.get('profile') == profile and
+            all(previous.get(key) == value for key, value in identity.items()), 'previous refresh provenance identity mismatch')
     require(base_version(proof['baseVersion']) >= base_version(previous['baseVersion']), 'Bazzite downgrade below signed channel baseline')
     require(kernel_version(proof['kernel']) >= kernel_version(previous['kernel']), 'kernel downgrade below signed channel baseline')
 
@@ -391,7 +426,8 @@ def baseline(root, data, profile, trust_root):
     current_digest = 'sha256:' + pub.sha(result.stdout)
     image = DEST + '@' + current_digest
     subprocess.run(['timeout', '180', 'cosign', 'verify', '--key', str(trust_root / 'cosign.pub'), image], check=True, stdout=subprocess.DEVNULL)
-    if current_digest == p['bootstrap'][profile]['digest']:
+    exact_bootstrap = current_digest == p['bootstrap'][profile]['digest']
+    if profile == 'system' and exact_bootstrap:
         return  # Exact reviewed, key-signed system release digest only.
     verified = subprocess.check_output(['timeout', '180', 'cosign', 'verify-attestation', '--new-bundle-format', '--key', str(trust_root / 'cosign.pub'), '--type', PREDICATE, image])
     with tempfile.TemporaryDirectory() as tmp:
@@ -400,7 +436,7 @@ def baseline(root, data, profile, trust_root):
                   any(s == {'name': DEST, 'digest': {'sha256': current_digest[7:]}} for s in v.get('subject', []))]
     require(values, 'no destination-bound signed refresh baseline')
     for previous in values:
-        monotonic(p, proof, previous)
+        monotonic(p, proof, previous, legacy_cutover=profile == 'none' and exact_bootstrap)
 
 
 def main():
@@ -409,7 +445,7 @@ def main():
     parser.add_argument('--control', type=Path, required=True)
     parser.add_argument('--source', type=Path)
     parser.add_argument('--data', type=Path)
-    parser.add_argument('--profile', choices=['system'])
+    parser.add_argument('--profile', choices=tuple(PROFILES))
     parser.add_argument('--base'); parser.add_argument('--version')
     parser.add_argument('--current', type=Path)
     args = parser.parse_args()

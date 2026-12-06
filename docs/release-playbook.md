@@ -17,9 +17,9 @@ explicit owner instruction.
 
 `base-refresh.yml` runs daily and by dispatch on `main`, without a per-base owner
 approval. `.github/base-refresh-policy.json` pins accepted product source
-`6561f5d301a3c55c7ff76fd9ef358cf285a20a3f`: reviewed r16.1 system publishes only
-`:snitchwatch-system`. The legacy `:stable` and `:latest` tags are frozen and are no
-longer published. The system profile uses this exact product source.
+`6561f5d301a3c55c7ff76fd9ef358cf285a20a3f`: the system profile publishes `:snitchwatch-system` on schedule or dispatch.
+A separate dispatch-only lane publishes the firewall-free profile as `:latest`
+from the same accepted source and resolved upstream digest. `:stable` stays frozen.
 The workflow resolves a fresh immutable Bazzite base, enforces the
 `45.20261105` / `7.2.15-ogc1.1.fc45` floor and rejects stale policy, then requires
 build/test/signing/SPDX/provenance/host-policy gates before publication.
@@ -63,7 +63,12 @@ sequence is no longer available. Laptop runtime testing is not required before
 the repin (owner decision 2026-11-27). The candidate
 `Containerfile` pin is moved by hand in a reviewed PR; merging it does not accept features.
 
-Automatic refresh updates registry tags sequentially. `stable` and `latest` are verified to resolve to the same digest on success, but the registry has no transaction spanning both tags. A partial transport failure reports attempted tags, confirmed tags and the expected digest in the run summary; an attempted write may have completed despite a lost response. Rerun the refresh workflow with the same reviewed policy to verify the signed baseline and repair the aliases.
+The initial `:latest` transition accepts only the exact reviewed, key-signed legacy
+digest as a baseline and checks the legacy refresh attestation and version floors.
+After a successful cutover, review removal of this bootstrap and enable scheduled
+`none` refresh. Each publisher updates just its own channel. If transport fails,
+the run summary records the attempted tag and exact digest. An attempted write may
+have completed despite a lost response, so verify the channel digest before retrying.
 
 ## Roles
 

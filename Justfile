@@ -2,6 +2,7 @@ image_name := "bazzite-tower"
 # titanoboa commit used by build-iso-live; bump deliberately after review.
 titanoboa_rev := "5c457c3d0518bd17e754be0fd98a60d29d26abb4"
 export default_tag := env("DEFAULT_TAG", "latest")
+media_tag := env("DEFAULT_TAG", "snitchwatch-system")
 export bib_image := env("BIB_IMAGE", "quay.io/centos-bootc/bootc-image-builder@sha256:a829b782ecee4764edcac472d5672a76f20002143618fcfbd17dc1cc7319e642")
 
 alias build-vm := build-qcow2
@@ -292,7 +293,7 @@ build-qcow2 $target_image=("localhost/" + image_name) $tag=default_tag: && (_bui
 # recorded as verified (docs/CODEMAPS/iso-build.md). The produced ISO lands
 # in ./output/.
 [group('Build Virtal Machine Image')]
-build-iso-live $base_image=("ghcr.io/bearyjd/" + image_name) $tag=default_tag:
+build-iso-live $base_image=("ghcr.io/bearyjd/" + image_name) $tag=media_tag:
     #!/usr/bin/env bash
     set -euo pipefail
     # Prime sudo and keep the credential alive. The payload build is long enough

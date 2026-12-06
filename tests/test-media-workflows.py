@@ -25,6 +25,15 @@ def step(name):
 
 
 class MediaVerified(unittest.TestCase):
+    def test_published_media_defaults_to_system_profile(self):
+        disk = yaml.safe_load((ROOT / '.github/workflows/build-disk.yml').read_text())
+        for workflow in (ISO_DOC, disk):
+            self.assertEqual(workflow['env']['DEFAULT_TAG'], 'snitchwatch-system')
+        self.assertIn('media_tag := env("DEFAULT_TAG", "snitchwatch-system")', JUSTFILE)
+        self.assertRegex(JUSTFILE, r'build-iso-live [^\n]*\$tag=media_tag:')
+        self.assertIn('default_tag := env("DEFAULT_TAG", "latest")', JUSTFILE)
+        self.assertIn('ghcr.io/bearyjd/bazzite-tower snitchwatch-system cosign.pub', CONTAINERFILE)
+
     def test_iso_verifies_before_privileged_build(self):
         names = [s.get('name') for s in STEPS]
         v, b = names.index('Resolve and verify source image'), names.index('Build live-ISO payload')

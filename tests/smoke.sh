@@ -62,7 +62,7 @@ check_masked() {
     fi
 }
 
-# Immutable image profile (system | none). `none` ships no firewall and no
+# Immutable image profile (system | none). `none` omits OpenSnitch and
 # Snitchwatch, so the sections below that assert their presence are gated on it
 # and the `none)` branches assert their ABSENCE. The gated bodies are deliberately
 # NOT re-indented, so the system assertions stay byte-identical in the diff.

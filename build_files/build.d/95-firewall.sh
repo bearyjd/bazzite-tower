@@ -7,7 +7,7 @@ install -d -m 0755 /usr/share/bazzite-tower
 printf '%s\n' "${SNITCHWATCH_BRIDGE:-system}" > /usr/share/bazzite-tower/snitchwatch-bridge-profile
 
 # ── Application firewall ─────────────────────────────────────────────────────
-# ── none: no firewall, no Snitchwatch ─────────────────────────────────────────
+# ── none: omit OpenSnitch and Snitchwatch, retain upstream firewalld ────────────
 # `COPY system_files/` is shared by every profile, so the OpenSnitch/Snitchwatch
 # files it brings in are removed here instead. Plain `rm` without -f or
 # `|| true`: a path that is already gone means system_files/ drifted from this

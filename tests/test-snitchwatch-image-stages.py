@@ -713,7 +713,7 @@ class EbpfStages(unittest.TestCase):
 
 
 class NoneProfileStage(unittest.TestCase):
-    """The none profile (no firewall) is a scratch stage holding only its marker."""
+    """The none profile skips OpenSnitch and Snitchwatch stages."""
 
     def test_none_stage_ancestry_is_scratch_and_ctx_only(self):
         found = stages()

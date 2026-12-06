@@ -118,13 +118,13 @@ except (ValueError, KeyError, TypeError, AttributeError):
 # /proc/<pid>/fd of a root daemon: unprivileged health reports UNKNOWN, never a
 # guess. Only its final RESULT line is shown.
 ebpf_check=/usr/libexec/bazzite-tower-opensnitch-ebpf-check
-# The `none` image profile ships no firewall at all: the check does not apply.
+# The `none` profile omits OpenSnitch, so its eBPF check does not apply.
 firewall_marker=/usr/share/bazzite-tower/firewall-daemon
 no_firewall() { [[ -r "$firewall_marker" && "$(head -c 16 "$firewall_marker" | tr -d '[:space:]')" == none ]]; }
 ebpf_runtime() {
     local output rc result
     if no_firewall; then
-        echo "  OpenSnitch eBPF runtime: N/A (no firewall in this image)"
+        echo "  OpenSnitch eBPF runtime: N/A (OpenSnitch is not installed)"
         return
     fi
     echo "  OpenSnitch eBPF runtime (is the daemon really using eBPF):"

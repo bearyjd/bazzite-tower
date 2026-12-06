@@ -61,7 +61,8 @@ build_files/build.d/ ─RUN────┘        │
 ## Application firewall boundary
 
 `build_files/build.d/95-firewall.sh` supports the default `system` profile and
-the firewall-free `none` profile. The system profile ships fail-open `allow` and
+the `none` profile, which omits OpenSnitch and Snitchwatch. Both retain upstream
+firewalld. The system profile ships fail-open `allow` and
 per-kernel BPF objects compiled from the same pinned OpenSnitch commit as its
 daemon. Existing legacy installations can migrate using the shipped reference
 configuration and migration helper.

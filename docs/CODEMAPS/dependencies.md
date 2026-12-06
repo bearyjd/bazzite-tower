@@ -25,7 +25,8 @@ rclone, restic, zsh), the hardware/health additions (**smartmontools**,
 **cockpit** (no cockpit-machines: it pulls in libvirt-dbus, see RUNBOOK), **rasdaemon**, **microcode_ctl**, **thermald**),
 plus owner-invoked **bpftool**, **sysstat**, **igt-gpu-tools** and **trace-cmd**
 (r16.1 recipe additions, not yet built/installed; automatic collection/tracing off),
-and the firewall selector (OpenSnitch for the system profile, no firewall for the none profile).
+and the firewall selector (OpenSnitch for the system profile). The none profile omits OpenSnitch and
+Snitchwatch. Both profiles retain upstream firewalld.
 
 ## OpenSnitch and Snitchwatch
 

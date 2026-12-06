@@ -48,7 +48,8 @@ The default `SNITCHWATCH_BRIDGE=system` pairs with `FIREWALL_DAEMON=opensnitch`.
 The pinned v1.8.0 RPM supplies the service and support files. The build installs
 the verified downstream daemon, system configuration and per-kernel eBPF
 objects after extraction. The `none` profile pairs with `FIREWALL_DAEMON=none`
-and strips the firewall files. The image records its profile in
+and strips the OpenSnitch and Snitchwatch files. Both profiles retain upstream
+firewalld. The image records its profile in
 `/usr/share/bazzite-tower/snitchwatch-bridge-profile`.
 
 The system installer stages release-owned assets instead of duplicating them

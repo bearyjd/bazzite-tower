@@ -103,7 +103,8 @@ COPY --from=snitchwatch-ebpf /handoff/ebpf/ /handoff/ebpf/
 COPY --from=snitchwatch-ebpf-rebuild /handoff/ebpf-rebuild/ /handoff/ebpf-rebuild/
 RUN --network=none SNITCHWATCH_BRIDGE=system FIREWALL_DAEMON="${FIREWALL_DAEMON}" bash /tools/snitchwatch-system-assemble.sh /work/native /handoff /out
 
-# `none` profile: no firewall, no Snitchwatch. The stage carries only the profile
+# The `none` profile omits OpenSnitch and Snitchwatch and retains upstream firewalld.
+# This stage carries only the profile
 # marker, so a SNITCHWATCH_BRIDGE=none build depends on none of the prep, daemon,
 # bridge, scanner or eBPF stages above (95-firewall.sh removes the remaining
 # OpenSnitch/Snitchwatch files that COPY system_files/ brings in).
@@ -171,9 +172,8 @@ FROM snitchwatch-${SNITCHWATCH_BRIDGE} AS snitchwatch-selected
 #   docs/research/i915-bug-report/UPSTREAM-FIX-STATUS-2026-08-28.md
 FROM ${BASE_IMAGE}
 
-# OpenSnitch is the only supported firewall daemon (the Portmaster spike was
-# abandoned and removed), or `none` (paired only with SNITCHWATCH_BRIDGE=none: no
-# firewall at all); build_files/build.d/95-firewall.sh rejects any other value.
+# Select the optional application firewall: `opensnitch` for the system profile
+# or `none` to omit OpenSnitch and Snitchwatch. The build retains upstream firewalld.
 ARG FIREWALL_DAEMON
 ARG SNITCHWATCH_BRIDGE
 

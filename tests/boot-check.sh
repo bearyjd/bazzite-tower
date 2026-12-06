@@ -185,7 +185,7 @@ assert re.findall(r"argv\[\]=([^;]+)",p.get("ExecStart",""))==["/usr/bin/opensni
 esac
 ;;
 none)
-# The none profile ships no firewall and no Snitchwatch: assert ABSENCE at runtime
+# Assert that OpenSnitch and Snitchwatch are absent at runtime in the none profile
 # (the units were never installed, so systemd must report them not-found).
 # shellcheck disable=SC2016 # Expanded by the inner shell.
 hard "opensnitch.service is not-found" \

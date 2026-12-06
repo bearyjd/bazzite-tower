@@ -32,13 +32,14 @@ sudo bootc upgrade
 sudo systemctl reboot
 ```
 
-`:snitchwatch-system` is refreshed daily (07:17 UTC) by `.github/workflows/base-refresh.yml` (`:latest`/`:stable` are frozen),
-which resolves upstream `bazzite-nvidia-open:stable` to an immutable digest and builds the
-accepted source on it (publishing only `:snitchwatch-system`; `:latest`/`:stable` are frozen), rejecting bases below the floor in `.github/base-refresh-policy.json`.
-The `Containerfile` `BASE_IMAGE` pin does not decide this base. `build.yml` only verifies pull requests (no weekly or push run; `:latest-kernel` is retired).
-`:latest`/`:stable` are frozen (not refreshed; stay pullable indefinitely, never deleted, no cleanup job exists); only `:snitchwatch-system` is refreshed.
+`:snitchwatch-system` refreshes daily (07:17 UTC) or by dispatch through
+`.github/workflows/base-refresh.yml`. The owner’s dispatch with `publish_latest=true` also runs an independent
+`none` build to move `:latest`; `:stable` stays frozen. Both active profiles retain
+Bazzite’s enabled firewalld service. Both builds use
+one immutable upstream Bazzite digest and the floors in `.github/base-refresh-policy.json`.
+`build.yml` verifies pull requests. `:latest-kernel` is retired.
 
-**Local builds match CI:** the `Containerfile` defaults to `SNITCHWATCH_BRIDGE=system` and `IMAGE_TAG=snitchwatch-system`, so a local `just build`/`just smoke` builds the profile the PR verify legs build. `legacy` stays selectable with `--build-arg SNITCHWATCH_BRIDGE=legacy --build-arg IMAGE_TAG=latest` (the frozen `:latest`/`:stable` lineage; no CI leg builds it). `boot-test.yml` builds with the defaults, so it now exercises the system profile.
+**Local builds match CI:** the `Containerfile` defaults to `SNITCHWATCH_BRIDGE=system` and `IMAGE_TAG=snitchwatch-system`, so a local `just build`/`just smoke` builds the profile the PR verify legs build. `legacy` stays selectable with `--build-arg SNITCHWATCH_BRIDGE=legacy --build-arg IMAGE_TAG=latest` (the frozen `:stable` lineage; no CI leg builds it). `boot-test.yml` builds with the defaults, so it now exercises the system profile.
 
 ## Rollback (do this first when a boot goes bad)
 
@@ -294,8 +295,8 @@ Known-good: `18.1.18.2644` and above.
 ## OpenSnitch / Snitchwatch deployment status
 
 The default image selects the system profile (`SNITCHWATCH_BRIDGE=system`, which requires
-`FIREWALL_DAEMON=opensnitch`). The `none` profile (`SNITCHWATCH_BRIDGE=none FIREWALL_DAEMON=none`) ships no firewall at all;
-`ujust tower-health` reports the eBPF check as N/A there. It is PR-verified only; `:latest` is not published from it yet. The `legacy` profile (selectable; the frozen `:latest`/`:stable`
+`FIREWALL_DAEMON=opensnitch`). The `none` profile (`SNITCHWATCH_BRIDGE=none FIREWALL_DAEMON=none`) omits OpenSnitch and Snitchwatch and retains Bazzite’s enabled firewalld service;
+`ujust tower-health` reports the eBPF check as N/A there. The reviewed refresh dispatch can publish it as `:latest`. The `legacy` profile (selectable; the frozen `:stable`
 lineage) uses the TCP user bridge at `127.0.0.1:50051`. Both profiles ship `ProcMonitorMethod: ebpf` with
 `Ebpf.ModulesPath` pinned to the image's per-kernel modules; `proc` is the
 documented one-key fallback (see "OpenSnitch eBPF default, the `proc` fallback"

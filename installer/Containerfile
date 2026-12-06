@@ -11,8 +11,8 @@
 #
 # Build (privileged; titanoboa's build steps need these):
 #   sudo podman build --cap-add sys_admin --security-opt label=disable --squash \
-#     --build-arg BASE_IMAGE="$(ci/verify-media-source.sh ghcr.io/bearyjd/bazzite-tower latest cosign.pub)" \
-#     -t localhost/bazzite-tower-payload:latest installer/
+#     --build-arg BASE_IMAGE="$(ci/verify-media-source.sh ghcr.io/bearyjd/bazzite-tower snitchwatch-system cosign.pub)" \
+#     -t localhost/bazzite-tower-payload:snitchwatch-system installer/
 #
 # STATUS: minimal first cut. The live ISO booted to the KDE desktop under
 # enforcing Secure Boot in a VM (verified 2026-06-04, PR #15); installing

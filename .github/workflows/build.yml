@@ -211,6 +211,11 @@ jobs:
         env:
           TAG_BASE: ${{ matrix.tag_base }}
 
+      - name: Verify firewall profile in built image
+        run: python3 ci/base-refresh.py check-image-firewall --image "localhost/${IMAGE_NAME}:${TAG_BASE}" --profile system
+        env:
+          TAG_BASE: ${{ matrix.tag_base }}
+
       - name: Runtime test built image
         run: |
           set -uo pipefail
@@ -246,7 +251,7 @@ jobs:
 
   # `none` profile (plain Bazzite customizations, no OpenSnitch/Snitchwatch) on the
   # upstream :stable base. Proves the source can build the future `:latest`;
-  # publishing it is NOT enabled here (a later policy PR). Deliberately its own job,
+  # publication is handled by base-refresh.yml. Deliberately its own job,
   # outside the verify matrix: verify-required (the two required contexts) depends
   # on `verify` as a whole, so a red leg here must not turn them red.
   verify-latest-stable:
@@ -302,6 +307,11 @@ jobs:
 
       - name: Smoke test built image
         run: podman run --rm -i "${IMAGE_NAME}:${TAG_BASE}" bash -s < tests/smoke.sh
+        env:
+          TAG_BASE: verify-latest-stable
+
+      - name: Verify firewall profile in built image
+        run: python3 ci/base-refresh.py check-image-firewall --image "localhost/${IMAGE_NAME}:${TAG_BASE}" --profile none
         env:
           TAG_BASE: verify-latest-stable
 

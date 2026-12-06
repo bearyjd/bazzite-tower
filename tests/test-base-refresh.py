@@ -119,15 +119,19 @@ class RefreshTests(unittest.TestCase):
         files['/etc/containers/registries.d/bazzite-tower.yaml'] = files['/usr/share/bazzite-tower/containers/registries.d/bazzite-tower.yaml']
         return files
 
-    def extract_fixture(self, files):
+    def extract_fixture(self, files, profile='system', firewalld_enabled=True):
         def run(argv, **kwargs):
             if argv[:2] == ['podman', 'cp']:
                 self.assertTrue(argv[2].startswith('fixture-cid:'))
                 Path(argv[3]).write_bytes(files[argv[2].split(':', 1)[1]])
+            elif argv[:2] == ['podman', 'run']:
+                self.assertEqual(argv[-2:], ['--', profile])
+                if not firewalld_enabled:
+                    raise subprocess.CalledProcessError(1, argv)
             else:
                 self.assertEqual(argv, ['podman', 'rm', 'fixture-cid'])
         with patch.object(r, 'command', return_value='fixture-cid'), patch.object(r.subprocess, 'run', side_effect=run):
-            return r.installed_profile('fixture-image', 'system', self.root)
+            return r.installed_profile('fixture-image', profile, self.root)
 
     def test_realistic_installed_merge_keeps_exact_staged_hashes(self):
         files = self.installed_files()
@@ -363,6 +367,73 @@ class RefreshTests(unittest.TestCase):
                 value = copy.deepcopy(statement); mutate(value)
                 with self.subTest(profile=profile, value=value), self.assertRaises(ValueError): baseline(value)
 
+    def test_none_bootstrap_requires_exact_signed_legacy_latest_without_downgrades(self):
+        profile = 'none'
+        digest = 'sha256:3a18ee851eb3a049e783f39c37eca006c1bf51bd776f2091f8fc73975a87bff7'
+        self.assertEqual(self.policy['bootstrap'][profile], {'allowMissing': False, 'digest': digest})
+        proof = dict(self.proof, profile=profile, imageTag='latest', channels=['latest'])
+        write(self.data / 'build-provenance.json', proof)
+        previous = dict(proof, profile='legacy', channels=['stable', 'latest'])
+        manifest = subprocess.CompletedProcess([], 0, b'manifest', b'')
+
+        def check(actual_digest, predicate):
+            statement = {'predicateType': r.PREDICATE, 'predicate': predicate,
+                         'subject': [{'name': r.DEST, 'digest': {'sha256': actual_digest[7:]}}]}
+            envelope = {'payload': base64.b64encode(r.pub.canonical(statement)).decode()}
+            with patch.object(r.pub, 'sha', return_value=actual_digest[7:]), patch.object(r.subprocess, 'run', return_value=manifest) as run, patch.object(r.subprocess, 'check_output', return_value=r.pub.canonical(envelope)):
+                r.baseline(self.root, self.data, profile, self.root)
+                self.assertEqual(run.call_args_list[0].args[0][-1], 'docker://' + r.DEST + ':latest')
+                self.assertTrue(run.call_args_list[1].kwargs['check'])
+
+        check(digest, previous)
+        check('sha256:' + 'a' * 64, proof)
+        for actual_digest, candidate in [
+            ('sha256:' + 'a' * 64, previous),
+            (digest, dict(previous, profile='system')),
+            (digest, dict(previous, channels=['stable'])),
+            (digest, dict(previous, imageTag='stable')),
+            (digest, dict(previous, baseVersion='45.20991231')),
+            (digest, dict(previous, kernel='99.1.1-ogc1.1.fc45')),
+        ]:
+            with self.subTest(actual_digest=actual_digest, candidate=candidate), self.assertRaises(ValueError):
+                check(actual_digest, candidate)
+
+        for wrong in (None, {'allowMissing': True, 'digest': digest}, {'allowMissing': False, 'digest': 'sha256:' + 'a' * 64}):
+            policy = copy.deepcopy(self.policy)
+            policy['bootstrap']['none'] = wrong
+            write(self.path, policy)
+            with self.assertRaisesRegex(ValueError, 'unreviewed bootstrap exception'):
+                r.policy(self.root)
+        policy = copy.deepcopy(self.policy)
+        del policy['bootstrap']['none']
+        write(self.path, policy)
+        self.assertEqual(r.policy(self.root), policy)
+        with self.assertRaisesRegex(ValueError, 'previous refresh provenance identity mismatch'):
+            check(digest, previous)
+        check('sha256:' + 'a' * 64, proof)
+
+    def test_none_refresh_jobs_are_independent_and_dispatch_only(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())
+        jobs = workflow['jobs']
+        opt_in = workflow['on']['workflow_dispatch']['inputs']['publish_latest']
+        self.assertEqual(opt_in['type'], 'boolean')
+        self.assertIs(opt_in['default'], False)
+        for name, needs in [('build-none', ['resolve']), ('validate-none', ['resolve', 'build-none']),
+                            ('publish-none', ['resolve', 'validate-none'])]:
+            self.assertEqual(jobs[name]['needs'], needs)
+        gate = ("github.event_name == 'workflow_dispatch' && inputs.publish_latest == true && "
+                "github.actor == 'bearyjd' && github.triggering_actor == 'bearyjd'")
+        self.assertEqual(jobs['build-none']['if'], gate)
+        self.assertEqual(jobs['publish-none']['if'],
+                         "github.repository == 'bearyjd/bazzite-tower' && github.ref == 'refs/heads/main' && " + gate)
+        self.assertNotIn('publish_latest', jobs['publish-system']['if'])
+        self.assertIn("github.event_name == 'schedule'", jobs['publish-system']['if'])
+        args = next(step['with']['build-args'] for step in jobs['build-none']['steps'] if 'build-args' in step.get('with', {}))
+        self.assertIn('BASE_IMAGE=${{ needs.resolve.outputs.base }}', args)
+        for arg in ['FIREWALL_DAEMON=none', 'SNITCHWATCH_BRIDGE=none', 'IMAGE_TAG=latest']:
+            self.assertIn(arg, args.splitlines())
+        self.assertNotIn('validate-none', jobs['publish-system']['needs'])
+
     def test_missing_tag_refused_for_every_run_number_and_attempt(self):
         from subprocess import CompletedProcess
         missing = CompletedProcess([], 1, b'', b'manifest unknown')
@@ -402,29 +473,128 @@ class RefreshTests(unittest.TestCase):
         installed['daemon']['source'] = {**installed['daemon']['source'], 'commit': '0' * 40}; write(self.data / 'installed.json', installed)
         with self.assertRaises(ValueError): r.validate(self.root, self.data, 'system', self.base, self.version)
 
+    def test_none_evidence_requires_actual_installed_marker_and_checks(self):
+        files = self.installed_files()
+        with patch.object(r, 'check_image_firewall') as check, self.assertRaisesRegex(ValueError, 'installed bridge profile mismatch'):
+            self.extract_fixture(files, 'none')
+        check.assert_not_called()
+        files['/usr/share/bazzite-tower/snitchwatch-bridge-profile'] = b'none\n'
+        files['/usr/share/bazzite-tower/firewall-daemon'] = b'opensnitch\n'
+        with self.assertRaisesRegex(ValueError, 'installed firewall daemon mismatch'):
+            self.extract_fixture(files, 'none')
+        files['/usr/share/bazzite-tower/firewall-daemon'] = b'none\n'
+        files['/usr/share/ublue-os/image-info.json'] = b'{"image-tag":"snitchwatch-system","image-branch":"latest"}'
+        with self.assertRaisesRegex(ValueError, 'installed image tag mismatch'):
+            self.extract_fixture(files, 'none')
+        files['/usr/share/ublue-os/image-info.json'] = b'{"image-tag":"latest","image-branch":"latest"}'
+        with patch.object(r, 'check_image_firewall') as check:
+            installed = self.extract_fixture(files, 'none')
+        check.assert_called_once_with('fixture-image', 'none')
+        self.assertEqual(set(installed), {'profile', 'trust', 'activePolicy', 'activePolicySha256'})
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.extract_fixture(files, 'none', firewalld_enabled=False)
+
+        proof = r.evidence(self.policy, 'none', self.base, self.version, self.proof['image'],
+                           self.proof['sbomSha256'], self.proof['kernel'])
+        records = r.rpm.parse_inventory(self.data / 'rpms.tsv')
+        write(self.data / 'installed.json', installed)
+        proof['installedSha256'] = r.pub.file_sha(self.data / 'installed.json')
+        write(self.data / 'build-provenance.json', proof)
+        with patch.object(r.subprocess, 'run'), patch.object(r, 'command', return_value=proof['image']['manifestDigest']), patch.object(r, 'installed_profile', return_value=installed) as extract, patch.object(r, 'actual_inventory', return_value=records):
+            r.validate(self.root, self.data, 'none', self.base, self.version, execute=True)
+        extract.assert_called_once_with('localhost/bazzite-refresh-validation:none', 'none', self.root)
+        with self.assertRaisesRegex(ValueError, 'installed profile/trust mismatch'):
+            r.validate(self.root, self.data, 'system', self.base, self.version)
+        write(self.data / 'installed.json', {**installed, **self.native_manifests()})
+        with self.assertRaisesRegex(ValueError, 'invalid installed evidence inventory'):
+            r.validate(self.root, self.data, 'none', self.base, self.version)
+
+    def test_none_image_probe_is_read_only_and_network_isolated(self):
+        with patch.object(r.subprocess, 'run') as run:
+            r.check_image_firewall('fixture-image', 'none')
+        command = run.call_args.args[0]
+        for option in ['--pull=never', '--network=none', '--read-only', '--cap-drop=all',
+                       '--cap-add=DAC_OVERRIDE', '--security-opt=no-new-privileges']:
+            self.assertIn(option, command)
+        self.assertTrue(run.call_args.kwargs['check'])
+        self.assertIn("'*opensnitch*'", command[-3])
+
+    def test_pr_workflow_probes_exact_local_image_after_each_build(self):
+        jobs = yaml.safe_load((ROOT / '.github/workflows/build.yml').read_text())['jobs']
+        for name, profile, tag in [('verify', 'system', '${{ matrix.tag_base }}'),
+                                    ('verify-latest-stable', 'none', 'verify-latest-stable')]:
+            job = jobs[name]
+            self.assertEqual(job['permissions'], {'contents': 'read'})
+            steps = job['steps']
+            index = next(i for i, step in enumerate(steps) if step.get('name') == 'Verify firewall profile in built image')
+            build = next(i for i, step in enumerate(steps) if 'build-args' in step.get('with', {}))
+            self.assertGreater(index, build)
+            self.assertEqual(steps[build]['with']['tags'], tag)
+            self.assertEqual(steps[index]['env'], {'TAG_BASE': tag})
+            self.assertEqual(steps[index]['run'],
+                             'python3 ci/base-refresh.py check-image-firewall --image "localhost/${IMAGE_NAME}:${TAG_BASE}" --profile ' + profile)
+        with patch.object(sys, 'argv', ['base-refresh.py', 'check-image-firewall', '--image', 'localhost/image:tag', '--profile', 'none']), patch.object(r, 'context') as context, patch.object(r, 'check_image_firewall') as probe:
+            r.main()
+        context.assert_not_called()
+        probe.assert_called_once_with('localhost/image:tag', 'none')
+
+    def test_firewalld_must_be_enabled_offline_for_both_profiles(self):
+        fixture = """
+systemctl() {
+    [[ "$*" == "--root=/ is-enabled firewalld.service" ]] || return 99
+    printf '%s\n' "$FIREWALLD_STATE"
+    return "$FIREWALLD_STATUS"
+}
+find() { printf '%s' "$SNITCH_PATH"; }
+getent() { return 2; }
+"""
+        for profile in ('system', 'none'):
+            with patch.object(r.subprocess, 'run') as run:
+                r.check_image_firewall('fixture-image', profile)
+            argv = run.call_args.args[0]
+            self.assertEqual(argv[-2:], ['--', profile])
+            script = fixture + argv[-3]
+            for state, status, path, success in [
+                ('enabled', 0, '', True),
+                ('enabled', 1, '', False),
+                ('disabled', 1, '', False),
+                ('masked', 1, '', False),
+                ('enabled', 0, '/usr/bin/opensnitchd', profile == 'system'),
+            ]:
+                env = {**os.environ, 'FIREWALLD_STATE': state, 'FIREWALLD_STATUS': str(status), 'SNITCH_PATH': path}
+                with self.subTest(profile=profile, state=state, status=status, path=path):
+                    result = subprocess.run(['bash', '-eu', '-c', script, '--', profile], env=env, capture_output=True)
+                    self.assertEqual(result.returncode == 0, success, result.stderr.decode())
+
     def test_partial_alias_failure_has_recovery_summary(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())
-        step = next(s for s in workflow['jobs']['publish-system']['steps'] if s.get('name', '').startswith('Reject signed baseline'))
-        pointer = step['run'][step['run'].index('case "$PROFILE"'):]
-        summary = Path(self.tmp.name) / 'summary'
-        env = {**os.environ, 'PROFILE': 'system', 'DEST': r.DEST, 'BASE': self.base,
-               'RUNNER_TEMP': self.tmp.name, 'GITHUB_STEP_SUMMARY': str(summary),
-               'VALIDATED_DIGEST': 'sha256:' + r.pub.sha(b'{}')}
-        mock = """skopeo() {
-          if [[ "$1" == inspect ]]; then printf '%s' '{}'; return; fi
-          if [[ "${@: -1}" == *:snitchwatch-system ]]; then return 42; fi
-          while [[ "$#" -gt 0 ]]; do
-            if [[ "$1" == --digestfile ]]; then shift; printf '%s' "$VALIDATED_DIGEST" > "$1"; return; fi
-            shift
-          done
-        }
-        """
-        result = subprocess.run(['bash', '-c', 'set -euo pipefail\n' + mock + pointer], env=env, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 42, result.stderr)
-        text = summary.read_text()
-        self.assertIn('REFRESH_POINTER_FAILURE', text); self.assertIn('attempted=snitchwatch-system confirmed=none', text)
-        self.assertIn('expected_digest=' + env['VALIDATED_DIGEST'], text); self.assertIn('Rerun', text)
-        self.assertNotIn('REFRESH_PASS', text)
+        for profile, tag, guidance in [('system', 'snitchwatch-system', 'Rerun'),
+                                        ('none', 'latest', 'Verify its signed digest and freshness')]:
+            with self.subTest(profile=profile):
+                step = next(s for s in workflow['jobs']['publish-' + profile]['steps']
+                            if s.get('name', '').startswith('Reject signed baseline'))
+                pointer = step['run'][step['run'].index('case "$PROFILE"'):]
+                summary = Path(self.tmp.name) / ('summary-' + profile)
+                env = {**os.environ, 'PROFILE': profile, 'DEST': r.DEST, 'BASE': self.base,
+                       'RUNNER_TEMP': self.tmp.name, 'GITHUB_STEP_SUMMARY': str(summary),
+                       'VALIDATED_DIGEST': 'sha256:' + r.pub.sha(b'{}'), 'FAILED_TAG': tag}
+                mock = """skopeo() {
+                  if [[ "$1" == inspect ]]; then printf '%s' '{}'; return; fi
+                  if [[ "${@: -1}" == *:"$FAILED_TAG" ]]; then return 42; fi
+                  return 43
+                }
+                """
+                result = subprocess.run(['bash', '-c', 'set -euo pipefail\n' + mock + pointer],
+                                        env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 42, result.stderr)
+                text = summary.read_text()
+                self.assertIn('REFRESH_POINTER_FAILURE', text)
+                self.assertIn('attempted=' + tag + ' confirmed=none', text)
+                self.assertIn('expected_digest=' + env['VALIDATED_DIGEST'], text)
+                self.assertIn(guidance, text)
+                self.assertNotIn('REFRESH_PASS', text)
+                if profile == 'none':
+                    self.assertIn('new authorized dispatch with publish_latest enabled', text)
 
     def test_refresh_pass_source_comes_from_the_resolved_policy_not_a_literal(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())
@@ -442,9 +612,24 @@ class RefreshTests(unittest.TestCase):
         step = next(s for s in workflow['jobs']['build']['steps'] if s.get('name') == 'Validate accepted source safety contracts')
         self.assertIn('python3 tests/test-snitchwatch-image-stages.py', step['run'].splitlines())
 
+    def test_refresh_upload_artifacts_have_distinct_profile_names(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())
+        uploads = [(job_name, step['with']['name'])
+                   for job_name, job in workflow['jobs'].items()
+                   for step in job['steps']
+                   if step.get('uses', '').startswith('actions/upload-artifact@')]
+        self.assertCountEqual(uploads, [
+            ('build', 'refresh-image-${{ matrix.profile }}'),
+            ('build-none', 'refresh-image-none'),
+            ('publish-system', 'refresh-receipt-system'),
+            ('publish-none', 'refresh-receipt-none'),
+        ])
+        matrix = workflow['jobs']['build']['strategy']['matrix']
+        self.assertEqual(matrix['profile'], ['system'])
+
     def test_all_refresh_consumers_require_completed_strict_artifact_download(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())
-        expected = {'validate-system', 'publish-system'}
+        expected = {'validate-system', 'publish-system', 'validate-none', 'publish-none'}
         consumers = {name for name, job in workflow['jobs'].items()
                      if any(step.get('uses', '').startswith('actions/download-artifact@') for step in job['steps'])}
         self.assertEqual(consumers, expected)
@@ -473,7 +658,7 @@ class RefreshTests(unittest.TestCase):
 
     def test_refresh_download_guards_reject_missing_wrong_and_injected_output(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())
-        for name in ['validate-system', 'publish-system']:
+        for name in ['validate-system', 'publish-system', 'validate-none', 'publish-none']:
             guard = next(step for step in workflow['jobs'][name]['steps'] if step.get('name') == 'Require completed artifact download')
             marker = Path(self.tmp.name) / 'must-not-execute'
             for value in [self.tmp.name + '/data', None, '', '/wrong', '$(touch ' + str(marker) + ')',
@@ -491,11 +676,11 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(workflow['concurrency'], {'group': 'bazzite-tower-stable-writers', 'cancel-in-progress': False})
         self.assertEqual(set(workflow['on']), {'schedule', 'workflow_dispatch'})
         self.assertIn("github.ref == 'refs/heads/main'", jobs['resolve']['if'])
-        for name in ['build', 'validate-system']:
+        for name in ['build', 'validate-system', 'build-none', 'validate-none']:
             self.assertTrue(all(value == 'read' for value in jobs[name]['permissions'].values()))
             self.assertNotIn('secrets.', json.dumps(jobs[name]))
         self.assertEqual({n for n in jobs if n.endswith('-legacy')}, set())
-        for profile in ['system']:
+        for profile, tag in [('system', 'snitchwatch-system'), ('none', 'latest')]:
             steps = jobs['publish-' + profile]['steps']; text = '\n'.join(s.get('run', '') for s in steps)
             self.assertFalse(any('actions/checkout@' in s.get('uses', '') for s in steps))
             self.assertIn('contents/$path?ref=$GITHUB_SHA', text)
@@ -503,7 +688,7 @@ class RefreshTests(unittest.TestCase):
             self.assertIn(' revalidate ', text); self.assertNotIn(' validate ', text)
             self.assertLess(text.index(' baseline '), text.index(' fresh '))
             self.assertLess(text.index(' fresh '), text.index('for tag in'))
-            self.assertIn('channels=(snitchwatch-system)', text)
+            self.assertEqual(re.findall(r'channels=\(([^)]+)\)', text), [tag])
             self.assertNotIn('stable latest', text)
             attest = next(s for s in steps if s.get('name') == 'Publish GitHub build provenance for exact image digest')
             self.assertEqual(attest['with']['subject-name'], r.DEST)

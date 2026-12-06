@@ -16,7 +16,7 @@
 # that to titanoboa — see docs/CODEMAPS/iso-build.md.
 #
 # Dispatch only — ISO builds are heavy and media builds are paused (item 10: the
-# weekly schedule was removed; :latest is frozen). No pull_request trigger by design.
+# weekly schedule was removed). No pull_request trigger by design.
 name: Build live ISO
 
 on:
@@ -31,7 +31,7 @@ on:
 env:
   IMAGE_NAME: "${{ github.event.repository.name }}"
   IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"
-  DEFAULT_TAG: "latest"
+  DEFAULT_TAG: "snitchwatch-system"
 
 permissions: {}
 

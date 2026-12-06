@@ -11,6 +11,12 @@
   "sourceTree": "a06fa07b969feb171e59428e6681b1e591f77e9d",
   "sourceCreated": "2026-12-04T18:16:42Z",
   "profiles": {
+    "none": {
+      "imageTag": "latest",
+      "channels": [
+        "latest"
+      ]
+    },
     "system": {
       "imageTag": "snitchwatch-system",
       "channels": [
@@ -19,6 +25,10 @@
     }
   },
   "bootstrap": {
+    "none": {
+      "allowMissing": false,
+      "digest": "sha256:3a18ee851eb3a049e783f39c37eca006c1bf51bd776f2091f8fc73975a87bff7"
+    },
     "system": {
       "allowMissing": false,
       "digest": "sha256:3f9a0d238e69917a33a23710a53963e70b64526cc8e44f9d24787944dcca1f27"

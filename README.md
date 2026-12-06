@@ -23,7 +23,7 @@
 </div>
 <!-- glowup:hero end -->
 
-A custom [bootc](https://github.com/bootc-dev/bootc) image derived from `ghcr.io/ublue-os/bazzite-nvidia-open`, tailored for an NVIDIA RTX-equipped desktop/laptop workstation that doubles as a virtualization host and developer machine. `:snitchwatch-system` is refreshed daily by `.github/workflows/base-refresh.yml`; `:latest` switches to the profile without OpenSnitch or Snitchwatch on the reviewed dispatch, `:stable` stays frozen on the legacy profile, and `:latest-kernel` is retired (`build.yml` only verifies pull requests); images are signed with cosign and published to `ghcr.io/bearyjd/bazzite-tower`.
+A custom [bootc](https://github.com/bootc-dev/bootc) image derived from `ghcr.io/ublue-os/bazzite-nvidia-open`, tailored for an NVIDIA RTX-equipped desktop/laptop workstation that doubles as a virtualization host and developer machine. `:snitchwatch-system` is refreshed daily by `.github/workflows/base-refresh.yml`; `:latest` switches to the profile without OpenSnitch or Snitchwatch on the owner’s reviewed dispatch with `publish_latest=true`, `:stable` stays frozen on the legacy profile, and `:latest-kernel` is retired (`build.yml` only verifies pull requests); images are signed with cosign and published to `ghcr.io/bearyjd/bazzite-tower`.
 
 ## Why this exists
 

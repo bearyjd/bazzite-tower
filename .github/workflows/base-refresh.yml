@@ -3,7 +3,12 @@ name: Refresh accepted products from Bazzite
 'on':
   schedule:
   - cron: 17 7 * * *
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      publish_latest:
+        description: Run the reviewed latest-channel cutover or refresh
+        type: boolean
+        default: false
 permissions: {}
 concurrency:
   group: bazzite-tower-stable-writers
@@ -370,7 +375,9 @@ jobs:
         retention-days: 30
   build-none:
     # The reviewed initial channel cutover is owner-dispatched.
-    if: github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.publish_latest == true &&
+      github.actor == 'bearyjd' && github.triggering_actor == 'bearyjd'
     needs:
     - resolve
     runs-on: ubuntu-24.04
@@ -526,7 +533,10 @@ jobs:
     needs:
     - resolve
     - validate-none
-    if: github.repository == 'bearyjd/bazzite-tower' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: >-
+      github.repository == 'bearyjd/bazzite-tower' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && inputs.publish_latest == true &&
+      github.actor == 'bearyjd' && github.triggering_actor == 'bearyjd'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -637,7 +647,7 @@ jobs:
           local rc=$?
           if [[ "$rc" -ne 0 ]]; then
             echo "REFRESH_POINTER_FAILURE profile=$PROFILE expected_digest=$VALIDATED_DIGEST attempted=${attempted[*]:-none} confirmed=${confirmed[*]:-none}" >> "$GITHUB_STEP_SUMMARY"
-            echo 'Tag updates are not transactional. An attempted tag may have moved even if transport failed. Rerun this workflow with the same reviewed policy to verify and repair aliases.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'The latest tag may have moved despite the transport failure. Verify its signed digest and freshness before the owner starts a new authorized dispatch with publish_latest enabled.' >> "$GITHUB_STEP_SUMMARY"
           fi
           return "$rc"
         }

@@ -398,14 +398,36 @@ class RefreshTests(unittest.TestCase):
             with self.subTest(actual_digest=actual_digest, candidate=candidate), self.assertRaises(ValueError):
                 check(actual_digest, candidate)
 
+        for wrong in (None, {'allowMissing': True, 'digest': digest}, {'allowMissing': False, 'digest': 'sha256:' + 'a' * 64}):
+            policy = copy.deepcopy(self.policy)
+            policy['bootstrap']['none'] = wrong
+            write(self.path, policy)
+            with self.assertRaisesRegex(ValueError, 'unreviewed bootstrap exception'):
+                r.policy(self.root)
+        policy = copy.deepcopy(self.policy)
+        del policy['bootstrap']['none']
+        write(self.path, policy)
+        self.assertEqual(r.policy(self.root), policy)
+        with self.assertRaisesRegex(ValueError, 'previous refresh provenance identity mismatch'):
+            check(digest, previous)
+        check('sha256:' + 'a' * 64, proof)
+
     def test_none_refresh_jobs_are_independent_and_dispatch_only(self):
-        jobs = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())['jobs']
+        workflow = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())
+        jobs = workflow['jobs']
+        opt_in = workflow['on']['workflow_dispatch']['inputs']['publish_latest']
+        self.assertEqual(opt_in['type'], 'boolean')
+        self.assertIs(opt_in['default'], False)
         for name, needs in [('build-none', ['resolve']), ('validate-none', ['resolve', 'build-none']),
                             ('publish-none', ['resolve', 'validate-none'])]:
             self.assertEqual(jobs[name]['needs'], needs)
-        for name in ['build-none', 'publish-none']:
-            self.assertIn("github.event_name == 'workflow_dispatch'", jobs[name]['if'])
-            self.assertNotIn("'schedule'", jobs[name]['if'])
+        gate = ("github.event_name == 'workflow_dispatch' && inputs.publish_latest == true && "
+                "github.actor == 'bearyjd' && github.triggering_actor == 'bearyjd'")
+        self.assertEqual(jobs['build-none']['if'], gate)
+        self.assertEqual(jobs['publish-none']['if'],
+                         "github.repository == 'bearyjd/bazzite-tower' && github.ref == 'refs/heads/main' && " + gate)
+        self.assertNotIn('publish_latest', jobs['publish-system']['if'])
+        self.assertIn("github.event_name == 'schedule'", jobs['publish-system']['if'])
         args = next(step['with']['build-args'] for step in jobs['build-none']['steps'] if 'build-args' in step.get('with', {}))
         self.assertIn('BASE_IMAGE=${{ needs.resolve.outputs.base }}', args)
         for arg in ['FIREWALL_DAEMON=none', 'SNITCHWATCH_BRIDGE=none', 'IMAGE_TAG=latest']:
@@ -491,10 +513,30 @@ class RefreshTests(unittest.TestCase):
         with patch.object(r.subprocess, 'run') as run:
             r.check_image_firewall('fixture-image', 'none')
         command = run.call_args.args[0]
-        for option in ['--network=none', '--read-only', '--cap-drop=all', '--security-opt=no-new-privileges']:
+        for option in ['--pull=never', '--network=none', '--read-only', '--cap-drop=all',
+                       '--cap-add=DAC_OVERRIDE', '--security-opt=no-new-privileges']:
             self.assertIn(option, command)
         self.assertTrue(run.call_args.kwargs['check'])
         self.assertIn("'*opensnitch*'", command[-3])
+
+    def test_pr_workflow_probes_exact_local_image_after_each_build(self):
+        jobs = yaml.safe_load((ROOT / '.github/workflows/build.yml').read_text())['jobs']
+        for name, profile, tag in [('verify', 'system', '${{ matrix.tag_base }}'),
+                                    ('verify-latest-stable', 'none', 'verify-latest-stable')]:
+            job = jobs[name]
+            self.assertEqual(job['permissions'], {'contents': 'read'})
+            steps = job['steps']
+            index = next(i for i, step in enumerate(steps) if step.get('name') == 'Verify firewall profile in built image')
+            build = next(i for i, step in enumerate(steps) if 'build-args' in step.get('with', {}))
+            self.assertGreater(index, build)
+            self.assertEqual(steps[build]['with']['tags'], tag)
+            self.assertEqual(steps[index]['env'], {'TAG_BASE': tag})
+            self.assertEqual(steps[index]['run'],
+                             'python3 ci/base-refresh.py check-image-firewall --image "localhost/${IMAGE_NAME}:${TAG_BASE}" --profile ' + profile)
+        with patch.object(sys, 'argv', ['base-refresh.py', 'check-image-firewall', '--image', 'localhost/image:tag', '--profile', 'none']), patch.object(r, 'context') as context, patch.object(r, 'check_image_firewall') as probe:
+            r.main()
+        context.assert_not_called()
+        probe.assert_called_once_with('localhost/image:tag', 'none')
 
     def test_firewalld_must_be_enabled_offline_for_both_profiles(self):
         fixture = """
@@ -526,27 +568,33 @@ getent() { return 2; }
 
     def test_partial_alias_failure_has_recovery_summary(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())
-        step = next(s for s in workflow['jobs']['publish-system']['steps'] if s.get('name', '').startswith('Reject signed baseline'))
-        pointer = step['run'][step['run'].index('case "$PROFILE"'):]
-        summary = Path(self.tmp.name) / 'summary'
-        env = {**os.environ, 'PROFILE': 'system', 'DEST': r.DEST, 'BASE': self.base,
-               'RUNNER_TEMP': self.tmp.name, 'GITHUB_STEP_SUMMARY': str(summary),
-               'VALIDATED_DIGEST': 'sha256:' + r.pub.sha(b'{}')}
-        mock = """skopeo() {
-          if [[ "$1" == inspect ]]; then printf '%s' '{}'; return; fi
-          if [[ "${@: -1}" == *:snitchwatch-system ]]; then return 42; fi
-          while [[ "$#" -gt 0 ]]; do
-            if [[ "$1" == --digestfile ]]; then shift; printf '%s' "$VALIDATED_DIGEST" > "$1"; return; fi
-            shift
-          done
-        }
-        """
-        result = subprocess.run(['bash', '-c', 'set -euo pipefail\n' + mock + pointer], env=env, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 42, result.stderr)
-        text = summary.read_text()
-        self.assertIn('REFRESH_POINTER_FAILURE', text); self.assertIn('attempted=snitchwatch-system confirmed=none', text)
-        self.assertIn('expected_digest=' + env['VALIDATED_DIGEST'], text); self.assertIn('Rerun', text)
-        self.assertNotIn('REFRESH_PASS', text)
+        for profile, tag, guidance in [('system', 'snitchwatch-system', 'Rerun'),
+                                        ('none', 'latest', 'Verify its signed digest and freshness')]:
+            with self.subTest(profile=profile):
+                step = next(s for s in workflow['jobs']['publish-' + profile]['steps']
+                            if s.get('name', '').startswith('Reject signed baseline'))
+                pointer = step['run'][step['run'].index('case "$PROFILE"'):]
+                summary = Path(self.tmp.name) / ('summary-' + profile)
+                env = {**os.environ, 'PROFILE': profile, 'DEST': r.DEST, 'BASE': self.base,
+                       'RUNNER_TEMP': self.tmp.name, 'GITHUB_STEP_SUMMARY': str(summary),
+                       'VALIDATED_DIGEST': 'sha256:' + r.pub.sha(b'{}'), 'FAILED_TAG': tag}
+                mock = """skopeo() {
+                  if [[ "$1" == inspect ]]; then printf '%s' '{}'; return; fi
+                  if [[ "${@: -1}" == *:"$FAILED_TAG" ]]; then return 42; fi
+                  return 43
+                }
+                """
+                result = subprocess.run(['bash', '-c', 'set -euo pipefail\n' + mock + pointer],
+                                        env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 42, result.stderr)
+                text = summary.read_text()
+                self.assertIn('REFRESH_POINTER_FAILURE', text)
+                self.assertIn('attempted=' + tag + ' confirmed=none', text)
+                self.assertIn('expected_digest=' + env['VALIDATED_DIGEST'], text)
+                self.assertIn(guidance, text)
+                self.assertNotIn('REFRESH_PASS', text)
+                if profile == 'none':
+                    self.assertIn('new authorized dispatch with publish_latest enabled', text)
 
     def test_refresh_pass_source_comes_from_the_resolved_policy_not_a_literal(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())

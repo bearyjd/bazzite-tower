@@ -18,8 +18,11 @@ explicit owner instruction.
 `base-refresh.yml` runs daily and by dispatch on `main`, without a per-base owner
 approval. `.github/base-refresh-policy.json` pins accepted product source
 `6561f5d301a3c55c7ff76fd9ef358cf285a20a3f`: the system profile publishes `:snitchwatch-system` on schedule or dispatch.
-A separate dispatch-only lane publishes the profile without OpenSnitch or Snitchwatch as `:latest`
-from the same accepted source and resolved upstream digest. `:stable` stays frozen.
+The owner can publish the profile without OpenSnitch or Snitchwatch as `:latest`
+by dispatching with `publish_latest=true`. The default dispatch runs the system
+lane alone. For the cutover, both the initial actor and any rerun actor must be
+`bearyjd`. Both lanes use the same accepted source and resolved upstream digest.
+`:stable` stays frozen.
 The workflow resolves a fresh immutable Bazzite base, enforces the
 `45.20261105` / `7.2.15-ogc1.1.fc45` floor and rejects stale policy, then requires
 build/test/signing/SPDX/provenance/host-policy gates before publication.
@@ -67,10 +70,13 @@ the repin (owner decision 2026-11-27). The candidate
 
 The initial `:latest` transition accepts only the exact reviewed, key-signed legacy
 digest as a baseline and checks the legacy refresh attestation and version floors.
-After a successful cutover, review removal of this bootstrap and enable scheduled
-`none` refresh. Each publisher updates just its own channel. If transport fails,
-the run summary records the attempted tag and exact digest. An attempted write may
-have completed despite a lost response, so verify the channel digest before retrying.
+While the reviewed bootstrap remains in policy, an owner-approved rollback to that
+exact legacy digest can use the same checks on a subsequent authorized dispatch.
+After a successful cutover, promptly remove the `none` bootstrap in a reviewed
+follow-up so that `:latest` requires a signed `none` baseline. Enable scheduled
+`none` refresh in that follow-up. Each publisher updates its own channel. If a
+transport failure leaves `:latest` ambiguous, verify its signed digest and freshness
+before the owner starts a fresh dispatch with `publish_latest=true`.
 
 ## Roles
 

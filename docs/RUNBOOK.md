@@ -33,7 +33,7 @@ sudo systemctl reboot
 ```
 
 `:snitchwatch-system` refreshes daily (07:17 UTC) or by dispatch through
-`.github/workflows/base-refresh.yml`. The reviewed dispatch also runs an independent
+`.github/workflows/base-refresh.yml`. The owner’s dispatch with `publish_latest=true` also runs an independent
 `none` build to move `:latest`; `:stable` stays frozen. Both active profiles retain
 Bazzite’s enabled firewalld service. Both builds use
 one immutable upstream Bazzite digest and the floors in `.github/base-refresh-policy.json`.

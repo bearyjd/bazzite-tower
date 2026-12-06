@@ -2,7 +2,8 @@
 """Accepted-source base refresh. Trusted control code; image/artifact bytes are data.
 
 Only collect/validate may execute a candidate, in jobs without publication credentials.
-The publisher uses revalidate, trust, fresh and attestations and never executes it.
+The publisher uses revalidate, trust, fresh and attestations and never executes it. The check-image-firewall action also runs locally in
+credential-free PR verification.
 """
 import argparse
 import base64
@@ -64,7 +65,11 @@ def policy(root):
     for key in ('sourceCommit', 'sourceTree'):
         pub.hex_value(value[key], 40)
     require(value['profiles'] == PROFILES, 'policy profile/channel substitution')
-    require(value['bootstrap'] == {'none': {'allowMissing': False, 'digest': NONE_BOOTSTRAP}, 'system': {'allowMissing': False, 'digest': 'sha256:3f9a0d238e69917a33a23710a53963e70b64526cc8e44f9d24787944dcca1f27'}}, 'unreviewed bootstrap exception')
+    expected_bootstrap = {'system': {'allowMissing': False, 'digest': 'sha256:3f9a0d238e69917a33a23710a53963e70b64526cc8e44f9d24787944dcca1f27'}}
+    require(isinstance(value['bootstrap'], dict), 'invalid bootstrap policy')
+    if 'none' in value['bootstrap']:
+        expected_bootstrap['none'] = {'allowMissing': False, 'digest': NONE_BOOTSTRAP}
+    require(value['bootstrap'] == expected_bootstrap, 'unreviewed bootstrap exception')
     require(set(value['nativeSource']) == {'commit', 'tree', 'submoduleCommit'} and set(value['daemonSource']) == {'commit', 'tree'}, 'invalid native source policy')
     for identity in [*value['nativeSource'].values(), *value['daemonSource'].values()]: pub.hex_value(identity, 40)
     pub.hex_value(value['daemonPatchSha256'])
@@ -262,8 +267,9 @@ if [[ "$1" == none ]]; then
     [[ -z "$(getent group snitchwatch-ui)" ]]
 fi
 """
-    subprocess.run(['podman', 'run', '--rm', '--network=none', '--read-only',
-                    '--cap-drop=all', '--security-opt=no-new-privileges', '--entrypoint', '/usr/bin/bash',
+    subprocess.run(['podman', 'run', '--rm', '--pull=never', '--network=none', '--read-only',
+                    '--cap-drop=all', '--cap-add=DAC_OVERRIDE', '--security-opt=no-new-privileges',
+                    '--entrypoint', '/usr/bin/bash',
                     image, '-eu', '-c', script, '--', profile], check=True)
 
 
@@ -432,7 +438,7 @@ def baseline(root, data, profile, trust_root):
     current_digest = 'sha256:' + pub.sha(result.stdout)
     image = DEST + '@' + current_digest
     subprocess.run(['timeout', '180', 'cosign', 'verify', '--key', str(trust_root / 'cosign.pub'), image], check=True, stdout=subprocess.DEVNULL)
-    exact_bootstrap = current_digest == p['bootstrap'][profile]['digest']
+    exact_bootstrap = current_digest == p['bootstrap'].get(profile, {}).get('digest')
     if profile == 'system' and exact_bootstrap:
         return  # Exact reviewed, key-signed system release digest only.
     verified = subprocess.check_output(['timeout', '180', 'cosign', 'verify-attestation', '--new-bundle-format', '--key', str(trust_root / 'cosign.pub'), '--type', PREDICATE, image])
@@ -447,14 +453,22 @@ def baseline(root, data, profile, trust_root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['resolve', 'verify-upstream', 'source', 'collect', 'validate', 'revalidate', 'trust', 'fresh', 'attestations', 'baseline'])
-    parser.add_argument('--control', type=Path, required=True)
+    parser.add_argument('action', choices=['resolve', 'verify-upstream', 'source', 'collect', 'validate', 'revalidate', 'trust', 'fresh', 'attestations', 'baseline', 'check-image-firewall'])
+    parser.add_argument('--control', type=Path)
+    parser.add_argument('--image')
     parser.add_argument('--source', type=Path)
     parser.add_argument('--data', type=Path)
     parser.add_argument('--profile', choices=tuple(PROFILES))
     parser.add_argument('--base'); parser.add_argument('--version')
     parser.add_argument('--current', type=Path)
     args = parser.parse_args()
+    if args.action == 'check-image-firewall':
+        if not args.image or args.profile is None:
+            parser.error('check-image-firewall requires --image and --profile')
+        check_image_firewall(args.image, args.profile)
+        return
+    if args.control is None:
+        parser.error('--control is required for refresh actions')
     os.environ['CONTROL'] = str(args.control)
     context(); p = policy(args.control)
     if args.action == 'resolve':

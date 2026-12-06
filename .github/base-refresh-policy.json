@@ -7,9 +7,9 @@
   "upstreamTag": "stable",
   "minimumBaseVersion": "45.20261105",
   "minimumKernel": "7.2.15-ogc1.1.fc45",
-  "sourceCommit": "029240ff0b79be9c63d2d39c6a99fa9f63e57c16",
-  "sourceTree": "9e451fe9b6b1b4fa26ccb00591d04cc3b5cc1a8b",
-  "sourceCreated": "2026-12-04T03:34:45Z",
+  "sourceCommit": "6561f5d301a3c55c7ff76fd9ef358cf285a20a3f",
+  "sourceTree": "a06fa07b969feb171e59428e6681b1e591f77e9d",
+  "sourceCreated": "2026-12-04T18:16:42Z",
   "profiles": {
     "system": {
       "imageTag": "snitchwatch-system",

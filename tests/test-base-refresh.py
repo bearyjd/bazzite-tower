@@ -530,6 +530,21 @@ class RefreshTests(unittest.TestCase):
         step = next(s for s in workflow['jobs']['build']['steps'] if s.get('name') == 'Validate accepted source safety contracts')
         self.assertIn('python3 tests/test-snitchwatch-image-stages.py', step['run'].splitlines())
 
+    def test_refresh_upload_artifacts_have_distinct_profile_names(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())
+        uploads = [(job_name, step['with']['name'])
+                   for job_name, job in workflow['jobs'].items()
+                   for step in job['steps']
+                   if step.get('uses', '').startswith('actions/upload-artifact@')]
+        self.assertCountEqual(uploads, [
+            ('build', 'refresh-image-${{ matrix.profile }}'),
+            ('build-none', 'refresh-image-none'),
+            ('publish-system', 'refresh-receipt-system'),
+            ('publish-none', 'refresh-receipt-none'),
+        ])
+        matrix = workflow['jobs']['build']['strategy']['matrix']
+        self.assertEqual(matrix['profile'], ['system'])
+
     def test_all_refresh_consumers_require_completed_strict_artifact_download(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/base-refresh.yml').read_text())
         expected = {'validate-system', 'publish-system', 'validate-none', 'publish-none'}

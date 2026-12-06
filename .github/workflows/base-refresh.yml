@@ -653,7 +653,7 @@ jobs:
         echo "REFRESH_PASS profile=$PROFILE digest=$VALIDATED_DIGEST base=$BASE accepted_source=$SOURCE" >> "$GITHUB_STEP_SUMMARY"
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
-        name: refresh-receipt-system
+        name: refresh-receipt-none
         path: |-
           ${{ runner.temp }}/verified/
           ${{ runner.temp }}/*.digest

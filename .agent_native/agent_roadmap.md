@@ -11,9 +11,11 @@ prior worked example of an agent-driven hardware-bug investigation
 
 Ranked by **Human-Attention-Saved per Unit of Effort** (highest first).
 
-**Status (2026-11-28): items 1–8 resolved. Item 9 (simplification) was closed on
-2026-11-28 with its leftover work moved to items 10–12, which are open. A
-base-refresh policy repin it left behind is still pending; see item 9.**
+**Status (2026-12-07 UTC): items 1–9 are resolved or closed. Item 10's legacy
+build retirement and replacement `none` profile are merged. The first
+`:latest` publication of `none` remains pending. Item 11's daemon split is merged
+and verified in PR CI. Publishing it still requires the policy repin and a
+successful refresh. Item 12 remains open. See [published checkpoints](../CHANGELOG.md).**
 
 Two lessons from the completed items still apply:
 
@@ -127,8 +129,8 @@ and it never ran: `OnBootSec=5min` had elapsed before the timer started, so
 
 ## 9. Simplify the image codebase while preserving ThinkPad capabilities — CLOSED (2026-11-28)
 
-**Status:** closed on 2026-11-28; what was left over is items 10–12 and a pending
-policy repin (below). The ranked proposal (five read-only analyses plus a capability
+**Status:** closed on 2026-11-28. Items 10–12 carried the remaining work, and
+the then-pending policy repin is resolved (below). The ranked proposal (five read-only analyses plus a capability
 inventory) was delivered on 2026-11-27 and executed in reviewed waves: safety-net
 tests first, then low-risk cuts, each as its own branch/PR with an independent
 review. Hardware-fact tuning is untouched. The proposal's full text is the local,
@@ -163,37 +165,19 @@ untracked `.omc/results/item9-proposal-2026-11-27.md`.
 - A local composite action for workflow boilerplate: #260 used YAML anchors inside
   `build.yml` instead (`docs/CODEMAPS/ci-cd.md`, "Anchors, not a local composite
   action").
-- Retiring the legacy profile and splitting the daemon patch: plans were written and
-  reviewed as needing changes, and neither was implemented. They are items 10 and 11.
+- At closure, retiring the legacy profile and splitting the daemon patch still
+  needed implementation. See items 10 and 11 for their current status.
 
 **Left unfinished, carried forward:**
 
 - The comparison of local code with what the pinned base provides: item 12.
 - The Docker-forwarding trigger cleanup, not started: the note under item 12.
-- **A base-refresh policy repin, pending.** `.github/base-refresh-policy.json` still
-  accepts `f400b40f` (set by #257: `main` after the first ten item 9 PRs). The
-  scheduled refresh of 2026-11-28 16:14 UTC, run at the #257 merge, passed every
-  job, both publishers included. Later changes are not in the source `base-refresh`
-  builds and tests for `:stable`, `:latest` and `:snitchwatch-system`:
-  - #259's `snitchwatch-system-stage.py` fix, and #261's NVIDIA driver and greenboot
-    assertions, which do not gate refreshes because the workflow runs
-    `source/tests/smoke.sh`. Between `f400b40f` and `dd8a848` (the #261 merge),
-    those two files are the only differences under `build_files/`, `system_files/`,
-    `Containerfile` and `tests/smoke.sh`.
-  - Refreshes also run the old copies of `test-snitchwatch-image-build.py` (changed
-    by #259) and `test-snitchwatch-image-stages.py` (changed by #260).
-  - The `:latest-kernel*` tags are not affected: `build.yml` publishes them from
-    `main`.
-  - Done when: a reviewed PR moves `sourceCommit`, `sourceTree` and `sourceCreated`
-    to a `main` commit containing `dd8a848`, following step 5 of "Testing method" in
-    `docs/release-playbook.md` (including its `daemonSource`, patch hash and trust
-    file checks); it updates the hardcoded commit in `tests/test-base-refresh.py`
-    and the `f400b40f` mentions in `README.md`, `docs/release-playbook.md` and the
-    `image-build` and `ci-cd` codemaps; and the next refresh reports `REFRESH_PASS`
-    for each published profile with the new `accepted_source`.
-  - **Unverified:** whether #261's assertions pass on the system profile over
-    upstream `:stable`. PR CI builds that profile only on the pin.
-  - Needed from the owner: authorization to open and merge the repin PR.
+- **Policy repin (resolved).** At closure, `f400b40f` omitted the #259 scanner
+  stage fix, #260 stage tests and #261 NVIDIA driver and greenboot assertions.
+  [PR #269](https://github.com/bearyjd/bazzite-tower/pull/269) selected
+  `a132fd8e`, which contains those changes. The
+  [November 30 refresh](https://github.com/bearyjd/bazzite-tower/actions/runs/46505002033)
+  passed both publisher jobs.
 
 - **Scope (original spec):** inventory the image's capabilities and ThinkPad P1
   customizations (graphics, suspend/resume, hardware tuning, Snitchwatch, update and
@@ -211,7 +195,21 @@ untracked `.omc/results/item9-proposal-2026-11-27.md`.
 
 ---
 
-## 10. Retire the legacy profile — OPEN
+## 10. Retire the legacy profile — SOURCE COMPLETE, CUTOVER PENDING
+
+PRs [#305](https://github.com/bearyjd/bazzite-tower/pull/305) and
+[#309](https://github.com/bearyjd/bazzite-tower/pull/309) removed the retired CI
+lanes and inert legacy source. PRs
+[#311](https://github.com/bearyjd/bazzite-tower/pull/311) through
+[#314](https://github.com/bearyjd/bazzite-tower/pull/314) added and verified the
+`none` profile, wired the owner-dispatched `:latest` publication, and removed
+the remaining legacy build support. Both current profiles retain firewalld.
+`:stable` stays frozen and `:latest-kernel` is retired. No successful
+`publish-none` run was recorded at this checkpoint. The owner must dispatch the
+cutover with `publish_latest=true` and verify the result before reviewing
+removal of the transition baseline.
+
+### Original item 10 plan (2026-11-28, historical)
 
 **Problem:** the image has two profiles, `legacy` and `system`
 (`SNITCHWATCH_BRIDGE`), and both are built, tested and published. The proposal is to
@@ -357,7 +355,17 @@ removal, repin through a policy PR and restore the required contexts.
 
 ---
 
-## 11. Split the daemon patch into runtime and test-only patches — OPEN
+## 11. Split the daemon patch into runtime and test-only patches — SOURCE COMPLETE, PUBLICATION PENDING
+
+[#317](https://github.com/bearyjd/bazzite-tower/pull/317) merged the split. The
+production patch covers 31 files and the test patch covers 32. The PR passed
+the OpenSnitch Go/C race gate and image verification, including boot. The
+accepted publication source still uses the combined patch. The next step is
+a separately reviewed policy repin and a successful system refresh. There is no
+direct comparison of the installed binary against the previous public image
+recorded here.
+
+### Original item 11 plan and source verification (historical)
 
 **Source split verification:** The shipped patch has 31 runtime files and the
 test-only patch under `tests/` has 32 Go/C test files. Applying both to the
@@ -480,7 +488,7 @@ records no such verification, so redundant build steps or files may remain.
 - The report names each reference base by digest.
 - Every `build.d/` script and `system_files/` group has a row: purpose, command and
   result on that digest, verdict (keep, redundant or unverified) and affected
-  profiles (`legacy`, `system`; only `system` once item 10 has removed legacy).
+  profiles (`system` and `none`).
 - A package being present is not enough to call code redundant: version,
   configuration and enablement must be covered too.
 - Hardware-specific tuning is not removed without the evidence `CLAUDE.md` requires.
@@ -489,8 +497,7 @@ records no such verification, so redundant build steps or files may remain.
   `just smoke` for the affected profiles.
 
 **Needed from the owner:** permission to pull the base image (and later build), the
-reference base (the pin, the latest accepted refresh base, or both), and whether this
-waits for item 10.
+reference base (the pin, the latest accepted refresh base, or both).
 
 ### Note: Docker-forwarding trigger cleanup, not started (carried from item 9)
 

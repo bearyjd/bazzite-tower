@@ -410,7 +410,7 @@ then update `EXPECTED_PINS_SHA256` in the corresponding
 `snitchwatch-system-verify.py` or `snitchwatch-system-daemon-verify.py` and rerun
 the relevant toolchain and verifier tests.
 
-The daemon factory applies the 31-file runtime patch under `build_files/firewall/`.
+The current source splits the patch into 31 runtime files and a separate test patch (#317). The last verified published image predates the split. The daemon factory applies the runtime patch under `build_files/firewall/`.
 The Go/C gate applies the separately pinned 32-file test patch under `tests/`
 and rechecks both sets of post-apply hashes. A test-only edit updates only the
 test patch and its pins. A runtime patch change lands in two PRs.
@@ -547,9 +547,24 @@ fails loudly instead. Operator subcommands still refuse on a bad state file.
 Readiness treats pending deny, or deny without a
 valid marker, as drift. Not yet exercised on real hardware/systemd.
 
-### Snitchwatch r16.2 feature preparation and owner acceptance
+### Current Snitchwatch source and GUI
 
-The bridge source pin is Snitchwatch `5860dcdb118917daf61bb9f5ef0c999595bc0edc`
+The [latest verified public system image](https://github.com/bearyjd/bazzite-tower/actions/runs/47673086299)
+was built from Tower source `029240ff` with Snitchwatch `7c29f7ea`. It includes
+Deep Scan. Host Firewall and history schema v5 are pending in the
+[`b69e0429` source pin PR](https://github.com/bearyjd/bazzite-tower/pull/318).
+The newer scanner source includes base-tree and file-drift checks. A source pin
+alone does not update the registry image or anyone's GUI. The GUI is a separate
+per-user system Flatpak and must match the selected image's source.
+
+With the updated GUI, opening Host Firewall shows the live firewalld settings.
+Loading Saved settings is an explicit action and may ask for administrator
+authorization. Firewalld handles authorization when the operator applies a change.
+The Host Firewall page is separate from OpenSnitch rules.
+
+### Historical r16.2 preparation and owner acceptance
+
+The bridge source pin at the time was Snitchwatch `5860dcdb118917daf61bb9f5ef0c999595bc0edc`
 (AI cache export and the Deep Scan scanner, upstream snitchwatch #243 plus its
 follow-up 9a0a222; the scanner is built unmodified from upstream; the previous pin was a047c759 with identical scanner files).
 This pin move also advances the recorded GUI `sourceCommit` across about 5k lines of
@@ -579,9 +594,9 @@ apparently healthy result. A precise `rpm -qf` not-owned result is handled
 separately. Scanner source/input, Cargo, dependency/license and both
 executable identities have distinct build evidence from the pristine bridge.
 
-Current upstream scans kernel arguments, loaded modules, Secure Boot/lockdown
-and optional chkrootkit signatures. **File-drift checking is explicitly skipped**
-pending upstream baseline-cache integration. Missing optional tools are shown
+That upstream revision scanned kernel arguments, loaded modules, Secure Boot/lockdown
+and optional chkrootkit signatures. File-drift checking was skipped while
+baseline-cache integration was pending. Missing optional tools are shown
 as skipped checks. A scan is diagnostic evidence, not a complete integrity
 assessment. CI does not establish activation,
 authentication, cancellation/denial, repeat requests, visible skipped checks,
@@ -1789,7 +1804,7 @@ OBSERVED (owner-authorised run from the sandbox, 2026-11-26): all 16 pinned path
 | Secret | Required | Used for |
 |---|---|---|
 | `GITHUB_TOKEN` | auto | GHCR push; open/close tracking issues (provided by Actions) |
-| `SIGNING_SECRET` | required for default-branch image release | cosign private key — signs image digests and SBOM attestations in `build.yml`; image publication fails if absent. ISO sign-blob remains optional. |
+| `SIGNING_SECRET` | required for default-branch image release | cosign private key used by `base-refresh.yml` to sign published image digests and attestations. Publication fails if it is absent. ISO sign-blob remains optional. |
 | `S3_PROVIDER`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_ENDPOINT`, `S3_BUCKET_NAME` | optional | rclone upload of disk/ISO artifacts (`build-disk.yml`, `build-iso.yml`). Unset → artifact-only |
 <!-- END AUTO-GENERATED:secrets -->
 

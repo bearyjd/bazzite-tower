@@ -39,7 +39,7 @@ build_files/build.d/ ─RUN────┘        │
                                       │   base-refresh.yml: contracts → build → smoke → boot check
                                       │   → push GHCR → cosign sign (by digest) → move tags
                                       ▼
-                   ghcr.io/bearyjd/bazzite-tower:latest ──┐
+                   ghcr.io/bearyjd/bazzite-tower:snitchwatch-system ──┐
                                       │                    │ installer/ payload + titanoboa
                   bootc switch /      │                    ▼
                   rebase              │          live/installer ISO  (Secure Boot OK)

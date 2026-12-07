@@ -23,7 +23,7 @@ weekly Sunday cron:
 2. `bootc container lint` passes, and
 3. the exact candidate boots its systemd and passes `tests/boot-check.sh`.
 
-`build.yml` publishes nothing; `:snitchwatch-system` is published by `base-refresh.yml` (daily), and the laptop follows it (`:latest`/`:stable` are frozen). **"Build is green" is not the same as "image works."**
+`build.yml` publishes nothing; `:snitchwatch-system` is published by `base-refresh.yml` (daily), and the laptop follows it. `:stable` stays frozen. The owner can dispatch the reviewed `none` profile to `:latest`; its first publication is pending. **"Build is green" is not the same as "image works."**
 Our two highest-risk areas fail in different ways, and only one of those ways is
 currently caught:
 

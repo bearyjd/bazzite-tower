@@ -75,7 +75,10 @@ and `ebpf_prog` tree sha256 in `build_files/firewall/snitchwatch-system-ebpf-pin
 system commit must equal the daemon `sourceCommit` and the bridge `submoduleCommit`
 (`tests/test-snitchwatch-ebpf.py`).
 
-The r15 bridge candidate source is pinned at
+The current bridge pin is recorded in `build_files/firewall/snitchwatch-system-pins.json`.
+See the [changelog](../../CHANGELOG.md) for the last observed published source.
+
+The historical r15 bridge candidate was pinned at
 `bfc76e6607574b354e1d3b1494798e7ea78d1685` (tree
 `be719d27d61f9a1a02567b8673d02dcd53548085`, unchanged OpenSnitch gitlink
 `b404c4c6316760fa7bc415509d3f8d747f7dc9cc`; r13/r14 used `bf15bb5`). Bridge

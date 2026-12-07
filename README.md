@@ -25,6 +25,8 @@
 
 A custom [bootc](https://github.com/bootc-dev/bootc) image derived from `ghcr.io/ublue-os/bazzite-nvidia-open`, tailored for an NVIDIA RTX-equipped desktop/laptop workstation that doubles as a virtualization host and developer machine. `:snitchwatch-system` is refreshed daily by `.github/workflows/base-refresh.yml`; `:latest` switches to the profile without OpenSnitch or Snitchwatch on the owner’s reviewed dispatch with `publish_latest=true`, `:stable` stays frozen on the legacy profile, and `:latest-kernel` is retired (`build.yml` only verifies pull requests); images are signed with cosign and published to `ghcr.io/bearyjd/bazzite-tower`.
 
+See the [changelog](CHANGELOG.md) for published image checkpoints and pending changes.
+
 ## Why this exists
 
 Stock Bazzite KDE is excellent for gaming, but every install needs the same post-boot setup: enable libvirt sockets, run `ujust setup-virtualization` (which is broken on the modular libvirt that ships in F44+), add yourself to libvirt and kvm groups, install Docker on top of Podman, drag in dev tooling. `bazzite-tower` bakes all of that into the image so the first boot is the only boot you need.
@@ -115,10 +117,13 @@ retain Bazzite’s enabled firewalld service. The `none` profile is built
 and verified by the PR job `Verify image (latest-stable)`. The reviewed refresh dispatch
 can publish it as `:latest`. The system profile installs
 the pinned native bridge version 0.1.1, system socket/service units and immutable provenance.
-The r15.1 bridge/GUI source pin is `5c969a2e21dc7f5c976e7048aa9f95e5663c7de2`;
-its native bridge, wire protocol, packaging inputs and Flatpak permissions retain
-the r15 bytes.
-It also builds OpenSnitch 1.9.0 (upstream a1353848, matched per-kernel eBPF modules built from the same commit) from the reviewed upstream pin plus the downstream
+The latest verified public system image uses Snitchwatch `7c29f7ea`.
+The pending [source pin PR #318](https://github.com/bearyjd/bazzite-tower/pull/318)
+selects `b69e0429` for the next system image. The newer history controls need
+the updated bridge. Host Firewall is implemented in the newer GUI source and
+requires a separately built and installed system-profile Flatpak. The published
+r16.2 Flatpak predates Host Firewall.
+Tower also builds OpenSnitch 1.9.0 (upstream a1353848, matched per-kernel eBPF modules built from the same commit) from the reviewed upstream pin plus the downstream
 queue-shutdown and NFT policy-ownership repair. A separate daemon manifest
 verifies the installed executable, repair patch, build inputs and licenses.
 OpenSnitch uses `unix:opensnitchd.sock` from `/run/snitchwatch` (upstream's
@@ -315,15 +320,15 @@ it is not automated here. Risks and the exact guarantees are in
 
 ## Continuous testing & upstream tracking
 
-This image rides upstream Bazzite's base and the laptop rebases onto `:latest`, so **"the build is green" has to also mean "the image works."** A green build can still publish a silently-broken image — e.g. an upstream change makes the qemu-user logic create nothing, `virtqemud` crash-loops on boot, and `qemu:///system` never comes up, yet nothing ever errors at build time. Three layers guard that gap; the full failure model and the reasoning behind each layer live in [`docs/downstream-change-tracking.md`](./docs/downstream-change-tracking.md).
+This image rides upstream Bazzite's base and the laptop follows `:snitchwatch-system`, so **"the build is green" has to also mean "the image works."** A green build can still publish a silently-broken image — e.g. an upstream change makes the qemu-user logic create nothing, `virtqemud` crash-loops on boot, and `qemu:///system` never comes up, yet nothing ever errors at build time. Three layers guard that gap; the full failure model and the reasoning behind each layer live in [`docs/downstream-change-tracking.md`](./docs/downstream-change-tracking.md).
 
 | Layer | Where | What it does |
 |---|---|---|
-| **Smoke gate** | `base-refresh.yml` / `build.yml` → [`tests/smoke.sh`](./tests/smoke.sh) | Offline assertions against the freshly built image, run **before** push: qemu user resolves, the six `virt*.socket`s are enabled, `libvirtd` is masked, the Wi-Fi guard / first-boot units are enabled, Docker/Cockpit/Waydroid remain disabled, and the IOMMU / i915 / suspend kargs are present. A failure blocks the push, so `:latest` stays on the last-good image. |
+| **Smoke gate** | `base-refresh.yml` / `build.yml` → [`tests/smoke.sh`](./tests/smoke.sh) | Offline assertions against the freshly built image, run **before** push: qemu user resolves, the six `virt*.socket`s are enabled, `libvirtd` is masked, the Wi-Fi guard / first-boot units are enabled, Docker/Cockpit/Waydroid remain disabled, and the IOMMU / i915 / suspend kargs are present. A failure blocks the push and keeps the affected channel on its last-good image. |
 | **Runtime promotion gate** | `base-refresh.yml` / `build.yml` → [`tests/boot-check.sh`](./tests/boot-check.sh) | Boots each freshly built matrix candidate under `podman --systemd=always` before any registry login or tag promotion. It proves the stack *works*: socket-activates `virtqemud`, connects to `qemu:///system`, and confirms the Wi-Fi backend guard ran clean. `boot-test.yml` remains an independent scheduled diagnostic. |
 | **Upstream early warning** | `base-watch.yml` → [`ci/base-diff.py`](./ci/base-diff.py) | Daily, diffs the base image's package manifest against the last-seen one (kept on the `base-watch-state` branch, recorded from the first run), filtered to the blast-radius packages (qemu/libvirt/NetworkManager/Docker/kernel/systemd/polkit/bootc). A change opens a heads-up issue **before** the next build. |
 
-The build, boot-test and base-watch workflows maintain labelled tracking issues (`ci-failure`, `boot-test-failure`, `base-bump`). Automatic refresh failures appear in the Actions run summary. Reproduce the smoke gate locally with `just smoke`.
+The boot-test and base-watch workflows maintain labelled tracking issues (`boot-test-failure`, `base-bump`). PR verification and automatic refresh failures appear in Actions. Reproduce the smoke gate locally with `just smoke`.
 
 ## Installing
 
@@ -334,9 +339,11 @@ policy on the host **before** the first switch:
 
 ```bash
 sudo ./scripts/install-signature-policy.sh
-sudo bootc switch --enforce-container-sigpolicy ghcr.io/bearyjd/bazzite-tower:latest
+sudo bootc switch --enforce-container-sigpolicy ghcr.io/bearyjd/bazzite-tower:snitchwatch-system
 sudo systemctl reboot
 ```
+
+This selects the system profile. The owner-dispatched cutover of `:latest` to the `none` profile is pending.
 
 The image is signed with cosign — the public key lives at `cosign.pub`. The
 installed policy rejects by default, verifies this repository's more-specific
@@ -349,8 +356,8 @@ upgrades retain the policy in `/etc`.
 
 ## Tags
 
-Three channels use the same `Containerfile`, with separate accepted product
-profiles. `.github/base-refresh-policy.json` freezes the product source at
+The `Containerfile` builds two profiles, `system` and `none`. The frozen legacy
+image remains available on `:stable`. `.github/base-refresh-policy.json` freezes the product source at
 `6561f5d301a3c55c7ff76fd9ef358cf285a20a3f`.
 
 Historically, the r16.1 policy transition merged only after protected

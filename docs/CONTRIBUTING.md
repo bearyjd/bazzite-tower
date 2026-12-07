@@ -97,8 +97,9 @@ scoped where useful (`fix(ci): …`, `feat(wifi-debug): …`).
 `build.yml` (source-contract tests → build → `tests/smoke.sh` →
 `tests/boot-check.sh`, no push on PRs) and `boot-test.yml` (when build paths change)
 run automatically. Each publishing workflow runs its own contract, build, smoke and
-boot stages *before* any push, so a failing image is not published. `:latest` comes
-from `base-refresh.yml`, which takes the product source and its tests from the
+boot stages *before* any push, so a failing image is not published. `base-refresh.yml` publishes `:snitchwatch-system` and can publish the
+`none` profile to `:latest` on the owner's reviewed dispatch. It takes the
+product source and its tests from the
 policy-pinned commit and runs a shorter contract list.
 Failure model and the full workflow matrix:
 [docs/CODEMAPS/ci-cd.md](./CODEMAPS/ci-cd.md) and

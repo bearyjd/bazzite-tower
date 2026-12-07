@@ -89,7 +89,7 @@ profile and migration preserves a recorded legacy baseline. The GUI remains
 an explicitly selected per-user system Flatpak profile. See
 [validation and migration gates](../research/snitchwatch-system-bridge.md).
 
-The r16.2 image also stages the two scanner executables, session D-Bus
+The system image stages the two scanner executables, session D-Bus
 activation, polkit action and private-state tmpfiles definition from the native
 factory. No scanner service or timer is installed. Readiness permits exactly
 `org.snitchwatch.Scanner=talk` only when the verified image's expected Flatpak

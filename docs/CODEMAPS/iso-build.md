@@ -6,7 +6,7 @@ session + Anaconda that installs `bazzite-tower`. The plain image can't be an IS
 directly (it lacks the live/installer layer), so a *payload image* is built first.
 
 ```
-ghcr.io/bearyjd/bazzite-tower:latest          (the installed OS image)
+ghcr.io/bearyjd/bazzite-tower:snitchwatch-system   (default source)
         │  FROM, in installer/Containerfile
         ▼
 installer/src/build.sh  (live session + Anaconda + dmsquash-live initramfs)
@@ -19,7 +19,7 @@ bootable ISO  → checksum + cosign sign-blob → artifact / S3   (Secure Boot O
 
 ## `installer/` (the payload builder)
 
-- `Containerfile` — `FROM ${BASE_IMAGE:-…/bazzite-tower:latest}`, `COPY ./src /`,
+- `Containerfile` — `FROM ${BASE_IMAGE}`, `COPY ./src /`,
   `RUN /src/build.sh` (privileged: needs `--cap-add sys_admin`, label=disable).
 - `src/build.sh` (78L) — runs inside the payload build:
   1. `podman pull` the install image → embedded, so the ISO installs **offline**
@@ -41,7 +41,8 @@ bootable ISO  → checksum + cosign sign-blob → artifact / S3   (Secure Boot O
 
 ## CI
 
-`build-iso.yml` (dispatch, Sun 08:00 UTC) first resolves `:latest` to one digest
+`build-iso.yml` runs by manual dispatch and defaults to the
+`:snitchwatch-system` source, which it first resolves to one digest
 and cosign-verifies it against `cosign.pub` (`ci/verify-media-source.sh`; fails
 closed, so an unsigned or swapped tag never reaches the privileged build or the
 ISO signature). That digest is the payload's `BASE_IMAGE` and also the embedded

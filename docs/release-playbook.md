@@ -19,8 +19,10 @@ explicit owner instruction.
 approval. `.github/base-refresh-policy.json` pins accepted product source
 `cb20013bc785180d739d830ac73ce94c6b226943`: the system profile publishes `:snitchwatch-system` on schedule or dispatch.
 The owner can publish the profile without OpenSnitch or Snitchwatch as `:latest`
-by dispatching with `publish_latest=true`. The default dispatch runs the system
-lane alone. For the cutover, both the initial actor and any rerun actor must be
+by dispatching with `publish_latest=true`. No successful `publish-none` run was
+recorded at this checkpoint. The default dispatch runs the system lane alone.
+The [changelog](../CHANGELOG.md) records the last verified public image and
+keeps publication evidence separate from policy selection. For the cutover, both the initial actor and any rerun actor must be
 `bearyjd`. Both lanes use the same accepted source and resolved upstream digest.
 `:stable` stays frozen.
 The workflow resolves a fresh immutable Bazzite base, enforces the
@@ -73,8 +75,8 @@ digest as a baseline and checks the legacy refresh attestation and version floor
 While the reviewed bootstrap remains in policy, an owner-approved rollback to that
 exact legacy digest can use the same checks on a subsequent authorized dispatch.
 After a successful cutover, promptly remove the `none` bootstrap in a reviewed
-follow-up so that `:latest` requires a signed `none` baseline. Enable scheduled
-`none` refresh in that follow-up. Each publisher updates its own channel. If a
+follow-up so that `:latest` requires a signed `none` baseline. Scheduling
+`none` refresh is a separate decision. Each publisher updates its own channel. If a
 transport failure leaves `:latest` ambiguous, verify its signed digest and freshness
 before the owner starts a fresh dispatch with `publish_latest=true`.
 
@@ -157,7 +159,9 @@ Never force-push (including `--force-with-lease`); to update a branch, merge mai
 2. **Pin**: tower PR updates `build_files/firewall/snitchwatch-system-pins.json`
    (`sourceCommit`, `sourceTree`; every `sourceFiles` hash re-checked) and
    `EXPECTED_PINS_SHA256` in `snitchwatch-system-verify.py`, plus doc mentions.
-   Gates, review, merge.
+   Keep the existing refresh policy in place through this PR. The `pins`
+   helper also calculates `nativeSource`, which belongs in the policy PR with
+   the new accepted Tower commit. Gates, review, merge.
 3. **Retired (2026-11-27)**: GUI candidate, candidate identity, control commit,
    arm-and-fire, record and promoter PR/dispatch (formerly `r13-candidate.yml`,
    `release.yml` and `docs/r13-publication.md`) no longer exist. After step 2,
@@ -195,7 +199,9 @@ ghcr.io/bearyjd/bazzite-tower:snitchwatch-system` (same digest, nothing to downl
 ## Firewall defaults and owner checks
 
 The original r15 system release used `DefaultAction deny`; r15.1 and subsequent
-products retain `DefaultAction allow` in both profiles with `ProcMonitorMethod ebpf` and the pinned `Ebpf.ModulesPath` (from the eBPF-enable release on; earlier products used `proc`). Deny
+system products retain OpenSnitch's `DefaultAction allow` with
+`ProcMonitorMethod ebpf` and the pinned `Ebpf.ModulesPath` from the eBPF-enable
+release onward. The `none` profile omits OpenSnitch and retains Bazzite's firewalld. Deny
 enforcement requires explicit operator opt-in. The system profile uses a root-only
 `unix:opensnitchd.sock`. Owner steps when deploying an image (not a gate before a policy repin):
 

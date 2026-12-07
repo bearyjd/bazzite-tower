@@ -101,7 +101,6 @@ soft "opensnitch eBPF runtime check (needs kprobes)" \
 # NFQUEUE. Actual interception and SELinux authorization remain VM gates.
 bridge_profile="$(< /usr/share/bazzite-tower/snitchwatch-bridge-profile)"
 case "${bridge_profile}" in
-legacy) ;;
 system)
     say "== Snitchwatch system bridge runtime =="
     hard "installed system provenance verifies" /usr/libexec/snitchwatch/verify-system-manifest.py --root /
@@ -186,7 +185,7 @@ assert re.findall(r"argv\[\]=([^;]+)",p.get("ExecStart",""))==["/usr/bin/opensni
 esac
 ;;
 none)
-# The none profile ships no firewall and no Snitchwatch: assert ABSENCE at runtime
+# Assert that OpenSnitch and Snitchwatch are absent at runtime in the none profile
 # (the units were never installed, so systemd must report them not-found).
 # shellcheck disable=SC2016 # Expanded by the inner shell.
 hard "opensnitch.service is not-found" \

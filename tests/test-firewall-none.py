@@ -56,9 +56,10 @@ class ModePairing(unittest.TestCase):
         self.assertNotEqual(mode('legacy', 'none'), 0)
         self.assertNotEqual(mode(None, 'none'), 0)
 
-    def test_existing_pairings_unchanged(self):
+    def test_system_is_default_and_legacy_is_refused(self):
         self.assertEqual(mode('system', 'opensnitch'), 0)
-        self.assertEqual(mode('legacy', 'opensnitch'), 0)
+        self.assertEqual(mode(None, None), 0)
+        self.assertNotEqual(mode('legacy', 'opensnitch'), 0)
         self.assertNotEqual(mode('bogus', 'opensnitch'), 0)
         self.assertNotEqual(mode('system', 'portmaster'), 0)
 

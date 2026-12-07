@@ -39,7 +39,7 @@ Bazzite’s enabled firewalld service. Both builds use
 one immutable upstream Bazzite digest and the floors in `.github/base-refresh-policy.json`.
 `build.yml` verifies pull requests. `:latest-kernel` is retired.
 
-**Local builds match CI:** the `Containerfile` defaults to `SNITCHWATCH_BRIDGE=system` and `IMAGE_TAG=snitchwatch-system`, so a local `just build`/`just smoke` builds the profile the PR verify legs build. `legacy` stays selectable with `--build-arg SNITCHWATCH_BRIDGE=legacy --build-arg IMAGE_TAG=latest` (the frozen `:stable` lineage; no CI leg builds it). `boot-test.yml` builds with the defaults, so it now exercises the system profile.
+**Local builds match CI:** the `Containerfile` defaults to `SNITCHWATCH_BRIDGE=system` and `IMAGE_TAG=snitchwatch-system`, so local `just build`/`just smoke`, the system PR verify legs and `boot-test.yml` exercise the system profile. The legacy profile has been retired from source.
 
 ## Rollback (do this first when a boot goes bad)
 
@@ -154,7 +154,7 @@ was pinned).
 | Suspend fails to freeze (`fuse_getxattr`) | `ujust tower-health` prints a "Suspend blockers" WARN with a count when a `fuse-overlayfs` daemon runs (rootless podman store with `mount_program`); silent otherwise, no root needed. Fix: stop those containers or use native overlay |
 | User services crash-looping unseen | `sudo ujust tower-health` "User services" lists the invoking user's failed units, `activating/auto-restart` loops (never `failed`) and `NRestarts` > 20 (name + count only); `UNKNOWN (user manager unreachable)` is not healthy; as root it uses `--user --machine=<user>@.host` (UNVERIFIED on a real host) and lists beyond 300 units report UNKNOWN. Manual: `systemctl --user list-units --all --type=service`, `systemctl --user show -p NRestarts <unit>` |
 | OpenSnitch is really using eBPF (not the silent `/proc` fallback) | `sudo /usr/libexec/bazzite-tower-opensnitch-ebpf-check --runtime [--detail]` — last line `RESULT: PASS\|WARN\|FAIL`; WARN `proc` = documented fallback; also shown by `sudo ujust tower-health` and both readiness helpers; see "Runtime check" below |
-| OpenSnitch legacy bridge readiness | `ujust opensnitch-readiness` — read-only check of the active daemon, fail-open config and verified user bridge at `127.0.0.1:50051`; see the OpenSnitch section below |
+| OpenSnitch system readiness | `sudo ujust opensnitch-readiness` — read-only system readiness check; see the OpenSnitch section below |
 | Cockpit web management (opt-in) | `ujust enable-cockpit`; it binds only to loopback. Review Tailnet ACLs, then separately run `tailscale serve --https=443 http://127.0.0.1:9090`; do not expose :9090 directly without explicit firewall policy. |
 | Docker/libvirt NAT forwarding (opt-in Docker) | `just test-docker-libvirt-forwarding` (from a repository checkout) — restarts Docker, checks its `DOCKER-USER` NAT-bridge/uplink pair rules, then probes Docker bridge networking. Rules are only for active libvirt XML `forward mode='nat'` bridges; no broad source-RFC1918 or bridge-wildcard policy is added. A post-start reconciliation failure is non-fatal to Docker and later libvirt/NetworkManager events retry it. |
 | kvmfr blocked | `sudo modprobe kvmfr` fails (`install kvmfr /bin/false`, `modprobe.d/disable-kvmfr.conf`) and `/dev/kvmfr0` is absent. `lsmod` may still list `kvmfr` with 0 users: an early initramfs load, inert (see "kvmfr disabled"). Re-enable: see "kvmfr disabled" below |
@@ -295,13 +295,12 @@ Known-good: `18.1.18.2644` and above.
 ## OpenSnitch / Snitchwatch deployment status
 
 The default image selects the system profile (`SNITCHWATCH_BRIDGE=system`, which requires
-`FIREWALL_DAEMON=opensnitch`). The `none` profile (`SNITCHWATCH_BRIDGE=none FIREWALL_DAEMON=none`) omits OpenSnitch and Snitchwatch and retains Bazzite’s enabled firewalld service;
-`ujust tower-health` reports the eBPF check as N/A there. The reviewed refresh dispatch can publish it as `:latest`. The `legacy` profile (selectable; the frozen `:stable`
-lineage) uses the TCP user bridge at `127.0.0.1:50051`. Both profiles ship `ProcMonitorMethod: ebpf` with
+`FIREWALL_DAEMON=opensnitch`). The `none` profile (`SNITCHWATCH_BRIDGE=none FIREWALL_DAEMON=none`) omits OpenSnitch and Snitchwatch. Both profiles retain Bazzite’s enabled firewalld service.
+`ujust tower-health` reports the OpenSnitch eBPF check as N/A in the `none` profile. The reviewed refresh dispatch can publish it as `:latest`. Existing legacy images use the TCP user bridge at `127.0.0.1:50051`. The system profile ships `ProcMonitorMethod: ebpf` with
 `Ebpf.ModulesPath` pinned to the image's per-kernel modules; `proc` is the
 documented one-key fallback (see "OpenSnitch eBPF default, the `proc` fallback"
-below). Both profiles permanently
-ship `DefaultAction: allow`; deny enforcement always requires explicit operator
+below). The system profile permanently
+ships `DefaultAction: allow`; deny enforcement always requires explicit operator
 opt-in. Unanswered unruled connections use allow, while explicit rules still
 apply. `DropWhileAsking` remains absent (default false); opting into it can drop
 traffic while a prompt is pending even with allow. The candidate supplies native system bridge version 0.1.1,
@@ -438,10 +437,8 @@ unset or empty (it never raises it; a set value is honored). `-workers` keeps
 upstream's 16. Readiness refuses any extra daemon drop-in and pins `ExecStart`
 to the bare binary, so on the image changing either is a patch change.
 
-Run `ujust opensnitch-readiness` for the image's selected profile. The legacy
-profile retains the [release-install contract](../README.md#opensnitch-application-firewall).
-System readiness requires an explicit privileged read for cross-account
-process inspection: run `sudo ujust snitchwatch-system-readiness`.
+On a system image, run `sudo ujust opensnitch-readiness` or
+`sudo ujust snitchwatch-system-readiness` for cross-account process inspection.
 The competing-bridge scan identifies a process by its kernel-resolved
 `/proc/<pid>/exe` name only; argv[0] is caller-controlled and ignored, so a
 renamed decoy (`exec -a snitchwatch-bridge ...`) no longer blocks readiness or
@@ -674,27 +671,23 @@ build, SELinux behavior of TCP 514 on this host, and any live flow to Vigie.
 
 ### OpenSnitch eBPF default, the `proc` fallback and the resource baseline
 
-Both profiles ship `ProcMonitorMethod: ebpf` with `Ebpf.ModulesPath` pinned to
+The system profile ships `ProcMonitorMethod: ebpf` with `Ebpf.ModulesPath` pinned to
 `/usr/lib/opensnitchd/ebpf` (without the pin the daemon searches
 `/usr/local/lib/opensnitchd/ebpf` first, where a stale object could shadow the
 image's). That directory holds the per-kernel objects built at image build from
-the same OpenSnitch commit as the daemon that loads them (system a1353848;
-legacy v1.8.0 = b404c4c6); `/usr/share/bazzite-tower/ebpf-manifest.json` records
+the same OpenSnitch commit as the daemon that loads them (a1353848); `/usr/share/bazzite-tower/ebpf-manifest.json` records
 kernel, commit and hashes and `bazzite-tower-opensnitch-ebpf-check` binds it to
 the image kernel. The daemon falls back to `/proc` **silently** when the modules
 fail to load, so the configured method is not evidence: the runtime check below
-decides, and it is wired into `ujust snitchwatch-system-readiness` (system
-profile, root), `ujust opensnitch-readiness` (legacy profile; skipped with a
-`needs root` note when unprivileged) and `ujust tower-health` (one line,
+decides, and it is wired into system readiness (root) and `ujust tower-health` (one line,
 `UNKNOWN` when unprivileged). A runtime `FAIL` makes readiness exit non-zero; a
 `WARN` (including the documented `proc` fallback) does not.
 
 > Not yet verified on the laptop: that the matched modules actually load and
 > attribute connections (the fd link name and the system fd floor are
-> calibrated; the daemon log strings and the legacy fd floor are not, see "Runtime check" below).
+> calibrated; the daemon log strings are verified at source only, see "Runtime check" below).
 
-Build failure mode: legacy images (`:latest`, `:latest-kernel`, safe-pin) FAIL
-the build when the base image lacks a `kernel-devel` matching its `kernel-core`
+The system image build fails when the base image lacks a `kernel-devel` matching its `kernel-core`
 (deliberate, fail-closed; no degrade path). A base repin PR is
 exposed to this; do not merge a red one.
 
@@ -889,11 +882,8 @@ anchored line `^RESULT: `; `--detail` lines (escaped, but still log-derived) are
 for humans.
 
 - PASS: method `ebpf`, at least the floor of bpf_link fds, no fallback warning,
-  the log reaches back to the unit start. The floor is per bridge profile: 17
-  for `system` (calibrated); the `legacy` profile, and an unreadable or unknown
-  profile file, keep the uncalibrated placeholder 1 and the reason says
-  `(fd floor UNCALIBRATED: gate A pending)`: one bpf_link fd is not proof of
-  full eBPF. `bpftool` program names of the daemon
+  the log reaches back to the unit start and at least 17 bpf_link fds are present.
+  `bpftool` program names of the daemon
   pid (when bpftool exists) are listed in the reason; not required yet.
 - WARN: method `proc` (the documented fallback, shipped today); or
   `opensnitch-procs.o not available` (partial eBPF, no exec events); or fds
@@ -943,14 +933,11 @@ udp_tunnel6_xmit_skb kprobe is not attached, so 18 is also healthy). Upstream lo
 lost kprobe attach only at Warning, so a partial load leaves no fallback line and
 the floor is the only guard. If the bridge profile file is unreadable or names an
 unknown profile, the check uses the conservative floor 1 and reports `WARN` (the
-per-profile floor was not applied), never a silent `PASS`; a readable `legacy`
-profile keeps floor 1 with the UNCALIBRATED note and `PASS`. Verified at source
+system floor was not applied). Verified at source
 level only: the log strings (daemon commit a1353848,
 `daemon/procmon/monitor/init.go` lines 116 and 106), NOT observed in a live
-failing run. Not verified: the legacy floor (still the uncalibrated 1: no
-evidence for v1.8.0). Wired into: system
+failing run. Wired into system
 readiness (after the config contract; `FAIL` refuses, `WARN` is reported),
-`ujust opensnitch-readiness` (legacy, root only, otherwise skipped with a note),
 `ujust tower-health` (final `RESULT` line, `UNKNOWN` unprivileged) and, as a
 soft check only, `tests/boot-check.sh` (whether kprobes can load inside the podman
 systemd container is unverified).
@@ -1762,7 +1749,8 @@ any push, then sign **by digest** and verify before moving public tags. A failed
 leaves those tags on last-good.
 
 - `base-refresh.yml` (daily) publishes `:snitchwatch-system` from the policy-pinned source;
-  `:latest`/`:stable` are frozen. It files no issue; failures show in the Actions run.
+  the owner’s reviewed dispatch with `publish_latest=true` can publish the
+  `none` profile as `:latest`. `:stable` stays frozen. Failures show in the Actions run.
 - `build.yml` verifies pull requests only; it publishes nothing.
 - PR checks: the source-safety gate runs in the `source-gates` job in parallel with the image builds ('Validate source safety contracts (pull request)'). The required `Verify image (...)` contexts need both it and the build legs, so a gate failure is visible on `source-gates` minutes in, while the required contexts report when the legs finish.
 

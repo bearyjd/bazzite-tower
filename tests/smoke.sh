@@ -62,10 +62,10 @@ check_masked() {
     fi
 }
 
-# Immutable image profile (system | legacy | none). `none` ships no firewall and no
+# Immutable image profile (system | none). `none` omits OpenSnitch and
 # Snitchwatch, so the sections below that assert their presence are gated on it
 # and the `none)` branches assert their ABSENCE. The gated bodies are deliberately
-# NOT re-indented, so the system/legacy assertions stay byte-identical in the diff.
+# NOT re-indented, so the system assertions stay byte-identical in the diff.
 image_profile="$(cat /usr/share/bazzite-tower/snitchwatch-bridge-profile 2>/dev/null || true)"
 
 echo "== QEMU / libvirt =="
@@ -531,13 +531,9 @@ check "opensnitch dynamic libs all resolve" \
 # for the rpm2cpio extraction dropped the only assertion on the installed
 # version; this restores it. Deliberately duplicates the pin in build.sh — a
 # version bump must update both, and smoke.sh exists to encode that intent.
-# The version is per profile: legacy keeps the pinned upstream v1.8.0 RPM
-# (95-firewall.sh); system ships the source-built, patched OpenSnitch a1353848
-# (daemonVersion in snitchwatch-system-daemon-pins.json). An unknown profile
-# expects nothing it can match, so it fails here as well as in the dispatch below.
+# The system profile ships the pinned, source-built downstream daemon.
 case "$(cat /usr/share/bazzite-tower/snitchwatch-bridge-profile 2>/dev/null || true)" in
 system) opensnitch_version="1.9.0" ;;
-legacy) opensnitch_version="1.8.0" ;;
 *) opensnitch_version="unknown-bridge-profile" ;;
 esac
 # shellcheck disable=SC2016 # the inner bash expands $1 (passed as an argument).
@@ -547,12 +543,6 @@ check "opensnitch default-config present" test -f /etc/opensnitchd/default-confi
 # Pristine image-intent copy, for diffing against a locally-edited /etc.
 check "opensnitch staged config present" \
     test -f /usr/share/bazzite-tower/opensnitchd-default-config.json
-# The one assertion that cannot pass by coincidence. The RPM extraction writes
-# its own default-config.json to this path and build.sh installs ours over it —
-# but the legacy profile's DefaultAction=allow matches the RPM's shipped default,
-# so a silently skipped install would still satisfy that value check. Only a
-# byte comparison proves the overwrite actually happened.
-# Compare against the selected profile's reference inside the dispatch below.
 # Structural validity: the value checks below read individual keys, so a trailing
 # comma or unbalanced brace would leave them passing while opensnitchd fails to
 # parse the file at startup.
@@ -560,8 +550,7 @@ check "opensnitch config is valid JSON" \
     jq -e . /etc/opensnitchd/default-config.json
 # Values parsed, not grepped — string matching couples these to the file's
 # whitespace and cannot distinguish a key from a substring elsewhere.
-# Both profiles permanently default to allow; deny requires explicit operator
-# opt-in. Assert the selected image policy in each dispatch branch.
+# The system profile defaults to allow. Deny requires explicit operator opt-in.
 # The shipped method is ebpf with the module directory pinned (intent changed from the
 # former proc baseline; proc is the documented one-key local fallback).
 # Check all three ELF BPF objects (image-built) independently of selected mode.
@@ -569,68 +558,9 @@ check "opensnitch eBPF objects packaged as ELF BPF" \
     python3 /usr/libexec/bazzite-tower-opensnitch-ebpf-check
 check "opensnitch ProcMonitorMethod is ebpf with pinned ModulesPath" \
     jq -e '.ProcMonitorMethod == "ebpf" and .Ebpf.ModulesPath == "/usr/lib/opensnitchd/ebpf"' /etc/opensnitchd/default-config.json
-# The image selector is immutable; a missing marker is not a legacy default.
+# The immutable image marker must identify a supported profile.
 bridge_profile="$(< /usr/share/bazzite-tower/snitchwatch-bridge-profile)"
 case "${bridge_profile}" in
-legacy)
-    check "legacy staged config actually overwrote the RPM's" \
-        cmp -s /usr/share/bazzite-tower/opensnitchd-default-config.json \
-            /etc/opensnitchd/default-config.json
-    check "legacy opensnitch DefaultAction is allow (fail-open headless)" \
-        jq -e '.DefaultAction == "allow"' /etc/opensnitchd/default-config.json
-    check "legacy OpenSnitch address is TCP" \
-        jq -e '.Server.Address == "127.0.0.1:50051"' /etc/opensnitchd/default-config.json
-    check "legacy image has no native system bridge" test ! -e /usr/bin/snitchwatch-bridge-cli
-    check "legacy image has no privileged scanner" test ! -e /usr/libexec/snitchwatch-scanner-privileged
-    check "legacy image has no scanner broker" test ! -e /usr/libexec/snitchwatch-scanner-broker
-    check "legacy image has no scanner activation" test ! -e /usr/share/dbus-1/services/org.snitchwatch.Scanner.service
-    check "legacy image has no scanner polkit action" test ! -e /usr/share/polkit-1/actions/org.snitchwatch.scanner.policy
-    check "legacy image has no scanner state provisioning" test ! -e /usr/lib/tmpfiles.d/snitchwatch-scanner.conf
-    # The always-on OS-update rule is system-profile only (legacy is allow).
-    check "legacy image ships no tower OS-update rule" \
-        test ! -e /etc/opensnitchd/rules/000-snitchwatch-tower-os-update.json
-    check "legacy image ships no tower resolver DNS rule" \
-        test ! -e /etc/opensnitchd/rules/000-snitchwatch-tower-resolved-dns.json
-    check "legacy image has no downstream system daemon manifest" \
-        test ! -e /usr/share/snitchwatch/system-daemon-manifest.json
-    check "legacy image has no system bridge service" \
-        test ! -e /usr/lib/systemd/system/snitchwatch-system-bridge.service
-    # INTENT CHANGE (was: "legacy image has no eBPF build manifest"): legacy no
-    # longer ships the RPM's fixed-header objects. Like system, its objects are
-    # compiled at image build for this image's kernel, from OpenSnitch v1.8.0
-    # (b404c4c6), the commit the RPM daemon is built from. Asserted with jq and
-    # sha256sum, independently of the ebpf-check helper run above. The v1.8.0
-    # RPM version is asserted above by the daemon itself (`opensnitchd -version`).
-    ebpf_manifest=/usr/share/bazzite-tower/ebpf-manifest.json
-    shopt -s nullglob
-    ebpf_kernels=(/usr/lib/modules/*/)
-    shopt -u nullglob
-    ebpf_kernel=""
-    [[ ${#ebpf_kernels[@]} -eq 1 ]] && ebpf_kernel="$(basename "${ebpf_kernels[0]}")"
-    check "legacy eBPF build manifest present and valid JSON" jq -e . "${ebpf_manifest}"
-    check "legacy image ships exactly one kernel" test "${#ebpf_kernels[@]}" -eq 1
-    check "legacy eBPF manifest kernelRelease is the image kernel" \
-        jq -e --arg k "${ebpf_kernel}" ".kernelRelease == \$k and (\$k | length > 0)" "${ebpf_manifest}"
-    check "legacy eBPF manifest kernel config matches the image kernel's config" \
-        jq -e --arg h "$(sha256sum < "/usr/lib/modules/${ebpf_kernel}/config" | cut -d' ' -f1)" \
-            ".kernelConfigSha256 == \$h and (\$h | test(\"^[0-9a-f]{64}\$\"))" "${ebpf_manifest}"
-    check "legacy eBPF manifest is for the v1.8.0 commit of the RPM daemon" \
-        jq -e '.profile == "legacy" and .opensnitchCommit == "b404c4c6316760fa7bc415509d3f8d747f7dc9cc"' "${ebpf_manifest}"
-    check "legacy eBPF manifest records the paired opensnitch 1.8.0 RPM" \
-        jq -e '.daemonRpm.name == "opensnitch" and .daemonRpm.version == "1.8.0" and .daemonRpm.tag == "v1.8.0"
-               and .daemonRpm.release == "1"
-               and .daemonRpm.sha256 == "e06e9119daf764e56455b61c319e496274c0274bb53bb94a0ff1ab72967fea7d"
-               and .ebpfProgTreeSha256 == "39512718023e91e3d48bdaa6f0c958a5457ebb8df560dbd53d348f55551c6fd6"' "${ebpf_manifest}"
-    for ebpf_object in opensnitch.o opensnitch-procs.o opensnitch-dns.o; do
-        check "legacy eBPF ${ebpf_object} sha256 matches the build manifest" \
-            jq -e --arg o "${ebpf_object}" --arg h "$(sha256sum < "/usr/lib/opensnitchd/ebpf/${ebpf_object}" | cut -d' ' -f1)" \
-                ".objects[\$o] == \$h and (\$h | test(\"^[0-9a-f]{64}\$\"))" "${ebpf_manifest}"
-    done
-    check "legacy eBPF staging copy was removed after install" \
-        test ! -e /usr/share/bazzite-tower/opensnitch-ebpf
-    check "legacy image has no endpoint-events files" \
-        test ! -e /usr/share/snitchwatch/endpoint-events
-    ;;
 system)
     check "system staged config actually overwrote the RPM's" \
         cmp -s /usr/share/bazzite-tower/opensnitchd-system-bridge-config.json \
@@ -804,15 +734,6 @@ check "tower-health helper has the update-pipeline section" grep -q 'Update pipe
 echo "== MOTD rebrand =="
 # Guards against the upstream image-info.json (which the login MOTD reads
 # image-ref/image-branch from) reverting to the base image's own identity.
-# image-tag/image-branch vary by matrix leg (IMAGE_TAG build-arg: "latest" for
-# safe-pin, "latest-kernel" for that leg, "snitchwatch-system" for the published
-# system-bridge leg, also passed by the PR verify leg). The system-bridge tags
-# (snitchwatch-system, plus the older snitchwatch-system-candidate alternative)
-# are accepted only when the immutable bridge profile selects system mode, so a
-# legacy image cannot claim them. Conversely, system mode REQUIRES one of them,
-# so a :latest or :latest-kernel image built with the system bridge fails.
-# A mismatch here let a :latest-kernel machine's MOTD wrongly claim :latest
-# (see docs/RUNBOOK.md).
 # shellcheck disable=SC2016 # jq interprets $bridge_profile in its own language.
 check "MOTD image-info rebranded to bazzite-tower" \
     jq --arg bridge_profile "$(< /usr/share/bazzite-tower/snitchwatch-bridge-profile)" \
@@ -823,7 +744,7 @@ check "MOTD image-info rebranded to bazzite-tower" \
                 or ."image-tag" == "snitchwatch-system")
             elif $bridge_profile == "none"
             then ."image-tag" == "latest"
-            else (."image-tag" == "latest" or ."image-tag" == "latest-kernel") end)
+            else false end)
         and ."image-tag" == ."image-branch"' \
     /usr/share/ublue-os/image-info.json
 

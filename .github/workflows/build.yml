@@ -97,7 +97,6 @@ jobs:
           python3 tests/test-snitchwatch-image-build-daemon.py
           python3 tests/test-snitchwatch-image-stages.py
           python3 tests/test-snitchwatch-ebpf.py
-          python3 tests/test-snitchwatch-ebpf-legacy.py
           python3 tests/test-opensnitch-ebpf-runtime.py
           python3 tests/test-snitchwatch-resources.py
           python3 tests/test-smoke-motd-tag.py

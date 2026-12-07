@@ -95,24 +95,23 @@ requirement because nested Docker/firewall support is runner-dependent.
 
 ### OpenSnitch (application firewall)
 
-[OpenSnitch](https://github.com/evilsocket/opensnitch) is baked in daemon-only (no GUI package): `opensnitch.service` is enabled at boot. It is the interception engine for [Snitchwatch](https://github.com/bearyjd/snitchwatch), which replaces upstream's `opensnitch-ui` — **do not install `opensnitch-ui`**, the two conflict and Snitchwatch has an explicit coexistence check.
+The system profile ships [OpenSnitch](https://github.com/evilsocket/opensnitch) daemon-only (no GUI package): `opensnitch.service` is enabled at boot. It is the interception engine for [Snitchwatch](https://github.com/bearyjd/snitchwatch), which replaces upstream's `opensnitch-ui` — **do not install `opensnitch-ui`**, the two conflict and Snitchwatch has an explicit coexistence check.
 
 The image ships a Snitchwatch-tuned `/etc/opensnitchd/default-config.json` with three deliberate changes from the RPM's shipped default:
 
 | Key | Value | Why |
 |---|---|---|
-| `Server.Address` | `127.0.0.1:50051` | The Snitchwatch bridge's gRPC listener, instead of `opensnitch-ui`'s `unix:///tmp/osui.sock`. |
+| `Server.Address` | `unix:opensnitchd.sock` | The system Snitchwatch bridge’s gRPC socket under `/run/snitchwatch`. |
 | `ProcMonitorMethod` | `ebpf` | Default, with `Ebpf.ModulesPath` pinned to `/usr/lib/opensnitchd/ebpf` (per-kernel modules built at image build from the daemon's own commit). The daemon falls back to `/proc` silently if they fail to load, so `bazzite-tower-opensnitch-ebpf-check --runtime` (wired into readiness and `ujust tower-health`) decides; `proc` is the documented one-key [fallback](docs/RUNBOOK.md#opensnitch-ebpf-default-the-proc-fallback-and-the-resource-baseline). Loading on the laptop is not yet verified. |
-| `DefaultAction` | `allow` (both profiles) | Permanent default; deny enforcement always requires explicit operator opt-in. |
+| `DefaultAction` | `allow` | Permanent default; deny enforcement always requires explicit operator opt-in. |
 
-Both profiles permanently ship `DefaultAction: allow`: unanswered unruled connections use allow, so headless networking remains available. Deny enforcement is always an explicit operator opt-in, never a rollout end state. A local `DefaultAction: deny` can block every new unruled outbound connection when no decision client answers prompts. `DropWhileAsking` is not enabled by the image; explicitly opting into it can drop traffic while prompts are pending even with the allow default. Explicit firewall rules still apply.
+The system profile permanently ships `DefaultAction: allow`: unanswered unruled connections use allow, so headless networking remains available. Deny enforcement is always an explicit operator opt-in, never a rollout end state. A local `DefaultAction: deny` can block every new unruled outbound connection when no decision client answers prompts. `DropWhileAsking` is not enabled by the image; explicitly opting into it can drop traffic while prompts are pending even with the allow default. Explicit firewall rules still apply.
 
 The image selects `SNITCHWATCH_BRIDGE=system` with
-`FIREWALL_DAEMON=opensnitch` by default; `legacy` stays selectable for the frozen
-`:stable` lineage. A third profile, `none`
-(`SNITCHWATCH_BRIDGE=none FIREWALL_DAEMON=none`), builds plain Bazzite customizations with no
-OpenSnitch, Snitchwatch, their bridge, rules, GUI, deny helpers or ujust recipes. Both active
-profiles retain Bazzite’s enabled firewalld service. The `none` profile is built
+`FIREWALL_DAEMON=opensnitch` by default. The `none` profile
+(`SNITCHWATCH_BRIDGE=none FIREWALL_DAEMON=none`) omits OpenSnitch, Snitchwatch,
+and their bridge, rules, GUI, deny helpers and ujust recipes. Both profiles
+retain Bazzite’s enabled firewalld service. The `none` profile is built
 and verified by the PR job `Verify image (latest-stable)`. The reviewed refresh dispatch
 can publish it as `:latest`. The system profile installs
 the pinned native bridge version 0.1.1, system socket/service units and immutable provenance.
@@ -138,8 +137,9 @@ localhost/bazzite-tower snitchwatch-system-vm <unused-port>`; `VM_GATE_SSH=1`
 belongs only to this test image. Pull-request CI builds a local
 `verify-snitchwatch-system` candidate with read-only publishing permissions.
 Releases publish it as the opt-in `:snitchwatch-system` tag (see [Tags](#tags));
-The frozen `:stable` tag keeps the legacy bridge. The GUI is a separate
-per-user Flatpak and is **not** part of that image.
+The frozen `:stable` image retains the legacy TCP bridge. Existing legacy
+installations can migrate to the system profile. Install the GUI separately as
+a per-user Flatpak.
 
 October 4–5 disposable-VM results cover the reviewed bridge/GUI artifacts,
 including conditional rendered-GUI decisions and bounded request cleanup.
@@ -151,12 +151,11 @@ KDE GUI decisions and repaired daemon shutdown/NFT behavior under enforcing
 SELinux still require fresh VM evidence. See the [candidate migration runbook](docs/RUNBOOK.md#opensnitch--snitchwatch-deployment-status)
 and [system bridge evidence](docs/research/snitchwatch-system-bridge.md).
 
-**Flipping the legacy image to `deny` is order-sensitive.** The config change and the bridge install are two separate manual steps, and doing them in the wrong order costs you the network:
+**Run the system-profile preflight before trying `deny`.** The system image includes the bridge and ships with `DefaultAction: allow`.
 
-1. Install and enable the released `snitchwatch-bridge.service`, then run `ujust opensnitch-readiness`. It is read-only and succeeds only when OpenSnitch is active, remains configured `DefaultAction: allow`, and the enabled active user service's `MainPID` resolves to the released bridge binary and owns `127.0.0.1:50051`. This rejects a stale debug bridge merely occupying the port.
-   The release-install contract is intentionally fixed: install the executable at `~/.local/bin/snitchwatch-bridge-cli` and a verified one-line release manifest at `~/.local/share/snitchwatch/bridge.sha256`, formatted as `<sha256>  snitchwatch-bridge-cli`. The preflight hashes the executable and refuses a missing, malformed, or mismatched manifest. Do not substitute an arbitrary path or manifest through environment variables.
+1. Run `sudo ujust opensnitch-readiness`. The read-only preflight checks the active OpenSnitch daemon and packaged system bridge over the Unix socket. Existing frozen `:stable` installations use the released user bridge over TCP and should follow the [migration runbook](docs/RUNBOOK.md#opensnitch--snitchwatch-deployment-status) before attempting the guarded trial.
 2. While still fail-open, trigger and answer a controlled Snitchwatch prompt in the active graphical session. The readiness command cannot prove the decision client will answer prompts; a listening gRPC socket alone is insufficient.
-3. Only after both checks succeed should an operator consider deny. The image still ships `DefaultAction: allow` in both profiles and always will; deny is an operator opt-in available **only on the system profile** (the legacy TCP profile is refused: its loopback port can be squatted, issue #35). Use the guarded trial: `ujust snitchwatch-deny on [minutes]` (1-60, default 10) switches only `DefaultAction` to `deny`, restarts OpenSnitch and arms an automatic revert; answer a prompt in Snitchwatch and run `ujust snitchwatch-deny confirm` to keep it, otherwise it reverts at the deadline or at the next boot (before the firewall starts). `ujust snitchwatch-deny off` returns to `allow`; `ujust snitchwatch-deny status` shows state (`sudo /usr/libexec/bazzite-tower-snitchwatch-deny status --json` for a stable machine-readable form). Readiness accepts a confirmed deny as `deny (operator opt-in)`; a pending or markerless deny still fails as drift.
+3. Only after both checks succeed should an operator consider deny. The system image ships `DefaultAction: allow`; deny is an operator opt-in available **only on the system profile** (the legacy TCP profile is refused: its loopback port can be squatted, issue #35). Use the guarded trial: `ujust snitchwatch-deny on [minutes]` (1-60, default 10) switches only `DefaultAction` to `deny`, restarts OpenSnitch and arms an automatic revert; answer a prompt in Snitchwatch and run `ujust snitchwatch-deny confirm` to keep it, otherwise it reverts at the deadline or at the next boot (before the firewall starts). `ujust snitchwatch-deny off` returns to `allow`; `ujust snitchwatch-deny status` shows state (`sudo /usr/libexec/bazzite-tower-snitchwatch-deny status --json` for a stable machine-readable form). Readiness accepts a confirmed deny as `deny (operator opt-in)`; a pending or markerless deny still fails as drift.
 
 The helper also publishes a read-only status snapshot at `/run/snitchwatch/deny-status.json` for the GUI (fields, staleness rules: `docs/RUNBOOK.md`).
 
@@ -181,7 +180,7 @@ Not available in Fedora or RPM Fusion (the one Fedora-44 COPR has zero builds), 
 | `ujust fix-vm-groups` | Add the current user to `kvm`, `libvirt` (then log out/in) |
 | `ujust wifi-debug` | Dump Wi-Fi diagnostics (rfkill, `lspci`, `iwlwifi`/`DMAR` dmesg, modules, NetworkManager, firmware, kernel cmdline) — read-only, works offline |
 | `ujust tower-health` | Read-only summary of optional services, monitoring, firmware, and security-tool availability |
-| `ujust opensnitch-readiness` | Read-only fail-open preflight: OpenSnitch active plus the released user bridge service owning `127.0.0.1:50051`; it never enables enforcement |
+| `sudo ujust opensnitch-readiness` | Read-only system-profile preflight for OpenSnitch and the packaged Snitchwatch bridge |
 | `ujust snitchwatch-deny [status\|on\|confirm\|off] [minutes]` | System profile only: opt-in, auto-reverting OpenSnitch `DefaultAction: deny` trial; the image keeps shipping `allow`. Refuses the legacy profile; a reboot or timeout before `confirm` reverts it |
 | `ujust enable-docker` | Opt in to Docker socket activation and the root-equivalent Docker group (then log out/in) |
 | `ujust enable-cockpit` | Opt in to Cockpit bound only to loopback; prints the reviewed Tailscale Serve command to run separately |

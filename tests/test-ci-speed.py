@@ -29,7 +29,7 @@ ORIGINAL_GATE = [
     'python3 tests/test-build-disk-workflow.py', 'python3 tests/test-build-workflow-job-names.py',
     'python3 tests/test-snitchwatch-gate.py', 'python3 tests/test-snitchwatch-image-build.py',
     'python3 tests/test-snitchwatch-image-build-daemon.py', 'python3 tests/test-snitchwatch-image-stages.py',
-    'python3 tests/test-snitchwatch-ebpf.py', 'python3 tests/test-snitchwatch-ebpf-legacy.py',
+    'python3 tests/test-snitchwatch-ebpf.py',
     'python3 tests/test-opensnitch-ebpf-runtime.py', 'python3 tests/test-snitchwatch-resources.py',
     'python3 tests/test-smoke-motd-tag.py', 'python3 tests/test-snitchwatch-deny.py',
     'python3 tests/test-repin-snitchwatch.py', 'python3 tests/test-endpoint-events-packages.py',

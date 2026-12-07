@@ -87,12 +87,12 @@ class Runtime(unittest.TestCase):
         self.config = self.dir / 'default-config.json'
         self.log = self.dir / 'opensnitchd.log'
         self.profile_file = self.dir / 'bridge-profile'
-        self.profile_file.write_text('legacy\n')  # readable legacy by default: floor 1, UNCALIBRATED note, PASS
+        self.profile_file.write_text('system\n')
 
     def set_profile(self, profile):
         self.profile_file.write_text(f'{profile}\n')
 
-    def setup_fds(self, bpf=2, other=('/dev/null', 'socket:[123]', 'socket:[456]', 'pipe:[9]'), pid=PID, exe='/usr/bin/opensnitchd'):
+    def setup_fds(self, bpf=17, other=('/dev/null', 'socket:[123]', 'socket:[456]', 'pipe:[9]'), pid=PID, exe='/usr/bin/opensnitchd'):
         fd = self.proc / str(pid) / 'fd'
         fd.mkdir(parents=True)
         for index, target in enumerate([BPF] * bpf + list(other)):
@@ -136,12 +136,8 @@ class Runtime(unittest.TestCase):
             self.assertIn(needle, line)
 
     def test_ebpf_with_bpf_link_fds_passes_and_prints_the_count(self):
-        self.setup_fds(bpf=3)
-        self.assertVerdict(self.run_check(), 'PASS', 0, '3 ' + BPF)
-
-    def test_pass_says_the_fd_floor_is_uncalibrated_while_it_is_the_placeholder(self):
-        self.setup_fds(bpf=1)
-        self.assertVerdict(self.run_check(), 'PASS', 0, '(fd floor UNCALIBRATED: gate A pending)')
+        self.setup_fds(bpf=17)
+        self.assertVerdict(self.run_check(), 'PASS', 0, '17 ' + BPF)
 
     def test_ebpf_with_zero_bpf_link_fds_is_a_silent_fallback(self):
         self.setup_fds(bpf=0)
@@ -226,21 +222,13 @@ class Runtime(unittest.TestCase):
         self.assertVerdict(run, 'PASS', 0, '18 ' + BPF)
         self.assertNotIn('UNCALIBRATED', run.stdout)
 
-    def test_legacy_profile_keeps_the_uncalibrated_floor_of_one(self):
-        self.set_profile('legacy')
-        for count in (1, 17):
-            with self.subTest(count=count):
-                shutil.rmtree(self.proc, ignore_errors=True)
-                self.setup_fds(bpf=count)
-                self.assertVerdict(self.run_check(), 'PASS', 0, f'{count} ' + BPF, '(fd floor UNCALIBRATED: gate A pending)')
-
     WARN_PROFILE = 'was not applied'
 
     def test_unknown_profile_warns_that_the_floor_was_not_applied(self):
-        self.set_profile('bogus')
+        self.set_profile('legacy')
         self.setup_fds(bpf=1)
         run = self.run_check()
-        self.assertVerdict(run, 'WARN', 0, 'unknown profile', "'bogus'", self.WARN_PROFILE)
+        self.assertVerdict(run, 'WARN', 0, 'unknown profile', "'legacy'", self.WARN_PROFILE)
 
     def test_missing_profile_file_warns_that_the_floor_was_not_applied(self):
         self.profile_file.unlink()
@@ -264,7 +252,7 @@ class Runtime(unittest.TestCase):
     def test_floor_constants_are_pinned(self):
         loaded = base.load(CHECK)
         self.assertEqual(loaded['EBPF_PROG_FD_FLOORS']['system'], 17)
-        self.assertEqual(loaded['EBPF_PROG_FD_FLOORS']['legacy'], 1)
+        self.assertEqual(set(loaded['EBPF_PROG_FD_FLOORS']), {'system'})
         self.assertEqual(loaded['EBPF_PROG_FD_FLOOR'], 1)
         self.assertEqual(loaded['EBPF_UNKNOWN_FD_FLOOR'], 1)
         self.assertEqual(loaded['BPF_PROG_LINK'], BPF)
@@ -579,10 +567,10 @@ class InProcess(unittest.TestCase):
     def test_end_to_end_pass_when_an_fd_vanishes(self):
         fd = self.dir / 'proc' / '4242' / 'fd'
         fd.mkdir(parents=True)
-        for name in '012':
-            os.symlink(BPF, fd / name)
+        for index in range(18):
+            os.symlink(BPF, fd / str(index))
         os.symlink('/usr/bin/opensnitchd', self.dir / 'proc' / '4242' / 'exe')
-        (self.dir / 'profile').write_text('legacy\n')
+        (self.dir / 'profile').write_text('system\n')
         (self.dir / 'systemctl').write_text(FAKE_SYSTEMCTL)
         (self.dir / 'systemctl').chmod(0o755)
         (self.dir / 'mainpid').write_text('4242\n')
@@ -602,7 +590,7 @@ class InProcess(unittest.TestCase):
                                 '--bpftool', str(self.dir / 'none'), '--profile-file', str(self.dir / 'profile')])
         self.assertEqual(code, 0, out.getvalue())
         self.assertIn('RESULT: PASS', out.getvalue())
-        self.assertIn('2 ' + BPF, out.getvalue())
+        self.assertIn('17 ' + BPF, out.getvalue())
 
     # decision table
     def test_decide_table(self):
@@ -654,9 +642,8 @@ class InProcess(unittest.TestCase):
     def test_runtime_floor_classifies_profiles(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'profile'
-            for text, expected in (('system\n', (17, True, None)), ('legacy\n', (1, False, None))):
-                path.write_text(text)
-                self.assertEqual(self.m.runtime_floor(str(path)), expected)
+            path.write_text('system\n')
+            self.assertEqual(self.m.runtime_floor(str(path)), (17, True, None))
             path.write_text('bogus\n')
             floor, calibrated, problem = self.m.runtime_floor(str(path))
             self.assertEqual((floor, calibrated), (1, False))

@@ -178,10 +178,10 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
-    def test_ebpf_runtime_is_not_applicable_when_the_image_has_no_firewall(self):
+    def test_ebpf_runtime_is_not_applicable_in_the_none_profile(self):
         for uid in ("0", "1000"):
             output = self.health_with_marker("none\n", uid)
-            self.assertIn("OpenSnitch eBPF runtime: N/A (no firewall in this image)", output)
+            self.assertIn("OpenSnitch eBPF runtime: N/A (OpenSnitch is not installed)", output)
             self.assertNotIn("UNKNOWN (needs root; run", output)
         footer = self.health_with_marker("none\n", "1000")
         self.assertIn("Not running as root: RAS, LUKS version and TPM2 keyslot show UNKNOWN", footer)
@@ -191,7 +191,7 @@ class Diagnostics(unittest.TestCase):
         for content in ("opensnitch\n", None):
             output = self.health_with_marker(content, "1000")
             self.assertIn("UNKNOWN (needs root; run", output)
-            self.assertNotIn("N/A (no firewall", output)
+            self.assertNotIn("N/A (OpenSnitch", output)
             self.assertIn("Not running as root: RAS, OpenSnitch eBPF runtime, LUKS version", output)
 
     def test_ebpf_runtime_shows_only_the_result_line_as_root(self):

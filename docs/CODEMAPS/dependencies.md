@@ -25,15 +25,19 @@ rclone, restic, zsh), the hardware/health additions (**smartmontools**,
 **cockpit** (no cockpit-machines: it pulls in libvirt-dbus, see RUNBOOK), **rasdaemon**, **microcode_ctl**, **thermald**),
 plus owner-invoked **bpftool**, **sysstat**, **igt-gpu-tools** and **trace-cmd**
 (r16.1 recipe additions, not yet built/installed; automatic collection/tracing off),
-and the firewall selector (default **OpenSnitch** v1.8.0, pinned RPM extraction +
-Snitchwatch config; no other daemon is supported).
+and the firewall selector (OpenSnitch for the system profile). The none profile omits OpenSnitch and
+Snitchwatch. Both profiles retain upstream firewalld.
 
 ## OpenSnitch and Snitchwatch
 
 `build_files/build.d/95-firewall.sh` pins and SHA-256 verifies the upstream
 OpenSnitch 1.8.0 RPM before extraction. It installs `libnetfilter_queue` and
 `nftables` explicitly; extraction neither resolves dependencies nor registers
-the daemon in the RPM database. The default user bridge and both GUI profiles remain per-user installs. The system profile (the Containerfile default) adds a pinned native bridge and immutable source/toolchain/license provenance. It separately compiles the reviewed upstream OpenSnitch a1353848 (1.9.0; legacy keeps the 1.8.0 RPM) plus a downstream queue-lifetime/NFT-ownership repair, retaining module locks, generated protocol hashes, Go/protoc/RPM inventory and license payloads. Legacy builds retain the RPM binary and do not compile either native component; they do compile the per-kernel eBPF modules from OpenSnitch v1.8.0 (b404c4c6, the RPM release's commit).
+the daemon in the RPM database. The package supplies the service and support
+files. The build replaces its daemon and eBPF objects with the verified
+OpenSnitch a1353848 build (1.9.0) and downstream queue-lifetime/NFT-ownership
+repair. The system profile ships the pinned native bridge and immutable
+build provenance. The GUI remains a per-user install.
 
 October 4 VM tests used Snitchwatch `1def745`. October 5 follow-up used base
 `2690109` plus reviewed uncommitted changes, source snapshot `851f3a`. Its clean
@@ -61,15 +65,15 @@ Re-pin `EXPECTED_PINS_SHA256` in the respective bridge
 `snitchwatch-system-verify.py` or daemon `snitchwatch-system-daemon-verify.py`
 whenever its pins manifest changes, and rerun relevant tests.
 
-eBPF module toolchain (Track A, system and legacy profiles; legacy also fetches the one pinned OpenSnitch v1.8.0 commit from GitHub in `ebpf-legacy-prep`): six signed Koji RPMs from srpm
+eBPF module toolchain (Track A for the system profile): six signed Koji RPMs from srpm
 `llvm21` 21.1.8-10.fc45 (clang21, clang21-libs, clang21-resource-filesystem,
-llvm21, llvm21-libs, llvm21-filesystem) plus the per-profile OpenSnitch commit
+llvm21, llvm21-libs, llvm21-filesystem) plus the pinned OpenSnitch commit
 and `ebpf_prog` tree sha256 in `build_files/firewall/snitchwatch-system-ebpf-pins.json`;
 `make` and the remaining libraries are live. Headers are BASE_IMAGE's own
 `kernel-devel` (digest-pinned base), never Fedora's. Move
 `EXPECTED_EBPF_PINS_SHA256` in `snitchwatch-system-ebpf.py` with that file; the
 system commit must equal the daemon `sourceCommit` and the bridge `submoduleCommit`
-(`tests/test-snitchwatch-ebpf.py`, `tests/test-snitchwatch-ebpf-legacy.py`).
+(`tests/test-snitchwatch-ebpf.py`).
 
 The r15 bridge candidate source is pinned at
 `bfc76e6607574b354e1d3b1494798e7ea78d1685` (tree

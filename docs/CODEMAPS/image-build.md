@@ -180,6 +180,10 @@ verified binary/licenses and stages system units from that same source; its
 separate installed-overlay manifest hashes immutable files and records their
 identity. No legacy release-install/global-user-enable script runs.
 
+The bridge and GUI source pin is Snitchwatch `b69e0429d675e93cb49ec422d57ba962a2c47325`.
+It includes Host Firewall controls and history schema v5. The system Flatpak manifest
+permits D-Bus calls to firewalld for Host Firewall.
+
 The system candidate also builds the pinned OpenSnitch source (upstream a1353848,
 version 1.9.0, `daemonSource` in the policy, which must equal the bridge pins'
 `submoduleCommit`) with its reviewed downstream repair, rebased onto a1353848.

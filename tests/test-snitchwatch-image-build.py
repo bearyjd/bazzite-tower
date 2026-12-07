@@ -439,16 +439,19 @@ class ImageBuildContracts(unittest.TestCase):
     SCANNER_SOURCES = tuple(sorted(
         ['crates/scanner-broker/' + n for n in ('Cargo.toml', 'src/lib.rs', 'src/main.rs')]
         + ['crates/scanner-privileged/' + n for n in (
-            'Cargo.toml', 'src/checks/kargs.rs', 'src/checks/lockdown.rs', 'src/checks/mod.rs', 'src/checks/modules.rs',
-            'src/checks/rootkit.rs', 'src/command.rs', 'src/command/tests/exit_tests.rs', 'src/containment.rs',
+            'Cargo.toml', 'src/checks/base_tree.rs', 'src/checks/file_drift.rs', 'src/checks/kargs.rs',
+            'src/checks/lockdown.rs', 'src/checks/mod.rs', 'src/checks/modules.rs', 'src/checks/rootkit.rs',
+            'src/command.rs', 'src/command/tests/exit_tests.rs', 'src/command/tests/ostree_exit_tests.rs',
+            'src/command/tests/verify_exit_tests.rs', 'src/containment.rs',
             'src/containment/subtree.rs', 'src/containment/subtree/tests.rs', 'src/containment/subtree/tests/sweep_tests.rs',
             'src/containment/test_fixtures/forked_tree.rs', 'src/containment/test_fixtures/marked_sleeps.rs', 'src/containment/test_fixtures/mod.rs', 'src/containment/test_fixtures/reaped.rs', 'src/containment/test_fixtures/scanner_fixture.rs', 'src/containment/test_fixtures/signal.rs', 'src/containment/test_fixtures/signal/tests.rs',
             'src/error.rs', 'src/facts.rs', 'src/lib.rs', 'src/main.rs',
-            'src/model.rs', 'src/scan.rs', 'src/store.rs', 'tests/end_to_end.rs')]))
+            'src/model.rs', 'src/scan.rs', 'src/store.rs', 'tests/end_to_end.rs',
+            'tests/fixtures/report.json', 'tests/no_persistent_service.rs', 'tests/report_contract.rs')]))
 
     def test_every_built_scanner_source_file_is_hash_pinned(self):
         pinned = sorted(name for name in self.pins['sourceFiles'] if name.startswith('crates/scanner-'))
-        self.assertEqual(len(self.SCANNER_SOURCES), 30)
+        self.assertEqual(len(self.SCANNER_SOURCES), 37)
         self.assertEqual(pinned, list(self.SCANNER_SOURCES))
         for name in pinned:
             self.assertRegex(self.pins['sourceFiles'][name], '^[0-9a-f]{64}$')

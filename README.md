@@ -357,8 +357,9 @@ upgrades retain the policy in `/etc`.
 ## Tags
 
 The `Containerfile` builds two profiles, `system` and `none`. The frozen legacy
-image remains available on `:stable`. `.github/base-refresh-policy.json` freezes the product source at
-`6561f5d301a3c55c7ff76fd9ef358cf285a20a3f`.
+image remains available on `:stable`. `.github/base-refresh-policy.json` selects
+the accepted product source at
+`cb20013bc785180d739d830ac73ce94c6b226943`.
 
 Historically, the r16.1 policy transition merged only after protected
 fixed-digest promotion and independent destination signature/SPDX checks. Host

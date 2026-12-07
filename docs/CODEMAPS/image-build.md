@@ -7,7 +7,7 @@
 ## Accepted products and upstream base refresh
 
 `.github/base-refresh-policy.json` pins both accepted product profiles to
-`6561f5d301a3c55c7ff76fd9ef358cf285a20a3f`. The scheduled system refresh publishes
+`cb20013bc785180d739d830ac73ce94c6b226943`. The scheduled system refresh publishes
 `:snitchwatch-system`. Only the owner’s reviewed dispatch with `publish_latest=true`
 can publish the `none` profile as `:latest`. Legacy `:stable` stays frozen. Historically, the r16.1 policy transition followed protected
 promotion and independent destination signature/SPDX checks. Host runtime
@@ -180,6 +180,10 @@ verified binary/licenses and stages system units from that same source; its
 separate installed-overlay manifest hashes immutable files and records their
 identity. No legacy release-install/global-user-enable script runs.
 
+The bridge and GUI source pin is Snitchwatch `b69e0429d675e93cb49ec422d57ba962a2c47325`.
+It includes Host Firewall controls and history schema v5. The system Flatpak manifest
+permits D-Bus calls to firewalld for Host Firewall.
+
 The system candidate also builds the pinned OpenSnitch source (upstream a1353848,
 version 1.9.0, `daemonSource` in the policy, which must equal the bridge pins'
 `submoduleCommit`) with its reviewed downstream repair, rebased onto a1353848.
@@ -233,10 +237,12 @@ before tmpfiles and socket startup. Existing live bootc `/etc` drift is a
 migration decision, not an implicit policy overwrite. Migration retains allow;
 system readiness rejects an explicit local deny override as policy drift.
 
-r16.2 preparation keeps the bridge pin at Snitchwatch 5860dcd (AI cache export and
-the upstream Deep Scan host scanner). `snitchwatch-system-scanner-build.py` archives the
+r16.2 preparation used Snitchwatch `5860dcd` for AI cache export and the
+upstream Deep Scan host scanner.
+
+`snitchwatch-system-scanner-build.py` archives the
 verified source into a separate build copy (no tower patch is applied),
-verifies every file of the two built crates (18: `scanner-privileged` 15, `scanner-broker` 3) against the pinned `sourceFiles`
+verifies every file of the two built crates (37: `scanner-privileged` 34, `scanner-broker` 3) against the pinned `sourceFiles`
 (unpinned, missing or changed files are refused; the verifier requires the pinned set to equal its allowlist), and
 performs two locked offline release builds with separate target directories.
 It requires byte-identical scanner/broker binaries, resolved ELF dependencies,

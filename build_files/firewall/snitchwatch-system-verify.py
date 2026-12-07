@@ -10,7 +10,7 @@ import sys
 
 MANIFEST = '/usr/share/snitchwatch/system-bridge-manifest.json'
 PINS = '/usr/share/snitchwatch/build-pins.json'
-EXPECTED_PINS_SHA256 = 'f52a8fa4ccf5d73f103226826cb404edb45b2f0fca40467ef6386942540ec665'
+EXPECTED_PINS_SHA256 = '65a68a6bbb1264434137868711fe12d88809bdeda35e23b350536f37616f12d8'
 BINARY = '/usr/bin/snitchwatch-bridge-cli'
 PROFILE = '/usr/share/bazzite-tower/snitchwatch-bridge-profile'
 CONFIG = '/usr/share/bazzite-tower/opensnitchd-system-bridge-config.json'
@@ -76,6 +76,8 @@ SCANNER_SOURCE_ALLOWLIST = frozenset({
     'crates/scanner-broker/src/lib.rs',
     'crates/scanner-broker/src/main.rs',
     'crates/scanner-privileged/Cargo.toml',
+    'crates/scanner-privileged/src/checks/base_tree.rs',
+    'crates/scanner-privileged/src/checks/file_drift.rs',
     'crates/scanner-privileged/src/checks/kargs.rs',
     'crates/scanner-privileged/src/checks/lockdown.rs',
     'crates/scanner-privileged/src/checks/mod.rs',
@@ -83,6 +85,8 @@ SCANNER_SOURCE_ALLOWLIST = frozenset({
     'crates/scanner-privileged/src/checks/rootkit.rs',
     'crates/scanner-privileged/src/command.rs',
     'crates/scanner-privileged/src/command/tests/exit_tests.rs',
+    'crates/scanner-privileged/src/command/tests/ostree_exit_tests.rs',
+    'crates/scanner-privileged/src/command/tests/verify_exit_tests.rs',
     'crates/scanner-privileged/src/containment.rs',
     'crates/scanner-privileged/src/containment/subtree.rs',
     'crates/scanner-privileged/src/containment/subtree/tests.rs',
@@ -102,6 +106,9 @@ SCANNER_SOURCE_ALLOWLIST = frozenset({
     'crates/scanner-privileged/src/scan.rs',
     'crates/scanner-privileged/src/store.rs',
     'crates/scanner-privileged/tests/end_to_end.rs',
+    'crates/scanner-privileged/tests/fixtures/report.json',
+    'crates/scanner-privileged/tests/no_persistent_service.rs',
+    'crates/scanner-privileged/tests/report_contract.rs',
 })
 SCANNER_ACTIVATION_NAMES = ('snitchwatch-scanner-privileged', 'snitchwatch-scanner-broker')
 SCANNER_SESSION_ACTIVATION = 'usr/share/dbus-1/services/org.snitchwatch.Scanner.service'

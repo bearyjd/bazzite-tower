@@ -42,7 +42,7 @@ always holds for independently reviewed recovery (the one-time run2 recovery and
 `bootstrap_failure` were removed with the legacy profile). It reads
 `.github/base-refresh-policy.json`: `system` maps to `:snitchwatch-system` and
 `none` maps to `:latest`. Both use the reviewed source
-`6561f5d301a3c55c7ff76fd9ef358cf285a20a3f`. Policy allows removing the reviewed
+`cb20013bc785180d739d830ac73ce94c6b226943`. Policy allows removing the reviewed
 `none` bootstrap entry after cutover. Once removed, a legacy baseline is refused. Source SHA/tree/cleanliness and profile contracts
 are checked before the build; independent validation checks image/RPM/SPDX
 identity and actual Bazzite/kernel floors (`45.20261105` /

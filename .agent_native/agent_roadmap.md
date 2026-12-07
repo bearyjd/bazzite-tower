@@ -13,9 +13,8 @@ Ranked by **Human-Attention-Saved per Unit of Effort** (highest first).
 
 **Status (2026-12-07 UTC): items 1–9 are resolved or closed. Item 10's legacy
 build retirement and replacement `none` profile are merged. The first
-`:latest` publication of `none` remains pending. Item 11's daemon split is merged
-and verified in PR CI. Publishing it still requires the policy repin and a
-successful refresh. Item 12 remains open. See [published checkpoints](../CHANGELOG.md).**
+`:latest` publication of `none` remains pending. Item 11's daemon split shipped
+in the December 7 system refresh. Item 12 remains open. See [published checkpoints](../CHANGELOG.md).**
 
 Two lessons from the completed items still apply:
 
@@ -355,15 +354,13 @@ removal, repin through a policy PR and restore the required contexts.
 
 ---
 
-## 11. Split the daemon patch into runtime and test-only patches — SOURCE COMPLETE, PUBLICATION PENDING
+## 11. Split the daemon patch into runtime and test-only patches — PUBLISHED
 
 [#317](https://github.com/bearyjd/bazzite-tower/pull/317) merged the split. The
 production patch covers 31 files and the test patch covers 32. The PR passed
 the OpenSnitch Go/C race gate and image verification, including boot. The
-accepted publication source still uses the combined patch. The next step is
-a separately reviewed policy repin and a successful system refresh. There is no
-direct comparison of the installed binary against the previous public image
-recorded here.
+reviewed policy accepted the split runtime patch, and the signed system image
+was published in the [December 7 refresh](https://github.com/bearyjd/bazzite-tower/actions/runs/47762732285).
 
 ### Original item 11 plan and source verification (historical)
 

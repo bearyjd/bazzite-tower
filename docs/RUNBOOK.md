@@ -549,12 +549,11 @@ valid marker, as drift. Not yet exercised on real hardware/systemd.
 
 ### Current Snitchwatch source and GUI
 
-The [latest verified public system image](https://github.com/bearyjd/bazzite-tower/actions/runs/47673086299)
-was built from Tower source `029240ff` with Snitchwatch `7c29f7ea`. It includes
-Deep Scan. Host Firewall and history schema v5 are pending in the
-[`b69e0429` source pin PR](https://github.com/bearyjd/bazzite-tower/pull/318).
-The newer scanner source includes base-tree and file-drift checks. The source
-pin takes effect on the registry image after policy acceptance and publication.
+The [December 7 system image](../CHANGELOG.md#2026-12-07--history-control-and-scanner-checks)
+was built from Tower source `cb20013` with Snitchwatch `b69e0429`.
+It includes the base-tree and file-drift Deep Scan checks, authenticated
+history preview, clear and delete, and history schema v5. Older Snitchwatch
+builds refuse v5 history databases.
 Install a compatible per-user system Flatpak built with the Host Firewall page
 to use it. The GUI negotiates bridge capabilities separately from firewalld.
 

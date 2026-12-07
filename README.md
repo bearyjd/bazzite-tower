@@ -117,10 +117,9 @@ retain Bazzite’s enabled firewalld service. The `none` profile is built
 and verified by the PR job `Verify image (latest-stable)`. The reviewed refresh dispatch
 can publish it as `:latest`. The system profile installs
 the pinned native bridge version 0.1.1, system socket/service units and immutable provenance.
-The latest verified public system image uses Snitchwatch `7c29f7ea`.
-The pending [source pin PR #318](https://github.com/bearyjd/bazzite-tower/pull/318)
-selects `b69e0429` for the next system image. The newer history controls need
-the updated bridge. Host Firewall is implemented in the newer GUI source and
+The [December 7 system image](CHANGELOG.md#2026-12-07--history-control-and-scanner-checks)
+uses Snitchwatch `b69e0429` with history schema v5, authenticated history
+preview, clear and delete, and new scanner checks. Host Firewall is implemented in the newer GUI source and
 requires a separately built and installed system-profile Flatpak. The published
 r16.2 Flatpak predates Host Firewall.
 Tower also builds OpenSnitch 1.9.0 (upstream a1353848, matched per-kernel eBPF modules built from the same commit) from the reviewed upstream pin plus the downstream

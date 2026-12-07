@@ -11,19 +11,26 @@ r16.1 are historical names used in the project documentation.
   Bazzite's firewalld and omits OpenSnitch and Snitchwatch. No successful
   `publish-none` run has been recorded. `:stable` remains frozen.
   [Source](https://github.com/bearyjd/bazzite-tower/pull/311) · [Publisher](https://github.com/bearyjd/bazzite-tower/pull/313) · [Legacy retirement](https://github.com/bearyjd/bazzite-tower/pull/314)
-- The daemon patch split is merged and verified in PR CI. The image stages the
-  31-file runtime patch, and the separate 32-file patch feeds the Go/C test gate.
-  Publication requires the follow-up policy repin and a successful refresh.
-  [Daemon split](https://github.com/bearyjd/bazzite-tower/pull/317)
-- The Snitchwatch source pin `b69e0429` adds Host Firewall, history schema v5,
-  preview ownership and other history control fixes, and scanner file-drift
-  checks. The current verified public system image uses the older bridge pin
-  `7c29f7ea`. Host Firewall is implemented in the newer GUI source and requires
-  a separately built and installed system Flatpak. The published r16.2 Flatpak
-  predates Host Firewall.
-  [Source pin](https://github.com/bearyjd/bazzite-tower/pull/318)
 
-## 2026-12-06 · Latest verified system image
+## 2026-12-07 · History control and scanner checks
+
+- `:snitchwatch-system` published from Tower `cb20013` and Snitchwatch
+  `b69e0429`, on Bazzite `45.20261207` with kernel `7.3.6-ogc4.1.fc45`.
+  The verified image digest is
+  `sha256:3f021123099fb36386b376b09edfefdd98a1ff7fcc3af7693fb5b19a89401d39`.
+  The repository-key signature and GitHub build provenance passed verification.
+  `:latest` stayed at its existing digest. [Publication](https://github.com/bearyjd/bazzite-tower/actions/runs/47762732285) · [Accepted policy](https://github.com/bearyjd/bazzite-tower/pull/319)
+- The bridge adds schema v5, authenticated history preview, clear and delete,
+  and connection-owned confirmation tokens. Older Snitchwatch builds refuse
+  v5 history databases. Deep Scan checks base-tree and file drift.
+  [Source pin](https://github.com/bearyjd/bazzite-tower/pull/318)
+- The image carries the 31-file OpenSnitch runtime patch. The separate
+  32-file test patch feeds the Go and C CI gate. [Daemon split](https://github.com/bearyjd/bazzite-tower/pull/317)
+- Host Firewall is available in the pinned Kirigami source. It needs a
+  separately built and installed system Flatpak. The published r16.2 Flatpak
+  predates Host Firewall. [Host Firewall](https://github.com/bearyjd/snitchwatch/pull/452)
+
+## 2026-12-06 · System base refresh
 
 - `:snitchwatch-system` published from Tower source `029240ff` with Snitchwatch
   `7c29f7ea`. Image digest

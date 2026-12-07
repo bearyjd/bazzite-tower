@@ -553,9 +553,10 @@ The [latest verified public system image](https://github.com/bearyjd/bazzite-tow
 was built from Tower source `029240ff` with Snitchwatch `7c29f7ea`. It includes
 Deep Scan. Host Firewall and history schema v5 are pending in the
 [`b69e0429` source pin PR](https://github.com/bearyjd/bazzite-tower/pull/318).
-The newer scanner source includes base-tree and file-drift checks. A source pin
-alone does not update the registry image or anyone's GUI. The GUI is a separate
-per-user system Flatpak and must match the selected image's source.
+The newer scanner source includes base-tree and file-drift checks. The source
+pin takes effect on the registry image after policy acceptance and publication.
+Install a compatible per-user system Flatpak built with the Host Firewall page
+to use it. The GUI negotiates bridge capabilities separately from firewalld.
 
 With the updated GUI, opening Host Firewall shows the live firewalld settings.
 Loading Saved settings is an explicit action and may ask for administrator

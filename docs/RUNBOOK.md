@@ -410,7 +410,10 @@ then update `EXPECTED_PINS_SHA256` in the corresponding
 `snitchwatch-system-verify.py` or `snitchwatch-system-daemon-verify.py` and rerun
 the relevant toolchain and verifier tests.
 
-A daemon patch change lands in two PRs.
+The daemon factory applies the 31-file runtime patch under `build_files/firewall/`.
+The Go/C gate applies the separately pinned 32-file test patch under `tests/`
+and rechecks both sets of post-apply hashes. A test-only edit updates only the
+test patch and its pins. A runtime patch change lands in two PRs.
 
 1. The patch PR updates `patchSha256` and every `patchedFiles` hash in the daemon
    pins, `EXPECTED_PINS_SHA256` in `snitchwatch-system-daemon-verify.py` and the

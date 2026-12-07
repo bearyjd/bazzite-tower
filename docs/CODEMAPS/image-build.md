@@ -186,7 +186,7 @@ version 1.9.0, `daemonSource` in the policy, which must equal the bridge pins'
 It ships `allow`/`ebpf` with `Ebpf.ModulesPath` `/usr/lib/opensnitchd/ebpf`. Its BPF objects are compiled at image
 build from the same a1353848 commit against BASE_IMAGE's kernel-devel (Track A
 stages above; the RPM's v1.8.0 objects are overwritten); loading is
-runtime-unverified until owner gates A and C (`bazzite-tower-opensnitch-ebpf-check --runtime` decides on the host). The same single patch (63 files) carries UI client locking fixes (`client`, `con`, the notifications stream and `isPolling` are read once under the lock and written only under it; still unlocked: `reloadConfiguration`'s default-action writes and its `c.config` reads and `Server.Address` write, and the `socketPath` log reads and the dial closure's `unixSockPrefix` read; `ping` and `Notifications(ctx)` still hold the lock across their RPCs) and CPU fixes:
+runtime-unverified until owner gates A and C (`bazzite-tower-opensnitch-ebpf-check --runtime` decides on the host). The shipped runtime patch (31 files) carries UI client locking fixes (`client`, `con`, the notifications stream and `isPolling` are read once under the lock and written only under it; still unlocked: `reloadConfiguration`'s default-action writes and its `c.config` reads and `Server.Address` write, and the `socketPath` log reads and the dial closure's `unixSockPrefix` read; `ping` and `Notifications(ctx)` still hold the lock across their RPCs) and CPU fixes:
 one process build per exec (ancestry is upstream's full walk), an exact
 sock_diag lookup for connected TCP with the dump as fallback, names-only
 `/proc/<pid>/fd` listing (the `/proc` pid order is upstream's), and GOMAXPROCS 4 unless `GOMAXPROCS` is set (`-workers` stays 16,

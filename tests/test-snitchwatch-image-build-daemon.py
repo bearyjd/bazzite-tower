@@ -86,7 +86,38 @@ class DaemonBuildContracts(unittest.TestCase):
         self.assertEqual(sha(pins_bytes), real['EXPECTED_PINS_SHA256'])
         pins = json.loads(pins_bytes)
         self.assertEqual(sha((FACTORY / 'snitchwatch-system-daemon-shutdown.patch').read_bytes()), pins['patchSha256'])
-        self.assertEqual(len(pins['patchedFiles']), 63)
+        self.assertEqual(len(pins['patchedFiles']), 31)
+
+    def test_separate_test_patch_pins(self):
+        helper = runpy.run_path(str(ROOT / 'tests/snitchwatch-system-daemon-test-pins.py'))
+        combined_pins = helper['combined_pins']
+        runtime = json.loads((FACTORY / 'snitchwatch-system-daemon-pins.json').read_bytes())
+        test_inputs = ROOT / 'tests/snitchwatch-system-daemon-test-pins.json'
+        tests = json.loads(test_inputs.read_bytes())
+        patch = ROOT / 'tests/snitchwatch-system-daemon-tests.patch'
+
+        combined = combined_pins(runtime, tests, patch)
+        self.assertEqual(len(tests['patchedFiles']), 32)
+        self.assertEqual(len(combined['patchedFiles']), 63)
+        self.assertEqual(combined['patchSha256'], runtime['patchSha256'])
+
+        wrong_patch = Path(self.tmp.name) / 'wrong.patch'
+        wrong_patch.write_bytes(patch.read_bytes() + b'\n')
+        with self.assertRaisesRegex(ValueError, 'differs from independent review'):
+            combined_pins(runtime, tests, wrong_patch)
+
+        forged_runtime = {**runtime, 'patchedFiles': {**runtime['patchedFiles'], **tests['patchedFiles']}}
+        with self.assertRaisesRegex(ValueError, 'overlap runtime pins'):
+            combined_pins(forged_runtime, tests, patch)
+
+        forged_test = {**tests, 'patchedFiles': {'daemon/production.go': '0' * 64}}
+        with self.assertRaisesRegex(ValueError, 'invalid daemon test path'):
+            combined_pins(runtime, forged_test, patch)
+
+        missing_path = dict(tests['patchedFiles'])
+        missing_path.pop(next(iter(missing_path)))
+        with self.assertRaisesRegex(ValueError, 'paths differ from test-only pins'):
+            combined_pins(runtime, {**tests, 'patchedFiles': missing_path}, patch)
 
     def test_valid_complete_readonly_default_check(self):
         before = {str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()}

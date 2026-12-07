@@ -410,7 +410,9 @@ then update `EXPECTED_PINS_SHA256` in the corresponding
 `snitchwatch-system-verify.py` or `snitchwatch-system-daemon-verify.py` and rerun
 the relevant toolchain and verifier tests.
 
-The current source splits the patch into 31 runtime files and a separate test patch (#317). The last verified published image predates the split. The daemon factory applies the runtime patch under `build_files/firewall/`.
+The [December 7 system image](../CHANGELOG.md#2026-12-07--history-control-and-scanner-checks)
+uses the split from #317. The daemon factory applies the 31-file runtime patch
+under `build_files/firewall/`.
 The Go/C gate applies the separately pinned 32-file test patch under `tests/`
 and rechecks both sets of post-apply hashes. A test-only edit updates only the
 test patch and its pins. A runtime patch change lands in two PRs.

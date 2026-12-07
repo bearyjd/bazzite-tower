@@ -159,7 +159,9 @@ Never force-push (including `--force-with-lease`); to update a branch, merge mai
 2. **Pin**: tower PR updates `build_files/firewall/snitchwatch-system-pins.json`
    (`sourceCommit`, `sourceTree`; every `sourceFiles` hash re-checked) and
    `EXPECTED_PINS_SHA256` in `snitchwatch-system-verify.py`, plus doc mentions.
-   Gates, review, merge.
+   Keep the existing refresh policy in place through this PR. The `pins`
+   helper also calculates `nativeSource`, which belongs in the policy PR with
+   the new accepted Tower commit. Gates, review, merge.
 3. **Retired (2026-11-27)**: GUI candidate, candidate identity, control commit,
    arm-and-fire, record and promoter PR/dispatch (formerly `r13-candidate.yml`,
    `release.yml` and `docs/r13-publication.md`) no longer exist. After step 2,

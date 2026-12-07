@@ -76,6 +76,8 @@ SCANNER_SOURCE_ALLOWLIST = frozenset({
     'crates/scanner-broker/src/lib.rs',
     'crates/scanner-broker/src/main.rs',
     'crates/scanner-privileged/Cargo.toml',
+    'crates/scanner-privileged/src/checks/base_tree.rs',
+    'crates/scanner-privileged/src/checks/file_drift.rs',
     'crates/scanner-privileged/src/checks/kargs.rs',
     'crates/scanner-privileged/src/checks/lockdown.rs',
     'crates/scanner-privileged/src/checks/mod.rs',
@@ -83,6 +85,8 @@ SCANNER_SOURCE_ALLOWLIST = frozenset({
     'crates/scanner-privileged/src/checks/rootkit.rs',
     'crates/scanner-privileged/src/command.rs',
     'crates/scanner-privileged/src/command/tests/exit_tests.rs',
+    'crates/scanner-privileged/src/command/tests/ostree_exit_tests.rs',
+    'crates/scanner-privileged/src/command/tests/verify_exit_tests.rs',
     'crates/scanner-privileged/src/containment.rs',
     'crates/scanner-privileged/src/containment/subtree.rs',
     'crates/scanner-privileged/src/containment/subtree/tests.rs',
@@ -102,6 +106,9 @@ SCANNER_SOURCE_ALLOWLIST = frozenset({
     'crates/scanner-privileged/src/scan.rs',
     'crates/scanner-privileged/src/store.rs',
     'crates/scanner-privileged/tests/end_to_end.rs',
+    'crates/scanner-privileged/tests/fixtures/report.json',
+    'crates/scanner-privileged/tests/no_persistent_service.rs',
+    'crates/scanner-privileged/tests/report_contract.rs',
 })
 SCANNER_ACTIVATION_NAMES = ('snitchwatch-scanner-privileged', 'snitchwatch-scanner-broker')
 SCANNER_SESSION_ACTIVATION = 'usr/share/dbus-1/services/org.snitchwatch.Scanner.service'

@@ -295,7 +295,7 @@ jobs:
       run: python3 control/ci/base-refresh.py trust --control control --data "$TRUST"
     - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       with:
-        cosign-release: v2.6.5
+        cosign-release: v2.6.6
     - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
       with:
         registry: ghcr.io
@@ -592,7 +592,7 @@ jobs:
       run: python3 control/ci/base-refresh.py trust --control control --data "$TRUST"
     - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       with:
-        cosign-release: v2.6.5
+        cosign-release: v2.6.6
     - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
       with:
         registry: ghcr.io

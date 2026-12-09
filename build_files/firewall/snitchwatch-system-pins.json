@@ -32,9 +32,9 @@
   },
   "rustVersion": "1.100.0",
   "schemaVersion": 1,
-  "sourceCommit": "b69e0429d675e93cb49ec422d57ba962a2c47325",
+  "sourceCommit": "468425c15ea93bc721211a8b7e902c0207959a8b",
   "sourceFiles": {
-    "Cargo.lock": "c096282ad11f9a8f0b1d12277edcd9a735c4f2eaa49a382dbf1f6909bda7bd38",
+    "Cargo.lock": "e253023566325c3278398080870fa11e5528935eae5ebf9bfd377ce248aad356",
     "Cargo.toml": "dc03508ffa0cfdae1e94b522815c4cfd34bfa68850fa646d479884beba3f80e1",
     "crates/scanner-broker/Cargo.toml": "c6cd8e929a1213d8ff100c47b693c76e8c75783f7d2e3b4760cdac20d3027468",
     "crates/scanner-broker/src/lib.rs": "c2df2e31fecb82545a5c95e5530d63445638bcb3f252b9192872cadb4fee7a30",
@@ -98,7 +98,7 @@
     "packaging/system/stage.sh": "64327742d69caf99ce63baae6503d3a5a5ce4c1f4c54ad4f425191b0fc44d328"
   },
   "sourceRepository": "https://github.com/bearyjd/snitchwatch.git",
-  "sourceTree": "ea13034785fb29716abb4e9151f4973729a0b56e",
+  "sourceTree": "dc7912e56cc0f5a1691947e3c9193ac521b90d63",
   "submoduleCommit": "a1353848ba1b660320e90cefea782c3fba272c00",
   "toolchainRpms": [
     {

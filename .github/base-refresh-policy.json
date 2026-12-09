@@ -7,9 +7,9 @@
   "upstreamTag": "stable",
   "minimumBaseVersion": "45.20261105",
   "minimumKernel": "7.2.15-ogc1.1.fc45",
-  "sourceCommit": "cb20013bc785180d739d830ac73ce94c6b226943",
-  "sourceTree": "b72a6a5d72ff03272621561d8d4998d54953e346",
-  "sourceCreated": "2026-12-07T05:02:59Z",
+  "sourceCommit": "452673cdac67f3269ca26206cb63a2dec3d58e0d",
+  "sourceTree": "043c5823a20f714253f90b8f0d35cc722455fd74",
+  "sourceCreated": "2026-12-09T04:55:23Z",
   "profiles": {
     "none": {
       "imageTag": "latest",
@@ -35,8 +35,8 @@
     }
   },
   "nativeSource": {
-    "commit": "b69e0429d675e93cb49ec422d57ba962a2c47325",
-    "tree": "ea13034785fb29716abb4e9151f4973729a0b56e",
+    "commit": "468425c15ea93bc721211a8b7e902c0207959a8b",
+    "tree": "dc7912e56cc0f5a1691947e3c9193ac521b90d63",
     "submoduleCommit": "a1353848ba1b660320e90cefea782c3fba272c00"
   },
   "daemonSource": {

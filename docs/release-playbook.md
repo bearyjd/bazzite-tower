@@ -168,33 +168,38 @@ Never force-push (including `--force-with-lease`); to update a branch, merge mai
    continue with the policy repin described under "Base refresh versus feature
    acceptance".
 
-## Owner runtime acceptance (laptop) - Retired (historical)
+## Owner runtime acceptance (laptop)
 
-The candidate package named below is no longer produced; kept as a record of the
-method.
+Optional: not a gate before a policy repin (owner decision 2026-11-27). Use it to
+confirm what base-refresh published. The `r13-candidate` registry package is
+retired; the image is `ghcr.io/bearyjd/bazzite-tower:snitchwatch-system`
+(accepted source: r17 bridge, policy PR #322).
 
-The host policy (`default: reject`) does not list the candidate registry, and
-`bootc switch` without `--enforce-container-sigpolicy` does not apply it. So the
-owner verifies the signature with cosign first, and only after it passes switches
-by that exact digest (the digest binds the content to what was verified):
+Find the digest from the latest successful `base-refresh` run (`publish-system`
+job summary) or with `skopeo inspect docker://ghcr.io/bearyjd/bazzite-tower:snitchwatch-system`.
+Verify the signature with cosign, then switch by that exact digest with the
+signature policy enforced (the digest binds the content to what was verified):
 
 ```
 cosign verify --key /etc/pki/containers/bazzite-tower-cosign.pub \
-  ghcr.io/bearyjd/bazzite-tower-r13-candidate@<digest> >/dev/null && echo SIGNATURE OK
-sudo bootc switch ghcr.io/bearyjd/bazzite-tower-r13-candidate@<digest>
+  ghcr.io/bearyjd/bazzite-tower@<digest> >/dev/null && echo SIGNATURE OK
+sudo bootc switch --enforce-container-sigpolicy ghcr.io/bearyjd/bazzite-tower@<digest>
 sudo reboot
 ```
 
-The switch may already be staged (pending deployment) by the time a session
-starts; check `bootc status` before asking the owner to repeat it. Then only the
-reboot is left.
+A plain `sudo bootc upgrade` on the tracked `:snitchwatch-system` tag pulls the
+same image. The switch may already be staged (pending deployment) by the time a
+session starts; check `sudo bootc status` (needs root) before asking the owner to
+repeat it. Then only the reboot is left.
 
-Checks after boot: `bootc status --booted` shows the digest; `systemctl status
-opensnitch.service snitchwatch-system-bridge.service` active (the unit is
-`opensnitch`, not `opensnitchd`); the GUI features in the release work (tree, rule
-button, `app:`/`country:` filters, side panel, map); web, DNS and Tailscale work.
-Failure: `sudo bootc rollback && sudo reboot`, then report what broke. After promotion: `sudo bootc switch --enforce-container-sigpolicy
-ghcr.io/bearyjd/bazzite-tower:snitchwatch-system` (same digest, nothing to download).
+Checks after boot: `sudo bootc status --booted` shows the digest (it needs root);
+`sudo scripts/tower-diagnostic.sh` shows no new regressions against the health
+checks in `docs/RUNBOOK.md` (SOF `FW error 9` count 0, MCE/i915/SMART no worse
+than before the switch); `systemctl status opensnitch.service snitchwatch-system-bridge.service`
+active (the unit is `opensnitch`, not `opensnitchd`); the GUI features in the
+release work (tree, rule button, `app:`/`country:` filters, side panel, map);
+web, DNS and Tailscale work.
+Failure: `sudo bootc rollback && sudo reboot`, then report what broke.
 
 ## Firewall defaults and owner checks
 

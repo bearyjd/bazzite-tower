@@ -93,7 +93,8 @@ base defaults is installed or meaningful. `bazzite-tower-health` always exits 0
 (`system_files/usr/libexec/bazzite-tower-health`), so it is a report, not a gate.
 
 **What it can and cannot catch.** By design (judgment, not verified on this host), greenboot gates *boot success*. It does **not** catch an s2idle
-resume regression, the main kernel risk on this machine
+resume regression, historically the main kernel risk on this machine (fixed as of kernel 7.3.6,
+owner-confirmed 2026-12-10, but a new kernel can regress)
 ([i915 resume](research/i915-mtl-resume-2026-06-20.md)); that only shows after a suspend. After a
 new deployment boots, test resume by hand (see "Testing suspend/resume" under Health checks).
 
@@ -1372,6 +1373,11 @@ firmware reloaded on both GPU tiles (HuC shown on GT1), no `cx0`/`pll` or other 
 resume regression (`docs/research/i915-mtl-resume-2026-06-20.md`) did not recur in this
 short test. **Not verified:** a longer or real lid/power-button suspend, and Wi-Fi,
 Bluetooth, audio and GPU behavior after wake.
+
+**Resume confirmed fixed (2026-12-10):** the owner reports that resume works on kernel
+7.3.6-ogc4.1.fc45 (owner report; no log excerpt captured). The i915 resume regression is treated as
+resolved on this machine. The boot-time `GSC proxy ... didn't bind` and `DSB 0 poll error`
+lines remain cosmetic noise, unrelated to resume.
 
 ## SELinux labels: boot.log
 

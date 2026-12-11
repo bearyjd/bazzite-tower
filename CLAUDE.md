@@ -153,8 +153,8 @@ APST workaround, the base-image kernel pin in `Containerfile`) encodes
 **hardware facts verified on that specific box**, not general Fedora/Bazzite
 best practice. Examples already documented: Meteor Lake CPU cache MCEs,
 Realtek ALC287 + TI TAS2781 side-codec, Samsung 990 EVO Plus NVMe APST
-quirk, and a specific i915 kernel regression window (see
-`docs/research/i915-mtl-resume-2026-06-20.md`).
+quirk, and a specific i915 kernel regression window (fixed as of kernel 7.3.6, owner-confirmed
+2026-12-10; see `docs/research/i915-mtl-resume-2026-06-20.md`).
 
 **Rule:** never change a hardware-tuning value (a `kargs.d/*.toml` fragment,
 the RAS/thermal/audio sections of `build.sh`, or a "verified" fact in

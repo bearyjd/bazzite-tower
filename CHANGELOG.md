@@ -19,8 +19,9 @@ r16.1 are historical names used in the project documentation.
   Connection History desktop page. The dispatch ran at Tower `9dc29ed`; a later
   scheduled refresh of the same source published digest
   `sha256:6e7d7621c523047983c607c75dd7ce30fc5ad49f2d27b4dc2a26072894eef4a9`,
-  the digest the owner booted. Signature and provenance were not re-verified
-  for this entry. [Dispatch](https://github.com/bearyjd/bazzite-tower/actions/runs/48234737154) · [Refresh](https://github.com/bearyjd/bazzite-tower/actions/runs/48421293576) · [Source pin](https://github.com/bearyjd/bazzite-tower/pull/321) · [Accepted policy](https://github.com/bearyjd/bazzite-tower/pull/322)
+  the digest the owner booted. The repository-key signature passed
+  verification, with the signed base-refresh attestation and SPDX document
+  present; GitHub build provenance was not re-checked. [Dispatch](https://github.com/bearyjd/bazzite-tower/actions/runs/48234737154) · [Refresh](https://github.com/bearyjd/bazzite-tower/actions/runs/48421293576) · [Source pin](https://github.com/bearyjd/bazzite-tower/pull/321) · [Accepted policy](https://github.com/bearyjd/bazzite-tower/pull/322)
 
 ## 2026-12-07 · History control and scanner checks
 

@@ -1,5 +1,8 @@
 # Fix shipped in kernel 7.2 — but `bazzite-nvidia` forked off the branch that carries it. Stay pinned.
 
+> **Update (2026-12-10):** resume is owner-confirmed 2026-12-10 on kernel 7.3.6-ogc4.1.fc45 (owner report; no log capture); the fix described here is confirmed on this machine.
+> The 2026-08-28 status below is kept as written.
+>
 > **Status (2026-08-28):** commit `062499cc4813b5a3` ("drm/i915/mtl+: Enable PPS before PLL",
 > `Closes: #16042`) **has shipped** — `v7.2` is now a final tag on `torvalds/linux`, and
 > `linux-7.2.y` is a real stable branch (currently at `v7.2.2`), both containing the fix. This

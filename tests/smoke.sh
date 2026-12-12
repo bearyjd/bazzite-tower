@@ -423,6 +423,29 @@ check "XR glasses rules (viture)"      test -f /usr/lib/udev/rules.d/70-viture-x
 check "plustek scanner rule"           test -f /usr/lib/udev/rules.d/70-plustek-scanner.rules
 check "btusb autosuspend disabled"     grep -qE '^options btusb enable_autosuspend=0$' /usr/lib/modprobe.d/btusb-no-autosuspend.conf
 
+echo "== De-gamed (development laptop; build.d/92-degame.sh) =="
+for package in steam lutris terra-gamescope terra-gamescope-libs ScopeBuddy terra-mangohud vkBasalt umu-launcher umu-wrapper; do
+    check "gaming package absent: ${package}" bash -c '! rpm -q "$1"' _ "${package}"
+done
+# By command and file too: an upstream package rename, or a reverted rpmdb
+# (see 95-firewall.sh), must not let these back in unnoticed.
+for tool in steam lutris gamescope mangohud umu-run; do
+    check "gaming command absent: ${tool}" bash -c '! command -v "$1"' _ "${tool}"
+done
+check "no Steam autostart for new users" test ! -e /etc/skel/.config/autostart/steam.desktop
+check "no Steam Big Picture launcher" test ! -e /usr/share/applications/bazzite-steam-bpm.desktop
+for pins in \
+    /usr/share/plasma/layout-templates/org.kde.plasma.desktop.defaultPanel/contents/layout.js \
+    /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/bazzite-pins.js \
+    /usr/share/kde-settings/kde-profile/default/xdg/kicker-extra-favoritesrc; do
+    # test -f first: a moved file must fail here, not pass by being absent.
+    check "no Steam/Lutris pins: ${pins##*/}" bash -c 'test -f "$1" && ! grep -qE "(steam|net\.lutris\.Lutris)\.desktop" "$1"' _ "${pins}"
+done
+# The steam package carried the raised open-file limit; it must outlive it.
+for scope in system user; do
+    check "open-file limit kept (${scope})" grep -qxF 'DefaultLimitNOFILE=1024:1048576' "/usr/lib/systemd/${scope}.conf.d/90-tower-nofile.conf"
+done
+
 echo "== Host services =="
 # tailscaled has no baked auth state; remote management surfaces remain opt-in.
 check_enabled "tailscaled.service"

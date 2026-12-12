@@ -176,6 +176,20 @@ The suspend aborts after 20 s. This is caused by what is running, not by the ima
 quiet the session (stop frequent user timers/scripts) and retry before suspecting a
 regression.
 
+**Moving rootless containers to native overlay.** A rootless store whose
+`storage.conf` sets `mount_program = "/usr/bin/fuse-overlayfs"` leaves a FUSE daemon
+running per container, which can stop suspend from freezing. Native overlay needs
+no such daemon. This is per-user configuration; the image does not set it.
+
+1. Note what you have (`distrobox list`, `podman ps -a`, `podman volume ls`), back up
+   anything that exists only inside a container or volume, and stop the containers.
+2. In `~/.config/containers/storage.conf`, remove `mount_program` and point
+   `graphroot` and `runroot` at new directories, so the old store stays intact.
+3. Recreate the containers and volumes there: images, containers and volumes do not
+   carry over between stores.
+4. Check: `podman info --format '{{.Store.GraphRoot}}'` shows the new path, and with
+   the containers running `pgrep -c fuse-overlayfs` prints `0`.
+
 **Docker/libvirt forwarding on libvirt network changes (manual, real hardware).**
 Reconciliation is triggered by the systemd path unit `docker-libvirt-forwarding.path`,
 not a libvirt network hook: libvirt's confined `virtnetworkd_t` cannot exec hooks

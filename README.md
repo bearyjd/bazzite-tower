@@ -41,7 +41,7 @@ This is a development machine, so the build removes Steam, Lutris, gamescope (an
 
 ### Suspend-safe container storage
 
-Rootless containers on `fuse-overlayfs` can stop the laptop from suspending. Podman's native overlay avoids this, and `ujust tower-health` warns when a `fuse-overlayfs` daemon is running. The storage setting is per user, not baked into the image: see [moving to native overlay](docs/RUNBOOK.md) under "Testing suspend/resume".
+Rootless containers on `fuse-overlayfs` can stop the laptop from suspending. Podman's native overlay avoids this, and `ujust tower-health` warns when a `fuse-overlayfs` daemon is running. The storage setting is per user, not baked into the image: see [moving to native overlay](docs/RUNBOOK.md#suspend-fails-with-freezing-user-space-processes-failed-fuse-overlayfs-containers).
 
 ### Virtualization stack (qemu:///system works on first boot)
 

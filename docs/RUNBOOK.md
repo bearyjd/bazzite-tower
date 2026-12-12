@@ -176,20 +176,6 @@ The suspend aborts after 20 s. This is caused by what is running, not by the ima
 quiet the session (stop frequent user timers/scripts) and retry before suspecting a
 regression.
 
-**Moving rootless containers to native overlay.** A rootless store whose
-`storage.conf` sets `mount_program = "/usr/bin/fuse-overlayfs"` leaves a FUSE daemon
-running per container, which can stop suspend from freezing. Native overlay needs
-no such daemon. This is per-user configuration; the image does not set it.
-
-1. Note what you have (`distrobox list`, `podman ps -a`, `podman volume ls`), back up
-   anything that exists only inside a container or volume, and stop the containers.
-2. In `~/.config/containers/storage.conf`, remove `mount_program` and point
-   `graphroot` and `runroot` at new directories, so the old store stays intact.
-3. Recreate the containers and volumes there: images, containers and volumes do not
-   carry over between stores.
-4. Check: `podman info --format '{{.Store.GraphRoot}}'` shows the new path, and with
-   the containers running `pgrep -c fuse-overlayfs` prints `0`.
-
 **Docker/libvirt forwarding on libvirt network changes (manual, real hardware).**
 Reconciliation is triggered by the systemd path unit `docker-libvirt-forwarding.path`,
 not a libvirt network hook: libvirt's confined `virtnetworkd_t` cannot exec hooks
@@ -1593,14 +1579,25 @@ journalctl -b 0 -k -g 'Freezing user space processes (failed|completed)'
 **Workaround.** Stop containers in the fuse-overlayfs store before suspending (`podman stop <name>`).
 Quit any app holding an exec session first (for example Claude Desktop).
 
-**Fix.** Use a separate native-overlay podman store. Point `CONTAINERS_STORAGE_CONF` at a `storage.conf`
-with `driver = "overlay"`, no `mount_program`, and a `graphroot`/`runroot` different from the old store,
-then recreate the containers there. This is user config under `~/.config/containers`, not part of the
-image. The old store stays untouched for rollback. Rootless native overlay needs kernel >= 5.13
-(`userxattr`); verified on this host (kernel 7.3.5, btrfs).
+**Fix.** Use a separate native-overlay podman store; the old one stays untouched for rollback.
+This is user config under `~/.config/containers`, not part of the image. Rootless native overlay
+needs kernel >= 5.13 (`userxattr`); verified on this host (kernel 7.3.5, btrfs).
 
-**Unverified / planned.** Only the samples above back the fix. `ujust tower-health` warning when a
-`fuse-overlayfs` process runs is planned (separate PR, not on `origin/main` yet).
+1. Note what you have (`distrobox list`, `podman ps -a`, `podman volume ls`). Save what exists only
+   in a container (`podman commit`, then `podman save`) or a volume (`podman volume export`).
+2. Stop the containers, and any Quadlet or user unit that starts them: left enabled, it can start
+   against the empty store, creating empty volumes or pulling images again.
+3. Write a `storage.conf` with `driver = "overlay"`, no `mount_program`, a new `graphroot`, and a new
+   `runroot` still under `/run/user/$UID`. Point `~/.config/containers/storage.conf` (or
+   `CONTAINERS_STORAGE_CONF`) at it, keeping the old file.
+4. Recreate the containers and restore the data: nothing carries over between stores.
+5. Check: `podman info --format '{{.Store.GraphRoot}}'` shows the new path, and with the containers
+   running `pgrep -c fuse-overlayfs` prints `0`.
+
+To go back, stop the containers and restore the old `storage.conf`.
+
+**Evidence limit.** Only the samples above back the fix. `ujust tower-health` warns when a
+`fuse-overlayfs` process is running.
 
 ## Freezes with no kernel trace (i915 GuC / stall detector)
 

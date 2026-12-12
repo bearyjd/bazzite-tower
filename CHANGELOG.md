@@ -7,6 +7,11 @@ r16.1 are historical names used in the project documentation.
 
 ## Unreleased
 
+- The `none` profile and its reviewed `:latest` dispatch are merged. It retains
+  Bazzite's firewalld and omits OpenSnitch and Snitchwatch. No successful
+  `publish-none` run has been recorded. `:stable` remains frozen.
+  [Source](https://github.com/bearyjd/bazzite-tower/pull/311) · [Publisher](https://github.com/bearyjd/bazzite-tower/pull/313) · [Legacy retirement](https://github.com/bearyjd/bazzite-tower/pull/314)
+
 ## 2026-12-12 · r17.1 De-gamed image
 
 - `:snitchwatch-system` published from accepted Tower source `9360ec7d` as

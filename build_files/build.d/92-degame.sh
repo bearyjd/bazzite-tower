@@ -24,3 +24,12 @@ dnf remove -y --no-autoremove \
 # Owned by no package, so removing steam leaves them behind.
 rm -f /etc/skel/.config/autostart/steam.desktop \
     /usr/share/applications/bazzite-steam-bpm.desktop
+
+# The base also pins both apps to the taskbar and app-menu favorites of every
+# new user. Drop only those entries; sed fails the build if a file moves.
+plasma=/usr/share/plasma
+sed -i -E '/"applications:(steam|net\.lutris\.Lutris)\.desktop",/d' \
+    "${plasma}/layout-templates/org.kde.plasma.desktop.defaultPanel/contents/layout.js" \
+    "${plasma}/shells/org.kde.plasma.desktop/contents/updates/bazzite-pins.js"
+sed -i -E 's/(steam|net\.lutris\.Lutris)\.desktop;//g' \
+    /usr/share/kde-settings/kde-profile/default/xdg/kicker-extra-favoritesrc

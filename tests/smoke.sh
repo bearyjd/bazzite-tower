@@ -434,6 +434,13 @@ for tool in steam lutris gamescope mangohud umu-run; do
 done
 check "no Steam autostart for new users" test ! -e /etc/skel/.config/autostart/steam.desktop
 check "no Steam Big Picture launcher" test ! -e /usr/share/applications/bazzite-steam-bpm.desktop
+for pins in \
+    /usr/share/plasma/layout-templates/org.kde.plasma.desktop.defaultPanel/contents/layout.js \
+    /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/bazzite-pins.js \
+    /usr/share/kde-settings/kde-profile/default/xdg/kicker-extra-favoritesrc; do
+    # test -f first: a moved file must fail here, not pass by being absent.
+    check "no Steam/Lutris pins: ${pins##*/}" bash -c 'test -f "$1" && ! grep -qE "(steam|net\.lutris\.Lutris)\.desktop" "$1"' _ "${pins}"
+done
 # The steam package carried the raised open-file limit; it must outlive it.
 for scope in system user; do
     check "open-file limit kept (${scope})" grep -qxF 'DefaultLimitNOFILE=1024:1048576' "/usr/lib/systemd/${scope}.conf.d/90-tower-nofile.conf"

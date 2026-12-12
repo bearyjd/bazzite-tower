@@ -35,6 +35,10 @@ This is a **desktop/laptop variant** — not for handhelds or Steam Deck. It use
 
 ## What's included beyond stock Bazzite
 
+### No game software
+
+This is a development machine, so the build removes Steam, Lutris, gamescope (and ScopeBuddy), MangoHud, vkBasalt and the umu launcher from the base. The download is no smaller: the files remain in the base image's layers. Waydroid, peripheral tools and the XR glasses udev rules stay.
+
 ### Virtualization stack (qemu:///system works on first boot)
 
 - `qemu-kvm`, `libvirt`, `libvirt-daemon-kvm`, `libvirt-client`

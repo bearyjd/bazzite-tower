@@ -423,6 +423,17 @@ check "XR glasses rules (viture)"      test -f /usr/lib/udev/rules.d/70-viture-x
 check "plustek scanner rule"           test -f /usr/lib/udev/rules.d/70-plustek-scanner.rules
 check "btusb autosuspend disabled"     grep -qE '^options btusb enable_autosuspend=0$' /usr/lib/modprobe.d/btusb-no-autosuspend.conf
 
+echo "== De-gamed (development laptop; build.d/92-degame.sh) =="
+for package in steam lutris terra-gamescope terra-gamescope-libs ScopeBuddy terra-mangohud vkBasalt umu-launcher umu-wrapper; do
+    check "gaming package absent: ${package}" bash -c '! rpm -q "$1"' _ "${package}"
+done
+# By command and file too: an upstream package rename, or a reverted rpmdb
+# (see 95-firewall.sh), must not let these back in unnoticed.
+for tool in steam lutris gamescope mangohud umu-run; do
+    check "gaming command absent: ${tool}" bash -c '! command -v "$1"' _ "${tool}"
+done
+check "no Steam autostart for new users" test ! -e /etc/skel/.config/autostart/steam.desktop
+
 echo "== Host services =="
 # tailscaled has no baked auth state; remote management surfaces remain opt-in.
 check_enabled "tailscaled.service"

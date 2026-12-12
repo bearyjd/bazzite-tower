@@ -17,7 +17,7 @@ explicit owner instruction.
 
 `base-refresh.yml` runs daily and by dispatch on `main`, without a per-base owner
 approval. `.github/base-refresh-policy.json` pins accepted product source
-`452673cdac67f3269ca26206cb63a2dec3d58e0d`: the system profile publishes `:snitchwatch-system` on schedule or dispatch.
+`9360ec7da8d9f9521989b73d3bb14ec971f465f4`: the system profile publishes `:snitchwatch-system` on schedule or dispatch.
 The owner can publish the profile without OpenSnitch or Snitchwatch as `:latest`
 by dispatching with `publish_latest=true`. No successful `publish-none` run was
 recorded at this checkpoint. The default dispatch runs the system lane alone.

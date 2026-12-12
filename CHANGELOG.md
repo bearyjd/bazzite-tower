@@ -7,6 +7,10 @@ r16.1 are historical names used in the project documentation.
 
 ## Unreleased
 
+- The image no longer ships Steam, Lutris, Gamescope, ScopeBuddy, MangoHud,
+  vkBasalt or the umu launcher, and no longer pins Steam or Lutris for new
+  users. The open-file limit and XR glasses rules are unchanged.
+  [Change](https://github.com/bearyjd/bazzite-tower/pull/325)
 - The `none` profile and its reviewed `:latest` dispatch are merged. It retains
   Bazzite's firewalld and omits OpenSnitch and Snitchwatch. No successful
   `publish-none` run has been recorded. `:stable` remains frozen.

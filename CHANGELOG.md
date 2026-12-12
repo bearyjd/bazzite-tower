@@ -7,14 +7,21 @@ r16.1 are historical names used in the project documentation.
 
 ## Unreleased
 
-- The image no longer ships Steam, Lutris, Gamescope, ScopeBuddy, MangoHud,
-  vkBasalt or the umu launcher, and no longer pins Steam or Lutris for new
-  users. The open-file limit and XR glasses rules are unchanged.
-  [Change](https://github.com/bearyjd/bazzite-tower/pull/325)
 - The `none` profile and its reviewed `:latest` dispatch are merged. It retains
   Bazzite's firewalld and omits OpenSnitch and Snitchwatch. No successful
   `publish-none` run has been recorded. `:stable` remains frozen.
   [Source](https://github.com/bearyjd/bazzite-tower/pull/311) · [Publisher](https://github.com/bearyjd/bazzite-tower/pull/313) · [Legacy retirement](https://github.com/bearyjd/bazzite-tower/pull/314)
+
+## 2026-12-12 · r17.1 De-gamed image
+
+- `:snitchwatch-system` published from accepted Tower source `9360ec7d` as
+  `sha256:4fd8fe85abab95cb6a6021901570c936027af0e263ab859ad709f37cfeb5425c`,
+  on Bazzite `45.20261207`. The Snitchwatch bridge is unchanged from r17.
+- The image no longer ships Steam, Lutris, Gamescope, ScopeBuddy, MangoHud,
+  vkBasalt or the umu launcher, and no longer pins Steam or Lutris for new
+  users. The open-file limit and XR glasses rules are unchanged.
+- The publish run's smoke test passed. Laptop runtime acceptance is not yet
+  recorded. [Dispatch](https://github.com/bearyjd/bazzite-tower/actions/runs/48993809822) · [Change](https://github.com/bearyjd/bazzite-tower/pull/325) · [Accepted policy](https://github.com/bearyjd/bazzite-tower/pull/326)
 
 ## 2026-12-09 · r17 Connection History bridge
 

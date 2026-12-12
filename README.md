@@ -39,6 +39,10 @@ This is a **desktop/laptop variant** — not for handhelds or Steam Deck. It use
 
 This is a development machine, so the build removes Steam, Lutris, gamescope (and ScopeBuddy), MangoHud, vkBasalt and the umu launcher from the base. The download is no smaller: the files remain in the base image's layers. Waydroid, peripheral tools and the XR glasses udev rules stay.
 
+### Suspend-safe container storage
+
+Rootless containers on `fuse-overlayfs` can stop the laptop from suspending. Podman's native overlay avoids this, and `ujust tower-health` warns when a `fuse-overlayfs` daemon is running. The storage setting is per user, not baked into the image: see [moving to native overlay](docs/RUNBOOK.md#suspend-fails-with-freezing-user-space-processes-failed-fuse-overlayfs-containers).
+
 ### Virtualization stack (qemu:///system works on first boot)
 
 - `qemu-kvm`, `libvirt`, `libvirt-daemon-kvm`, `libvirt-client`

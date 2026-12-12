@@ -1579,14 +1579,25 @@ journalctl -b 0 -k -g 'Freezing user space processes (failed|completed)'
 **Workaround.** Stop containers in the fuse-overlayfs store before suspending (`podman stop <name>`).
 Quit any app holding an exec session first (for example Claude Desktop).
 
-**Fix.** Use a separate native-overlay podman store. Point `CONTAINERS_STORAGE_CONF` at a `storage.conf`
-with `driver = "overlay"`, no `mount_program`, and a `graphroot`/`runroot` different from the old store,
-then recreate the containers there. This is user config under `~/.config/containers`, not part of the
-image. The old store stays untouched for rollback. Rootless native overlay needs kernel >= 5.13
-(`userxattr`); verified on this host (kernel 7.3.5, btrfs).
+**Fix.** Use a separate native-overlay podman store; the old one stays untouched for rollback.
+This is user config under `~/.config/containers`, not part of the image. Rootless native overlay
+needs kernel >= 5.13 (`userxattr`); verified on this host (kernel 7.3.5, btrfs).
 
-**Unverified / planned.** Only the samples above back the fix. `ujust tower-health` warning when a
-`fuse-overlayfs` process runs is planned (separate PR, not on `origin/main` yet).
+1. Note what you have (`distrobox list`, `podman ps -a`, `podman volume ls`). Save what exists only
+   in a container (`podman commit`, then `podman save`) or a volume (`podman volume export`).
+2. Stop the containers, and any Quadlet or user unit that starts them: left enabled, it can start
+   against the empty store, creating empty volumes or pulling images again.
+3. Write a `storage.conf` with `driver = "overlay"`, no `mount_program`, a new `graphroot`, and a new
+   `runroot` still under `/run/user/$UID`. Point `~/.config/containers/storage.conf` (or
+   `CONTAINERS_STORAGE_CONF`) at it, keeping the old file.
+4. Recreate the containers and restore the data: nothing carries over between stores.
+5. Check: `podman info --format '{{.Store.GraphRoot}}'` shows the new path, and with the containers
+   running `pgrep -c fuse-overlayfs` prints `0`.
+
+To go back, stop the containers and restore the old `storage.conf`.
+
+**Evidence limit.** Only the samples above back the fix. `ujust tower-health` warns when a
+`fuse-overlayfs` process is running.
 
 ## Freezes with no kernel trace (i915 GuC / stall detector)
 

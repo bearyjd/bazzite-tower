@@ -165,7 +165,7 @@ class RefreshTests(unittest.TestCase):
     def test_valid_artifact_and_stable_alias_identity(self):
         proof, hashes = self.valid()
         self.assertEqual(proof['channels'], ['snitchwatch-system'])
-        self.assertEqual(proof['sourceCommit'], '452673cdac67f3269ca26206cb63a2dec3d58e0d')
+        self.assertEqual(proof['sourceCommit'], '9360ec7da8d9f9521989b73d3bb14ec971f465f4')
         self.assertEqual(set(hashes), r.FILES)
 
     def test_policy_schema_dest_ref_profile_fail_closed(self):

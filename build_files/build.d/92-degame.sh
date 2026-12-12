@@ -21,5 +21,6 @@ dnf remove -y --no-autoremove \
     umu-launcher \
     umu-wrapper
 
-# Owned by no package, so removing steam leaves it behind.
-rm -f /etc/skel/.config/autostart/steam.desktop
+# Owned by no package, so removing steam leaves them behind.
+rm -f /etc/skel/.config/autostart/steam.desktop \
+    /usr/share/applications/bazzite-steam-bpm.desktop

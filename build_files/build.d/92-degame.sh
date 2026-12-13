@@ -8,25 +8,38 @@
 # XR glasses udev rules.
 set -euo pipefail
 
-# ScopeBuddy is here because it requires gamescope. --no-autoremove keeps the
-# transaction to exactly these, rather than whatever dnf considers orphaned.
-dnf remove -y --no-autoremove \
-    steam \
-    lutris \
-    terra-gamescope \
-    terra-gamescope-libs \
-    ScopeBuddy \
-    terra-mangohud \
-    vkBasalt \
-    umu-launcher \
-    umu-wrapper
+# ScopeBuddy is here because it requires gamescope.
+packages=(steam lutris terra-gamescope terra-gamescope-libs ScopeBuddy
+    terra-mangohud vkBasalt umu-launcher umu-wrapper)
+
+# --no-autoremove stops dnf taking orphans, but it still takes anything that
+# requires a listed package. A new base can add such a package, so fail on any
+# removal that is not listed above. NAME.ARCH: one arch of a multilib pair
+# must not hide behind the other.
+before=$(rpm -qa --qf '%{NAME}.%{ARCH}\n' | sort)
+dnf remove -y --no-autoremove "${packages[@]}"
+after=$(rpm -qa --qf '%{NAME}.%{ARCH}\n' | sort)
+unlisted=$(comm -23 <(printf '%s\n' "${before}") <(printf '%s\n' "${after}") |
+    sed 's/\.[^.]*$//' | grep -vxF -f <(printf '%s\n' "${packages[@]}") || true)
+if [[ -n "${unlisted}" ]]; then
+    printf 'ERROR: removing game software also removed unlisted packages:\n%s\n' "${unlisted}" >&2
+    exit 1
+fi
 
 # Owned by no package, so removing steam leaves them behind.
 rm -f /etc/skel/.config/autostart/steam.desktop \
-    /usr/share/applications/bazzite-steam-bpm.desktop
+    /usr/share/applications/bazzite-steam-bpm.desktop \
+    /usr/bin/bazzite-steam \
+    /usr/bin/bazzite-steam-bpm \
+    /usr/bin/bazzite-steam-firstrun
+
+# The base's default flatpak list still names the game overlays' Vulkan layers.
+sed -i -E '/^org\.freedesktop\.Platform\.VulkanLayer\.(MangoHud|vkBasalt)\/\//d' \
+    /usr/share/ublue-os/bazzite/flatpak/install
 
 # The base also pins both apps to the taskbar and app-menu favorites of every
-# new user. Drop only those entries; sed fails the build if a file moves.
+# new user. Drop only those entries. sed fails the build if a file is missing,
+# not if its format changes; tests/smoke.sh checks that the pins are gone.
 plasma=/usr/share/plasma
 sed -i -E '/"applications:(steam|net\.lutris\.Lutris)\.desktop",/d' \
     "${plasma}/layout-templates/org.kde.plasma.desktop.defaultPanel/contents/layout.js" \

@@ -434,6 +434,10 @@ for tool in steam lutris gamescope mangohud umu-run; do
 done
 check "no Steam autostart for new users" test ! -e /etc/skel/.config/autostart/steam.desktop
 check "no Steam Big Picture launcher" test ! -e /usr/share/applications/bazzite-steam-bpm.desktop
+for script in bazzite-steam bazzite-steam-bpm bazzite-steam-firstrun; do
+    check "no Steam helper: ${script}" test ! -e "/usr/bin/${script}"
+done
+check "no game Vulkan layers in default flatpaks" bash -c 'test -f "$1" && ! grep -qE "VulkanLayer\.(MangoHud|vkBasalt)" "$1"' _ /usr/share/ublue-os/bazzite/flatpak/install
 for pins in \
     /usr/share/plasma/layout-templates/org.kde.plasma.desktop.defaultPanel/contents/layout.js \
     /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/bazzite-pins.js \
@@ -443,7 +447,8 @@ for pins in \
 done
 # The steam package carried the raised open-file limit; it must outlive it.
 for scope in system user; do
-    check "open-file limit kept (${scope})" grep -qxF 'DefaultLimitNOFILE=1024:1048576' "/usr/lib/systemd/${scope}.conf.d/90-tower-nofile.conf"
+    # The effective value: a later drop-in must not override ours unnoticed.
+    check "open-file limit kept (${scope})" bash -c 'systemd-analyze cat-config "systemd/$1.conf" | grep -E "^[[:space:]]*DefaultLimitNOFILE[[:space:]]*=" | tail -n1 | grep -qxF "DefaultLimitNOFILE=1024:1048576"' _ "${scope}"
 done
 
 echo "== Host services =="

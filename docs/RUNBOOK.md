@@ -196,13 +196,16 @@ are harmless and are pruned at the next run. To verify, with Docker running:
 4. `sudo virsh net-destroy <name>`, wait ~4s; those rules should be gone.
 5. `sudo ausearch -m avc -ts recent | grep -i virt` — expect nothing about the helper.
 6. `bash scripts/docker-dropin-drift-check.sh` (read-only; also a section of
-   `tower-diagnostic.sh`) — expect `OK`. `WARN` means a local
-   `/etc/systemd/system/docker.service.d/libvirt-forwarding.conf` shadows the shipped
-   drop-in (it survives the `/etc` 3-way merge) or lacks the `-` prefix on
-   `ExecStartPost`, so a helper failure would fail `docker.service`. After reviewing
-   the file: `sudo rm` it and `sudo systemctl daemon-reload`, then confirm with
-   `systemctl cat docker.service | grep ExecStartPost` (expect `-`). The check never
-   changes anything.
+   `tower-diagnostic.sh`) — expect `OK`. `WARN` means
+   `/etc/systemd/system/docker.service.d/libvirt-forwarding.conf` is missing,
+   differs from the shipped `/usr/etc` copy (a local change survives the `/etc`
+   3-way merge), or lacks the `-` prefix on `ExecStartPost`, so a helper failure
+   would fail `docker.service`. After reviewing the file, restore the shipped one:
+   `sudo cp /usr/etc/systemd/system/docker.service.d/libvirt-forwarding.conf /etc/systemd/system/docker.service.d/`
+   then `sudo systemctl daemon-reload`, and confirm with
+   `systemctl cat docker.service | grep ExecStartPost` (expect `-`). Do not `rm`
+   the file: the image ships it in `/etc`, so removing it leaves no drop-in, and
+   the removal persists across upgrades. The check never changes anything.
 
 Logs: `journalctl -u docker-libvirt-forwarding.service -b`. An existing machine may
 have a leftover `/etc/libvirt/hooks/network.disabled` from the earlier workaround.
@@ -1696,7 +1699,8 @@ so a previously enabled optional service may remain enabled after switching to a
 newer image. Inspect with `ujust tower-health` and explicitly disable unwanted
 units. Anything intended as image policy belongs in `system_files/`.
 `scripts/docker-dropin-drift-check.sh` flags one known case, a local copy of the
-Docker `libvirt-forwarding.conf` drop-in that shadows the shipped one. If the shipped
+Docker `libvirt-forwarding.conf` drop-in that is missing or differs from the shipped
+one. If the shipped
 `/usr/etc` copy is missing or unreadable it only checks the `-` prefix and prints
 `OK (shipped copy unavailable, not compared)`.
 

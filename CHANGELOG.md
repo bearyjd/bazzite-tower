@@ -7,6 +7,13 @@ r16.1 are historical names used in the project documentation.
 
 ## Unreleased
 
+- The Docker drop-in drift check and runbook now restore the shipped file instead
+  of telling you to delete it, which left no drop-in at all.
+- Snitchwatch readiness accepts Flatpak 1.18.5 and 1.18.6, whose socket
+  evaluator is unchanged from 1.18.4.
+- The leftover Steam helper scripts and the MangoHud/vkBasalt default-flatpak
+  entries are removed, and the build fails if removing game software takes any
+  other package with it.
 - The image no longer ships Steam, Lutris, Gamescope, ScopeBuddy, MangoHud,
   vkBasalt or the umu launcher, and no longer pins Steam or Lutris for new
   users. The open-file limit and XR glasses rules are unchanged.

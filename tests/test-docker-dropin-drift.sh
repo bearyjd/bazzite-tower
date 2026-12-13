@@ -39,7 +39,13 @@ run_case() {
 good=$'[Service]\n'"ExecStartPost=-${helper}"
 bad=$'[Service]\n'"ExecStartPost=${helper}"
 
-run_case no-local-copy    0 '^OK' - "${good}"
+# The image ships the drop-in in /etc itself, so a removed file leaves none. The
+# advice must restore it from /usr/etc, never remove it.
+run_case removed-local    1 '^WARN.*missing' - "${good}"
+run_case removed-fix      1 'sudo cp [^ ]*/usr/etc/[^ ]+ [^ ]*/etc/' - "${good}"
+run_case shadow-fix       1 'sudo cp [^ ]*/usr/etc/[^ ]+ [^ ]*/etc/' "${bad}" "${good}"
+run_case nothing-shipped  0 '^OK: no drop-in' - -
+run_case no-shipped-fix   1 'by hand' "${bad}" -
 run_case identical-copy   0 '^OK' "${good}" "${good}"
 run_case shadow-no-prefix 1 '^WARN.*(prefix|"-")' "${bad}" "${good}"
 run_case shadow-differs   1 '^WARN.*(differs|shadow)' $'[Service]\n'"ExecStartPost=-${helper}"$'\nEnvironment=X=1' "${good}"

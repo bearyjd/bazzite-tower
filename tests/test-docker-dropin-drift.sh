@@ -42,8 +42,8 @@ bad=$'[Service]\n'"ExecStartPost=${helper}"
 # The image ships the drop-in in /etc itself, so a removed file leaves none. The
 # advice must restore it from /usr/etc, never remove it.
 run_case removed-local    1 '^WARN.*missing' - "${good}"
-run_case removed-fix      1 'sudo cp [^ ]*/usr/etc/[^ ]+ [^ ]*/etc/' - "${good}"
-run_case shadow-fix       1 'sudo cp [^ ]*/usr/etc/[^ ]+ [^ ]*/etc/' "${bad}" "${good}"
+run_case removed-fix      1 'sudo install -D -T -m 0644 [^ ]*/usr/etc/[^ ]+ [^ ]*/etc/' - "${good}"
+run_case shadow-fix       1 'sudo install -D -T -m 0644 [^ ]*/usr/etc/[^ ]+ [^ ]*/etc/' "${bad}" "${good}"
 run_case nothing-shipped  0 '^OK: no drop-in' - -
 run_case no-shipped-fix   1 'by hand' "${bad}" -
 run_case identical-copy   0 '^OK' "${good}" "${good}"

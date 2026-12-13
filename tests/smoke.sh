@@ -435,7 +435,7 @@ done
 check "no Steam autostart for new users" test ! -e /etc/skel/.config/autostart/steam.desktop
 check "no Steam Big Picture launcher" test ! -e /usr/share/applications/bazzite-steam-bpm.desktop
 for script in bazzite-steam bazzite-steam-bpm bazzite-steam-firstrun; do
-    check "no Steam helper: ${script}" test ! -e "/usr/bin/${script}"
+    check "no Steam helper: ${script}" bash -c 'test ! -e "$1" && test ! -L "$1"' _ "/usr/bin/${script}"
 done
 check "no game Vulkan layers in default flatpaks" bash -c 'test -f "$1" && ! grep -qE "VulkanLayer\.(MangoHud|vkBasalt)" "$1"' _ /usr/share/ublue-os/bazzite/flatpak/install
 for pins in \

@@ -201,7 +201,7 @@ are harmless and are pruned at the next run. To verify, with Docker running:
    differs from the shipped `/usr/etc` copy (a local change survives the `/etc`
    3-way merge), or lacks the `-` prefix on `ExecStartPost`, so a helper failure
    would fail `docker.service`. After reviewing the file, restore the shipped one:
-   `sudo cp /usr/etc/systemd/system/docker.service.d/libvirt-forwarding.conf /etc/systemd/system/docker.service.d/`
+   `sudo install -D -T -m 0644 /usr/etc/systemd/system/docker.service.d/libvirt-forwarding.conf /etc/systemd/system/docker.service.d/libvirt-forwarding.conf`
    then `sudo systemctl daemon-reload`, and confirm with
    `systemctl cat docker.service | grep ExecStartPost` (expect `-`). Do not `rm`
    the file: the image ships it in `/etc`, so removing it leaves no drop-in, and

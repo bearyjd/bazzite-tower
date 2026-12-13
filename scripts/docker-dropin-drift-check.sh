@@ -13,7 +13,7 @@ rel=etc/systemd/system/docker.service.d/libvirt-forwarding.conf
 local_copy="${root}/${rel}"
 shipped="${root}/usr/${rel}"
 helper=/usr/local/libexec/docker-libvirt-forwarding
-restore="sudo cp ${shipped} ${local_copy} && sudo systemctl daemon-reload"
+restore="sudo install -D -T -m 0644 ${shipped} ${local_copy} && sudo systemctl daemon-reload"
 
 if [[ ! -e "${local_copy}" ]]; then
     if [[ -e "${shipped}" ]]; then

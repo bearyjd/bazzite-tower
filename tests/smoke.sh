@@ -437,7 +437,7 @@ check "no Steam Big Picture launcher" test ! -e /usr/share/applications/bazzite-
 for script in bazzite-steam bazzite-steam-bpm bazzite-steam-firstrun; do
     check "no Steam helper: ${script}" bash -c 'test ! -e "$1" && test ! -L "$1"' _ "/usr/bin/${script}"
 done
-check "no game Vulkan layers in default flatpaks" bash -c 'test -f "$1" && ! grep -qE "VulkanLayer\.(MangoHud|vkBasalt)" "$1"' _ /usr/share/ublue-os/bazzite/flatpak/install
+check "no game entries in default flatpaks" bash -c 'test -f "$1" && ! grep -qE "VulkanLayer\.(MangoHud|vkBasalt)|net\.davidotek\.pupgui2" "$1"' _ /usr/share/ublue-os/bazzite/flatpak/install
 for pins in \
     /usr/share/plasma/layout-templates/org.kde.plasma.desktop.defaultPanel/contents/layout.js \
     /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/bazzite-pins.js \

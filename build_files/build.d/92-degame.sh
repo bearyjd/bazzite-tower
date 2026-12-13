@@ -33,8 +33,10 @@ rm -f /etc/skel/.config/autostart/steam.desktop \
     /usr/bin/bazzite-steam-bpm \
     /usr/bin/bazzite-steam-firstrun
 
-# The base's default flatpak list still names the game overlays' Vulkan layers.
-sed -i -E '/^org\.freedesktop\.Platform\.VulkanLayer\.(MangoHud|vkBasalt)\/\//d' \
+# The base's default flatpak list still names the game overlays' Vulkan layers
+# and ProtonUp-Qt, which only manages Steam and Lutris compatibility tools.
+sed -i -E -e '/^org\.freedesktop\.Platform\.VulkanLayer\.(MangoHud|vkBasalt)\/\//d' \
+    -e '/^net\.davidotek\.pupgui2$/d' \
     /usr/share/ublue-os/bazzite/flatpak/install
 
 # The base also pins both apps to the taskbar and app-menu favorites of every

@@ -7,6 +7,13 @@ r16.1 are historical names used in the project documentation.
 
 ## Unreleased
 
+- The Docker drop-in drift check and runbook now restore the shipped file instead
+  of telling you to delete it, which left no drop-in at all.
+- Snitchwatch readiness accepts Flatpak 1.18.5 and 1.18.6, whose socket
+  evaluator is unchanged from 1.18.4.
+- The leftover Steam helper scripts and the MangoHud, vkBasalt and ProtonUp-Qt
+  default-flatpak entries are removed, and the build fails if removing game software takes any
+  other package with it.
 - The `none` profile and its reviewed `:latest` dispatch are merged. It retains
   Bazzite's firewalld and omits OpenSnitch and Snitchwatch. No successful
   `publish-none` run has been recorded. `:stable` remains frozen.

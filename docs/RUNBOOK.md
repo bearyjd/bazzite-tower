@@ -196,13 +196,16 @@ are harmless and are pruned at the next run. To verify, with Docker running:
 4. `sudo virsh net-destroy <name>`, wait ~4s; those rules should be gone.
 5. `sudo ausearch -m avc -ts recent | grep -i virt` — expect nothing about the helper.
 6. `bash scripts/docker-dropin-drift-check.sh` (read-only; also a section of
-   `tower-diagnostic.sh`) — expect `OK`. `WARN` means a local
-   `/etc/systemd/system/docker.service.d/libvirt-forwarding.conf` shadows the shipped
-   drop-in (it survives the `/etc` 3-way merge) or lacks the `-` prefix on
-   `ExecStartPost`, so a helper failure would fail `docker.service`. After reviewing
-   the file: `sudo rm` it and `sudo systemctl daemon-reload`, then confirm with
-   `systemctl cat docker.service | grep ExecStartPost` (expect `-`). The check never
-   changes anything.
+   `tower-diagnostic.sh`) — expect `OK`. `WARN` means
+   `/etc/systemd/system/docker.service.d/libvirt-forwarding.conf` is missing,
+   differs from the shipped `/usr/etc` copy (a local change survives the `/etc`
+   3-way merge), or lacks the `-` prefix on `ExecStartPost`, so a helper failure
+   would fail `docker.service`. After reviewing the file, restore the shipped one:
+   `sudo install -D -T -m 0644 /usr/etc/systemd/system/docker.service.d/libvirt-forwarding.conf /etc/systemd/system/docker.service.d/libvirt-forwarding.conf`
+   then `sudo systemctl daemon-reload`, and confirm with
+   `systemctl cat docker.service | grep ExecStartPost` (expect `-`). Do not `rm`
+   the file: the image ships it in `/etc`, so removing it leaves no drop-in, and
+   the removal persists across upgrades. The check never changes anything.
 
 Logs: `journalctl -u docker-libvirt-forwarding.service -b`. An existing machine may
 have a leftover `/etc/libvirt/hooks/network.disabled` from the earlier workaround.
@@ -1579,14 +1582,25 @@ journalctl -b 0 -k -g 'Freezing user space processes (failed|completed)'
 **Workaround.** Stop containers in the fuse-overlayfs store before suspending (`podman stop <name>`).
 Quit any app holding an exec session first (for example Claude Desktop).
 
-**Fix.** Use a separate native-overlay podman store. Point `CONTAINERS_STORAGE_CONF` at a `storage.conf`
-with `driver = "overlay"`, no `mount_program`, and a `graphroot`/`runroot` different from the old store,
-then recreate the containers there. This is user config under `~/.config/containers`, not part of the
-image. The old store stays untouched for rollback. Rootless native overlay needs kernel >= 5.13
-(`userxattr`); verified on this host (kernel 7.3.5, btrfs).
+**Fix.** Use a separate native-overlay podman store; the old one stays untouched for rollback.
+This is user config under `~/.config/containers`, not part of the image. Rootless native overlay
+needs kernel >= 5.13 (`userxattr`); verified on this host (kernel 7.3.5, btrfs).
 
-**Unverified / planned.** Only the samples above back the fix. `ujust tower-health` warning when a
-`fuse-overlayfs` process runs is planned (separate PR, not on `origin/main` yet).
+1. Note what you have (`distrobox list`, `podman ps -a`, `podman volume ls`). Save what exists only
+   in a container (`podman commit`, then `podman save`) or a volume (`podman volume export`).
+2. Stop the containers, and any Quadlet or user unit that starts them: left enabled, it can start
+   against the empty store, creating empty volumes or pulling images again.
+3. Write a `storage.conf` with `driver = "overlay"`, no `mount_program`, a new `graphroot`, and a new
+   `runroot` still under `/run/user/$UID`. Point `~/.config/containers/storage.conf` (or
+   `CONTAINERS_STORAGE_CONF`) at it, keeping the old file.
+4. Recreate the containers and restore the data: nothing carries over between stores.
+5. Check: `podman info --format '{{.Store.GraphRoot}}'` shows the new path, and with the containers
+   running `pgrep -c fuse-overlayfs` prints `0`.
+
+To go back, stop the containers and restore the old `storage.conf`.
+
+**Evidence limit.** Only the samples above back the fix. `ujust tower-health` warns when a
+`fuse-overlayfs` process is running.
 
 ## Freezes with no kernel trace (i915 GuC / stall detector)
 
@@ -1685,7 +1699,8 @@ so a previously enabled optional service may remain enabled after switching to a
 newer image. Inspect with `ujust tower-health` and explicitly disable unwanted
 units. Anything intended as image policy belongs in `system_files/`.
 `scripts/docker-dropin-drift-check.sh` flags one known case, a local copy of the
-Docker `libvirt-forwarding.conf` drop-in that shadows the shipped one. If the shipped
+Docker `libvirt-forwarding.conf` drop-in that is missing or differs from the shipped
+one. If the shipped
 `/usr/etc` copy is missing or unreadable it only checks the `-` prefix and prints
 `OK (shipped copy unavailable, not compared)`.
 

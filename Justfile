@@ -483,8 +483,9 @@ lint:
         echo "shellcheck could not be found. Please install it."
         exit 1
     fi
-    # Run shellcheck on all Bash scripts
-    /usr/bin/find . -iname "*.sh" -type f -exec shellcheck {} +
+    # Run shellcheck on all Bash scripts. git's file list skips the ignored trees
+    # (output/, .omc/, .claude/), which hold unreadable or foreign files.
+    git ls-files -z --cached --others --exclude-standard -- '*.sh' | xargs -0 shellcheck
 
 # Fills the gap between `just lint` (shellcheck, seconds) and `just build`
 # (minutes). Until this existed, the only check on the Containerfile itself was

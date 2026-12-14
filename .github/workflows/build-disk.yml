@@ -28,7 +28,7 @@ env:
   DEFAULT_TAG: "snitchwatch-system"
   # Pin the builder separately from the image-under-test: :latest is mutable
   # and would make identical disk workflow revisions non-reproducible.
-  BIB_IMAGE: "quay.io/centos-bootc/bootc-image-builder@sha256:a829b782ecee4764edcac472d5672a76f20002143618fcfbd17dc1cc7319e642"
+  BIB_IMAGE: "quay.io/centos-bootc/bootc-image-builder@sha256:b928804ca5b4c221d420ce6c41e30874513175031a14da2226ea0f2f33ccf1e5"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref || github.run_id }}

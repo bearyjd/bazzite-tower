@@ -112,6 +112,7 @@ jobs:
           tests/test-libvirt-polkit-rule.sh
           tests/test-udisks-mounted-btrfs-polkit-rule.sh
           tests/test-docker-libvirt-forwarding-hooks.sh
+          tests/test-docker-dropin-drift.sh
   # Required contexts are dependency gates over the build matrix.
   verify-required:
     name: Verify image (${{ matrix.variant }})

@@ -133,7 +133,7 @@ jobs:
         case "$PROFILE" in system) tag=snitchwatch-system ;; *) exit 1 ;; esac
         echo "IMAGE_TAG=$tag" >> "$GITHUB_ENV"
     - name: Build credential-free accepted source with immutable base
-      uses: redhat-actions/buildah-build@719e3c40d8af9790c23eca13f7daa339f2867034 # v3.1.0
+      uses: redhat-actions/buildah-build@fe349219661724c38ee6c7c550cf888f5516b32e # v3.2.0
       with:
         context: source
         containerfiles: source/Containerfile
@@ -428,7 +428,7 @@ jobs:
     - name: Recheck accepted source after offline contracts
       run: python3 control/ci/base-refresh.py source --control control --source source
     - name: Build credential-free accepted source with immutable base
-      uses: redhat-actions/buildah-build@719e3c40d8af9790c23eca13f7daa339f2867034 # v3.1.0
+      uses: redhat-actions/buildah-build@fe349219661724c38ee6c7c550cf888f5516b32e # v3.2.0
       with:
         context: source
         containerfiles: source/Containerfile

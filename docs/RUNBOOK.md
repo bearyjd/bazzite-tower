@@ -141,7 +141,7 @@ was pinned).
 | Check | Command |
 |---|---|
 | Current/rollback deployment, signature | `bootc status` |
-| Suspend mode actually in effect | `cat /sys/power/mem_sleep` (bracketed entry is active; expect `[s2idle]`) |
+| Suspend mode actually in effect | `cat /sys/power/mem_sleep` (bracketed entry is active; expect `[s2idle]`; a bare `s2idle` was seen with the stale `deep` karg, see Common issues) |
 | Audio: SOF bypass active | `journalctl -k -b 0 \| grep -i dsp_driver` and `grep -c "FW reported error: 9"` should be 0; `cat /proc/asound/cards` shows the HDA card |
 | CPU MCE / RAS summary | `sudo ras-mc-ctl --summary` · `sudo ras-mc-ctl --errors` |
 | Running CPU microcode revision | `grep -m1 microcode /proc/cpuinfo` (and `journalctl -k \| grep -i microcode`) |
@@ -167,7 +167,10 @@ only `s2idle`). `rtcwake -m mem` failed here with `rtcwake: write error` on
 2026-11-04: the kernel logged `PM: suspend entry (deep)` and exited at once. The
 likely cause is the stale `mem_sleep_default=deep` still on `/proc/cmdline` (see the
 Common-issues row on that karg), which makes `mem` request a state the firmware does
-not offer. Use `sudo rtcwake -m freeze -s N` (s2idle, the state in real use). If that also fails with `write error`, read the
+not offer. Desktop suspend meets the same failure and then falls back: on
+2026-12-03 the journal shows `PM: suspend entry (deep)` exiting at once, followed
+by an `s2idle` entry. That day 8 of 15 such attempts slept and 7 aborted while
+freezing processes (see the freeze failure below). Use `sudo rtcwake -m freeze -s N` (s2idle, the state in real use). If that also fails with `write error`, read the
 kernel log for the cycle: `journalctl -k --since -3min | grep -A12 Freezing`.
 `Freezing user space processes failed ... tasks refusing to freeze` with tasks in `D`
 state under `fuse_*` means a process was blocked in a FUSE request (for example the
@@ -1208,7 +1211,7 @@ wins), or `sudo bootc rollback`.
 | Libvirt NAT guests cannot reach the default uplink after Docker starts | Docker's `DOCKER-USER` chain was not created or the active NAT bridge lacks an IPv4 address | `sudo systemctl restart docker.service`; inspect `journalctl -u docker.service -b`; the post-start helper refuses to create a missing Docker chain but does not fail Docker itself. Changes in libvirt's network state directory (path unit) and the 10-minute self-heal timer and NetworkManager route/VPN/reapply events retry it. From a repository checkout, run `just test-docker-libvirt-forwarding` on a suitable host. |
 | `docker.socket` fails at boot (`Failed to resolve group 'docker'`) | the `docker` group wasn't baked into the image (stale gshadow orphan made `systemd-sysusers` abort, so the group got created late) | `build.sh` now strips all shadow/gshadow orphans and bakes `groupadd -r docker`; the smoke test asserts the group exists |
 | Display flicker / ~30s sluggish wake | i915 PSR/DC or `deep` suspend on Meteor Lake | baked kargs disable PSR/DC and pin `s2idle`; verify `cat /sys/power/mem_sleep` |
-| `cat /proc/cmdline` shows `mem_sleep_default=deep` despite `20-suspend.toml` declaring `s2idle` | [`bootc` docs](https://bootc.dev/bootc/building/kernel-arguments.html) mark it **undefined behavior** when a kargs.d value changes across versions of the same fragment (this one shipped `deep` before PR #16 corrected it to `s2idle`) — once a value like this is baked into a deployment's persisted kernelopts, later `bootc upgrade`s can keep carrying the old value forward instead of reconciling to the fragment's current content. Confirmed on this machine 2026-09-19: `rpm-ostree kargs` showed `deep` on a deployment built long after the `s2idle` fix landed. **Harmless in practice on this hardware**: `cat /sys/power/mem_sleep` reports only `s2idle` — the firmware exposes no `deep` state at all, so the stale karg has nothing to select and resume is not currently degraded by it. One observed effect: `rtcwake -m mem` asks for the stale `deep` and fails with `write error` (2026-11-04; see "Testing suspend/resume"); desktop suspend was not tested against it. Worth fixing for hygiene (declared intent should match reality) and because a future firmware/BIOS update could theoretically add a `deep` state this karg would then actually select, not because anything is broken today | one-time local correction, which then persists correctly across future upgrades the same way the wrong value did. Run `rpm-ostree kargs` bare first to confirm the deployment actually carries `deep` — `--delete` fails if it doesn't: `sudo rpm-ostree kargs --delete=mem_sleep_default=deep --append=mem_sleep_default=s2idle`, then reboot. Re-check any OTHER kargs.d fragment you edit after its first deploy — this isn't specific to suspend, it's a general bootc kargs.d gotcha |
+| `cat /proc/cmdline` shows `mem_sleep_default=deep` despite `20-suspend.toml` declaring `s2idle` | [`bootc` docs](https://bootc.dev/bootc/building/kernel-arguments.html) mark it **undefined behavior** when a kargs.d value changes across versions of the same fragment (this one shipped `deep` before PR #16 corrected it to `s2idle`) — once a value like this is baked into a deployment's persisted kernelopts, later `bootc upgrade`s can keep carrying the old value forward instead of reconciling to the fragment's current content. Confirmed on this machine 2026-09-19: `rpm-ostree kargs` showed `deep` on a deployment built long after the `s2idle` fix landed. **Harmless in practice on this hardware**: `cat /sys/power/mem_sleep` reports only `s2idle` — the firmware exposes no `deep` state at all, so the stale karg has nothing to select and resume is not currently degraded by it. One observed effect: `rtcwake -m mem` asks for the stale `deep` and fails with `write error` (2026-11-04; see "Testing suspend/resume"); desktop suspend on 2026-12-03 made the same failed `deep` attempt, then fell back to `s2idle` (which slept in 8 of 15 attempts that day; see "Testing suspend/resume"). Worth fixing for hygiene (declared intent should match reality) and because a future firmware/BIOS update could theoretically add a `deep` state this karg would then actually select, not because anything is broken today | one-time local correction, which then persists correctly across future upgrades the same way the wrong value did. Run `rpm-ostree kargs` bare first to confirm the deployment actually carries `deep` — `--delete` fails if it doesn't: `sudo rpm-ostree kargs --delete=mem_sleep_default=deep --append=mem_sleep_default=s2idle`, then reboot. Re-check any OTHER kargs.d fragment you edit after its first deploy — this isn't specific to suspend, it's a general bootc kargs.d gotcha |
 | No audio; journal floods with `FW reported error: 9` / `failed to create module pipeline` | SOF topology ABI (3.29) newer than the kernel's SOF driver ABI (3.23); no ABI-≤3.23 firmware in repos to downgrade to | `25-audio-sof-bypass.toml` forces the legacy HDA driver (`snd_intel_dspcfg.dsp_driver=1`), sidestepping SOF; verify `journalctl -k \| grep -i dsp_driver` |
 | Frequent corrected MCEs in the journal | machine-check events need per-event bank/status decode; zero EDAC `igen6` counters alone do not exclude DRAM faults | `rasdaemon` records/decodes them; `mcelog` is masked (its trigger tried to offline a CPU). Decode with `sudo ras-mc-ctl --errors` |
 | `smartd` warns of media errors / available-spare drop | NVMe wear or developing fault | `journalctl -u smartd`; confirm with `sudo smartctl -a /dev/nvmeN`; a falling available-spare or rising media-error count is an escalation/back-up signal |
@@ -1279,6 +1282,13 @@ Reading the result:
 - Missing RAS tools, inaccessible journals or unavailable counters mean
   **unknown**, not zero errors. RAS database counts and journal excerpts have
   different lifetimes; the health helper labels its bounded current-boot window.
+
+**This laptop, as of 2026-12-14.** `ras-mc-ctl --errors` holds at least 5,344
+corrected Level-2 cache events since 2026-06-15, every one on `apicid=0x20`, bank `0x14`,
+and none with the uncorrected bit set. 4,515 carry threshold status `yellow`,
+which Intel defines as corrected errors past the CPU's threshold: still
+operating, schedule service. This is consistent with a marginal core (a warranty
+matter); whether a lower `platform_profile` changes the rate has not been tested.
 
 Microcode: `microcode_ctl` is layered at the latest Fedora revision in `build.sh`.
 Early-load takes effect once the initramfs is regenerated (on a base bump); confirm

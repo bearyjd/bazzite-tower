@@ -14,14 +14,33 @@ r16.1 are historical names used in the project documentation.
 - The leftover Steam helper scripts and the MangoHud, vkBasalt and ProtonUp-Qt
   default-flatpak entries are removed, and the build fails if removing game software takes any
   other package with it.
-- The image no longer ships Steam, Lutris, Gamescope, ScopeBuddy, MangoHud,
-  vkBasalt or the umu launcher, and no longer pins Steam or Lutris for new
-  users. The open-file limit and XR glasses rules are unchanged.
-  [Change](https://github.com/bearyjd/bazzite-tower/pull/325)
 - The `none` profile and its reviewed `:latest` dispatch are merged. It retains
   Bazzite's firewalld and omits OpenSnitch and Snitchwatch. No successful
   `publish-none` run has been recorded. `:stable` remains frozen.
   [Source](https://github.com/bearyjd/bazzite-tower/pull/311) · [Publisher](https://github.com/bearyjd/bazzite-tower/pull/313) · [Legacy retirement](https://github.com/bearyjd/bazzite-tower/pull/314)
+
+## 2026-12-12 · r17.1 De-gamed image
+
+- `:snitchwatch-system` published from accepted Tower source `9360ec7d` as
+  `sha256:4fd8fe85abab95cb6a6021901570c936027af0e263ab859ad709f37cfeb5425c`,
+  on Bazzite `45.20261207`. The Snitchwatch bridge is unchanged from r17.
+- The image no longer ships Steam, Lutris, Gamescope, ScopeBuddy, MangoHud,
+  vkBasalt or the umu launcher, and no longer pins Steam or Lutris for new
+  users. The open-file limit and XR glasses rules are unchanged.
+- The publish run's smoke test passed.
+- Partial laptop acceptance, 2026-12-15, on a later refresh of the same accepted
+  source, `sha256:7abf4f0378984193ee64d01c4d9fec0ca21cae49479eed86e7abb8a0bb9ab5ab`
+  ([refresh run](https://github.com/bearyjd/bazzite-tower/actions/runs/49175457718)),
+  kernel `7.3.6-ogc4.1`. Passed: `steam`, `lutris` and `terra-gamescope` absent,
+  no failed system units (the user `ibus-portal.service` fails, as before the
+  upgrade), the one new error-level journal line seen being libvirt pointing at a
+  removed ISO in a local VM definition, Docker container DNS,
+  Distrobox entry, a diskless KVM guest on the libvirt NAT network, NVIDIA and
+  sound devices detected, and the OpenSnitch eBPF runtime check. Snitchwatch
+  readiness reports NOT READY for an unreviewed Flatpak version. Not yet checked:
+  desktop use, suspend and resume, external display, audio playback and
+  Snitchwatch on screen.
+  [Dispatch](https://github.com/bearyjd/bazzite-tower/actions/runs/48993809822) · [Change](https://github.com/bearyjd/bazzite-tower/pull/325) · [Accepted policy](https://github.com/bearyjd/bazzite-tower/pull/326)
 
 ## 2026-12-09 · r17 Connection History bridge
 

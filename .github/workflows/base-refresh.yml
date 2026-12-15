@@ -184,7 +184,7 @@ jobs:
     - name: Collect installed RPM SPDX and immutable OCI evidence
       run: python3 control/ci/base-refresh.py collect --control control --data "$RUNNER_TEMP/data" --profile "$PROFILE" --base
         "$BASE" --version "$VERSION"
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: refresh-image-${{ matrix.profile }}
         path: ${{ runner.temp }}/data/
@@ -364,7 +364,7 @@ jobs:
           confirmed+=("$tag")
         done
         echo "REFRESH_PASS profile=$PROFILE digest=$VALIDATED_DIGEST base=$BASE accepted_source=$SOURCE" >> "$GITHUB_STEP_SUMMARY"
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: refresh-receipt-system
         path: |-
@@ -479,7 +479,7 @@ jobs:
     - name: Collect installed RPM SPDX and immutable OCI evidence
       run: python3 control/ci/base-refresh.py collect --control control --data "$RUNNER_TEMP/data" --profile "$PROFILE" --base
         "$BASE" --version "$VERSION"
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: refresh-image-none
         path: ${{ runner.temp }}/data/
@@ -661,7 +661,7 @@ jobs:
           confirmed+=("$tag")
         done
         echo "REFRESH_PASS profile=$PROFILE digest=$VALIDATED_DIGEST base=$BASE accepted_source=$SOURCE" >> "$GITHUB_STEP_SUMMARY"
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: refresh-receipt-none
         path: |-

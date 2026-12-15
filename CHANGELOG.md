@@ -28,11 +28,13 @@ r16.1 are historical names used in the project documentation.
   vkBasalt or the umu launcher, and no longer pins Steam or Lutris for new
   users. The open-file limit and XR glasses rules are unchanged.
 - The publish run's smoke test passed.
-- Partial laptop acceptance, 2026-12-14, on a later refresh of the same accepted
+- Partial laptop acceptance, 2026-12-15, on a later refresh of the same accepted
   source, `sha256:7abf4f0378984193ee64d01c4d9fec0ca21cae49479eed86e7abb8a0bb9ab5ab`
   ([refresh run](https://github.com/bearyjd/bazzite-tower/actions/runs/49175457718)),
   kernel `7.3.6-ogc4.1`. Passed: `steam`, `lutris` and `terra-gamescope` absent,
-  no failed units or new error-level journal messages, Docker container DNS,
+  no failed system units (the user `ibus-portal.service` fails, as before the
+  upgrade), the one new error-level journal line seen being libvirt pointing at a
+  removed ISO in a local VM definition, Docker container DNS,
   Distrobox entry, a diskless KVM guest on the libvirt NAT network, NVIDIA and
   sound devices detected, and the OpenSnitch eBPF runtime check. Snitchwatch
   readiness reports NOT READY for an unreviewed Flatpak version. Not yet checked:

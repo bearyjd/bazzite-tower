@@ -10,7 +10,7 @@ Full detail lives in `CLAUDE.md` (same rules, longer), `README.md`, `docs/RUNBOO
 3. Finish by writing a short result file (what changed, what you ran with PASS/FAIL, what is unverified). Do not paste logs.
 
 ## Commands (from `Justfile`; do not invent others)
-- `just lint` (shellcheck over all `*.sh`; may fail on root-owned dirs under `output/`, so run `shellcheck <file>` on what you touched)
+- `just lint` (shellcheck over every `*.sh` git can see)
 - `just check` (Justfile syntax), `just lint-containerfile` (hadolint, seconds)
 - `just token-report [--since YYYY-MM-DD] [--project substring] [--json]` (read-only Claude/Codex local usage aggregates; last seven days by default, text <=40 lines, no message content)
 - `just smoke` (asserts a BUILT image; one of CI's pre-push gates) — needs `just build` first

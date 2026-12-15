@@ -27,8 +27,18 @@ r16.1 are historical names used in the project documentation.
 - The image no longer ships Steam, Lutris, Gamescope, ScopeBuddy, MangoHud,
   vkBasalt or the umu launcher, and no longer pins Steam or Lutris for new
   users. The open-file limit and XR glasses rules are unchanged.
-- The publish run's smoke test passed. Laptop runtime acceptance is not yet
-  recorded. [Dispatch](https://github.com/bearyjd/bazzite-tower/actions/runs/48993809822) · [Change](https://github.com/bearyjd/bazzite-tower/pull/325) · [Accepted policy](https://github.com/bearyjd/bazzite-tower/pull/326)
+- The publish run's smoke test passed.
+- Partial laptop acceptance, 2026-12-14, on a later refresh of the same accepted
+  source, `sha256:7abf4f0378984193ee64d01c4d9fec0ca21cae49479eed86e7abb8a0bb9ab5ab`
+  ([refresh run](https://github.com/bearyjd/bazzite-tower/actions/runs/49175457718)),
+  kernel `7.3.6-ogc4.1`. Passed: `steam`, `lutris` and `terra-gamescope` absent,
+  no failed units or new error-level journal messages, Docker container DNS,
+  Distrobox entry, a diskless KVM guest on the libvirt NAT network, NVIDIA and
+  sound devices detected, and the OpenSnitch eBPF runtime check. Snitchwatch
+  readiness reports NOT READY for an unreviewed Flatpak version. Not yet checked:
+  desktop use, suspend and resume, external display, audio playback and
+  Snitchwatch on screen.
+  [Dispatch](https://github.com/bearyjd/bazzite-tower/actions/runs/48993809822) · [Change](https://github.com/bearyjd/bazzite-tower/pull/325) · [Accepted policy](https://github.com/bearyjd/bazzite-tower/pull/326)
 
 ## 2026-12-09 · r17 Connection History bridge
 

@@ -7,6 +7,9 @@ r16.1 are historical names used in the project documentation.
 
 ## Unreleased
 
+- `ujust tower-tpm-unlock` enrolls, replaces or removes TPM2 auto-unlock on every LUKS
+  volume on the kernel command line. It leaves passphrases and recovery keys alone and
+  changes nothing unless every volume passes its checks first.
 - The Docker drop-in drift check and runbook now restore the shipped file instead
   of telling you to delete it, which left no drop-in at all.
 - Snitchwatch readiness accepts Flatpak 1.18.5 and 1.18.6, whose socket

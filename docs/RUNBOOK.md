@@ -1330,15 +1330,18 @@ for this laptop are recorded below.
 | TPM | `PASS` TPM2 (`tpm0`, `/dev/tpmrm0`) |
 | TPM2 LUKS keyslot | `WARN` at the time of the run. Afterwards (owner-reported) a `systemd-tpm2` token bound to PCR 7 only was enrolled in keyslot 2 of both volumes, next to a passphrase (slot 0) and a recovery key (slot 1) |
 
-TPM unlock is **not yet verified**: it needs `rd.luks.options=<uuid>=tpm2-device=auto`
-for both volumes (tried first as a one-off boot-menu edit, not made permanent). The
-initramfs already carries `systemd-cryptsetup`, the `systemd-tpm2` token plugin and
-`tpm2-tss`, so no image change is expected. PCR 7 tracks only the Secure Boot state;
+The initramfs already carries `systemd-cryptsetup`, the `systemd-tpm2` token plugin and
+`tpm2-tss`, and tries the enrolled token on every boot without an `rd.luks.options`
+argument. On 2026-12-09, 12-12 and 12-14 the TPM refused it (`TPM policy does not
+match current system state`), so the passphrase was asked; the likely cause is a
+Secure Boot dbx update changing PCR 7. Check with `sudo ujust tower-tpm-unlock`
+and repair with `sudo ujust tower-tpm-unlock reenroll`, which covers both volumes
+(Bazzite's `ujust setup-luks-tpm-unlock` handles a single volume and stops on this layout). PCR 7 tracks only the Secure Boot state;
 `/boot` is unencrypted and the initramfs and kernel command line are not covered, so
 this protects against drive theft but not against a determined attacker with the
 machine (a TPM PIN or a GRUB password narrows that). A change to Secure Boot keys or MOK
 enrollment changes PCR 7 and falls back to the passphrase; re-enroll with
-`systemd-cryptenroll --wipe-slot=tpm2` and the same enroll command.
+`sudo ujust tower-tpm-unlock reenroll`.
 
 Offline tests: `tests/test-tower-health-boot-chain.py` (fixtures for every
 state above, including the root and non-root paths).

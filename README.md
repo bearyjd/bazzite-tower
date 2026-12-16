@@ -191,6 +191,7 @@ Not available in Fedora or RPM Fusion (the one Fedora-44 COPR has zero builds), 
 | `ujust vm-net-status` | `virsh -c qemu:///system net-list --all` |
 | `ujust fix-vm-groups` | Add the current user to `kvm`, `libvirt` (then log out/in) |
 | `ujust wifi-debug` | Dump Wi-Fi diagnostics (rfkill, `lspci`, `iwlwifi`/`DMAR` dmesg, modules, NetworkManager, firmware, kernel cmdline) — read-only, works offline |
+| `ujust tower-tpm-unlock [status\|enroll\|reenroll\|remove]` | TPM2 auto-unlock for every LUKS volume on the kernel command line (Bazzite's `setup-luks-tpm-unlock` handles only one and fails on this two-disk layout). Binds to PCR 7; needs sudo and a terminal; only tpm2 keyslots are ever changed. `reenroll` after the TPM stops accepting the key |
 | `ujust tower-health` | Read-only summary of optional services, monitoring, firmware, and security-tool availability |
 | `sudo ujust opensnitch-readiness` | Read-only system-profile preflight for OpenSnitch and the packaged Snitchwatch bridge |
 | `ujust snitchwatch-deny [status\|on\|confirm\|off] [minutes]` | System profile only: opt-in, auto-reverting OpenSnitch `DefaultAction: deny` trial; the image keeps shipping `allow`. Refuses the legacy profile; a reboot or timeout before `confirm` reverts it |

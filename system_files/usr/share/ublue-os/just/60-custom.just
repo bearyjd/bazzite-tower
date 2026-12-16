@@ -111,6 +111,14 @@ enable-waydroid:
 tower-health mode="":
     @/usr/libexec/bazzite-tower-health {{ quote(mode) }}
 
+# TPM2 auto-unlock of every LUKS volume on the kernel command line (Bazzite's
+# own recipe handles one volume). Actions: status (default), enroll, reenroll
+# (after the TPM refuses the key, e.g. a Secure Boot dbx update), remove.
+# Only tpm2 keyslots are ever changed; passphrases and recovery keys are kept.
+[group('Diagnostics')]
+tower-tpm-unlock action="status":
+    @sudo /usr/libexec/bazzite-tower-luks-tpm {{ quote(action) }}
+
 # BEGIN snitchwatch
 # Check that OpenSnitch is active, remains fail-open, and can reach the local
 # Snitchwatch bridge endpoint. This is read-only and deliberately never changes

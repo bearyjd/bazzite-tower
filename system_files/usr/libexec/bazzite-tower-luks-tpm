@@ -1,0 +1,200 @@
+#!/usr/bin/python3 -I
+"""bazzite-tower-luks-tpm: TPM2 auto-unlock for every LUKS2 volume named on the kernel command line.
+
+Bazzite's own `ujust setup-luks-tpm-unlock` handles one volume and fails when the
+command line carries several `rd.luks.uuid=` arguments, as this laptop does (one
+LUKS2 volume per NVMe, both in one btrfs). This helper covers all of them.
+
+  status    read-only: per volume, the TPM2 token (PCRs, keyslot), the other keyslots
+            and whether this boot's unlock was refused by the TPM
+  enroll    enroll a TPM2 key on each volume that has none
+  reenroll  replace the TPM2 key on each volume (after the TPM stopped accepting it)
+  remove    wipe the TPM2 key from each volume
+
+Only slots of type tpm2 are ever wiped. A passphrase or recovery key is never
+touched, and nothing is changed unless every volume passes the preflight, which
+includes at least one non-TPM keyslot per volume. The key is bound to PCR 7 (Secure
+Boot state): a Secure Boot key or dbx update changes it and the volume then falls
+back to the passphrase until `reenroll`. Needs root.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+ROOT = ''  # tests point this at a fixture tree; never read from the environment
+PCRS = '7'
+UUID = re.compile(r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$')
+COMMANDS = ('status', 'enroll', 'reenroll', 'remove')
+
+
+class Fail(Exception):
+    pass
+
+
+def volumes(cmdline):
+    found = []
+    for token in cmdline.split():
+        if not token.startswith('rd.luks.uuid='):
+            continue
+        value = token.split('=', 1)[1]
+        value = value[5:] if value.startswith('luks-') else value
+        if not UUID.match(value):
+            raise Fail(f'refusing: unexpected value in {token!r}')
+        if value not in found:
+            found.append(value)
+    if not found:
+        raise Fail('no rd.luks.uuid= on the kernel command line, so there is nothing to unlock')
+    return found
+
+
+def device(uuid):
+    path = f'{ROOT}/dev/disk/by-uuid/{uuid}'
+    if not os.path.exists(path):
+        raise Fail(f'{path} does not exist')
+    return path
+
+
+BIN = {'cryptsetup': '/usr/sbin/cryptsetup', 'systemd-cryptenroll': '/usr/bin/systemd-cryptenroll',
+       'journalctl': '/usr/bin/journalctl'}
+
+
+def run(argv, **kwargs):
+    return subprocess.run([BIN[argv[0]], *argv[1:]], text=True, **kwargs)
+
+
+def inspect(dev):
+    """Return the TPM2 tokens and the keyslots that are not TPM2, or raise Fail."""
+    if run(['cryptsetup', 'isLuks', '--type', 'luks2', dev], capture_output=True).returncode != 0:
+        raise Fail(f'{dev} is not a LUKS2 volume')
+    dump = run(['cryptsetup', 'luksDump', '--dump-json-metadata', dev], capture_output=True)
+    if dump.returncode != 0:
+        raise Fail(f'cannot read the LUKS header of {dev}: {dump.stderr.strip()}')
+    try:
+        meta = json.loads(dump.stdout)
+    except ValueError:
+        raise Fail(f'unreadable LUKS metadata for {dev}')
+    tokens = [t for t in meta.get('tokens', {}).values() if t.get('type') == 'systemd-tpm2']
+    tpm_slots = {str(k) for t in tokens for k in t.get('keyslots', [])}
+    # systemd-cryptenroll --wipe-slot=tpm2 wipes whatever the matching tokens point at
+    # (verified on a scratch header: a second token sharing the TPM2 keyslot got its
+    # other keyslot wiped too), so only unambiguous layouts are acceptable.
+    if any(len(t.get('keyslots', [])) != 1 for t in tokens):
+        raise Fail(f'{dev}: a TPM2 token does not point at exactly one keyslot; refusing')
+    for t in meta.get('tokens', {}).values():
+        if t.get('type') != 'systemd-tpm2' and tpm_slots & {str(k) for k in t.get('keyslots', [])}:
+            raise Fail(f"{dev}: a {t.get('type')} token shares a keyslot with the TPM2 key; refusing")
+    claimed = {str(k) for t in meta.get('tokens', {}).values() if t.get('type') != 'systemd-recovery'
+               for k in t.get('keyslots', [])}
+    other = sorted(set(meta.get('keyslots', {})) - claimed, key=int)  # passphrase or recovery key
+    return tokens, other
+
+
+def refused_this_boot():
+    out = run(['journalctl', '-b', '-t', 'systemd-cryptsetup', '-o', 'cat', '--no-pager'],
+              capture_output=True)
+    return out.returncode == 0 and 'TPM policy does not match' in out.stdout
+
+
+def need_root():
+    if os.geteuid() != 0:
+        raise Fail('needs root: run `ujust tower-tpm-unlock ...` (it uses sudo)')
+
+
+def cmdline():
+    with open(f'{ROOT}/proc/cmdline') as handle:
+        return handle.read()
+
+
+def status():
+    need_root()
+    vols = volumes(cmdline())
+    print(f'TPM2 device: {"present" if os.path.exists(f"{ROOT}/dev/tpmrm0") else "MISSING (/dev/tpmrm0)"}')
+    bad = 0
+    for uuid in vols:
+        try:
+            tokens, other = inspect(device(uuid))
+        except Fail as err:
+            print(f'{uuid}: ERROR {err}')
+            bad += 1
+            continue
+        if tokens:
+            detail = ', '.join(
+                f"keyslot {t.get('keyslots')} PCRs {t.get('tpm2-pcrs')}" + (' +PIN' if t.get('tpm2-pin') else '')
+                for t in tokens)
+            print(f'{uuid}: TPM2 enrolled ({detail}); other keyslots {other}')
+        else:
+            print(f'{uuid}: no TPM2 key; other keyslots {other}')
+    if refused_this_boot():
+        print('This boot: the TPM refused the stored key ("policy does not match", usually a Secure Boot '
+              'key or dbx update). Run: sudo ujust tower-tpm-unlock reenroll')
+    return 1 if bad else 0
+
+
+def change(action):
+    need_root()
+    vols = volumes(cmdline())
+    if not os.path.exists(f'{ROOT}/dev/tpmrm0'):
+        raise Fail('no TPM2 device (/dev/tpmrm0)')
+    plan = []
+    for uuid in vols:  # preflight everything before changing anything
+        dev = device(uuid)
+        tokens, other = inspect(dev)
+        if not other:
+            raise Fail(f'{dev} has no passphrase or recovery keyslot besides the TPM2 key; refusing')
+        if action == 'enroll' and tokens:
+            print(f'{uuid}: already has a TPM2 key, skipping (use `reenroll` to replace it)')
+            continue
+        if action == 'remove' and not tokens:
+            print(f'{uuid}: no TPM2 key, skipping')
+            continue
+        if action == 'reenroll' and any(t.get('tpm2-pin') for t in tokens):
+            raise Fail(f'{dev}: the existing TPM2 key needs a PIN, which reenroll would drop; '
+                       'run `remove`, then enroll it by hand with --tpm2-with-pin=yes')
+        for t in tokens:
+            if action == 'reenroll' and t.get('tpm2-pcrs') != [int(p) for p in PCRS.split(',')]:
+                print(f"{uuid}: note: replacing PCRs {t.get('tpm2-pcrs')} with PCR {PCRS}")
+        plan.append((uuid, dev, bool(tokens)))
+    if not plan:
+        print('nothing to do')
+        return 0
+    for uuid, _, has in plan:
+        print(f'{action} {uuid}' + (' (replacing the existing TPM2 key)' if has and action != 'remove' else ''))
+    if not sys.stdin.isatty():
+        raise Fail('needs a terminal to confirm and to ask for an existing passphrase')
+    try:
+        answer = input('Type yes to continue (your passphrase or recovery key stays valid): ').strip()
+    except (EOFError, KeyboardInterrupt):
+        answer = ''
+    if answer != 'yes':
+        print('cancelled')
+        return 1
+    for uuid, dev, has in plan:
+        argv = ['systemd-cryptenroll']
+        if action == 'remove':
+            argv += ['--wipe-slot=tpm2']
+        else:
+            argv += ['--tpm2-device=auto', f'--tpm2-pcrs={PCRS}']
+            if has:
+                argv += ['--wipe-slot=tpm2']  # runs after the new key is enrolled
+        if run(argv + [dev]).returncode != 0:
+            raise Fail(f'systemd-cryptenroll failed for {uuid}; volumes after it were not changed')
+    print('Done. Reboot to test; the passphrase still works if the TPM declines.')
+    return 0
+
+
+def main(argv):
+    action = argv[1] if len(argv) > 1 else 'status'
+    if action not in COMMANDS or len(argv) > 2:
+        print(f'usage: {os.path.basename(argv[0])} [{"|".join(COMMANDS)}]', file=sys.stderr)
+        return 2
+    try:
+        return status() if action == 'status' else change(action)
+    except Fail as err:
+        print(f'error: {err}', file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

@@ -758,6 +758,11 @@ check "Cockpit loopback socket drop-in resets wildcard listener" \
 check "tower-health helper is executable" test -x /usr/libexec/bazzite-tower-health
 check "tower-health helper has the boot-chain baseline section" grep -q 'Boot-chain baseline' /usr/libexec/bazzite-tower-health
 check "tower-health helper has the update-pipeline section" grep -q 'Update pipeline' /usr/libexec/bazzite-tower-health
+check "luks-tpm helper is executable" test -x /usr/libexec/bazzite-tower-luks-tpm
+check "luks-tpm helper only ever wipes tpm2 slots" \
+    bash -c "[[ \$(grep -o -E -- '--wipe-slot[=[:space:]]*[[:alnum:],]*' /usr/libexec/bazzite-tower-luks-tpm | sort -u) == '--wipe-slot=tpm2' ]]"
+check "tower-tpm-unlock ujust recipe present" \
+    grep -q '^tower-tpm-unlock ' /usr/share/ublue-os/just/60-custom.just
 
 echo "== MOTD rebrand =="
 # Guards against the upstream image-info.json (which the login MOTD reads

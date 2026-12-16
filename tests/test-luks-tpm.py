@@ -75,7 +75,7 @@ class Fixture(unittest.TestCase):
 
     def fake_run(self, argv, **kwargs):
         self.calls.append(list(argv))
-        prog, dev = argv[0], argv[-1]
+        prog, dev = Path(argv[0]).name, argv[-1]
         done = lambda rc=0, out='': subprocess.CompletedProcess(argv, rc, out, '')
         if prog == 'cryptsetup' and argv[1] == 'isLuks':
             return done(0 if self.luks2[self.uuid_of(dev)] else 1)
@@ -174,6 +174,42 @@ class Changes(Fixture):
         rc, _, err = self.go('reenroll')
         self.assertEqual(rc, 1)
         self.assertIn('no passphrase or recovery keyslot', err)
+        self.assertEqual(self.enroll_calls(), [])
+
+    def test_a_token_sharing_the_tpm_keyslot_blocks_everything(self):
+        # Seen with real systemd-cryptenroll: --wipe-slot=tpm2 then also wiped slot 1.
+        self.headers[A] = header(tpm=True)
+        self.headers[A]['tokens']['1'] = {'type': 'other', 'keyslots': ['2', '1']}
+        for action in ('reenroll', 'remove'):
+            rc, _, err = self.go(action)
+            self.assertEqual(rc, 1)
+            self.assertIn('shares a keyslot', err)
+        self.assertEqual(self.enroll_calls(), [])
+
+    def test_a_tpm_token_with_several_keyslots_blocks_everything(self):
+        self.headers[B] = header(tpm=True)
+        self.headers[B]['tokens']['0']['keyslots'] = ['2', '1']
+        self.assertEqual(self.go('reenroll')[0], 1)
+        self.assertEqual(self.enroll_calls(), [])
+
+    def test_a_recovery_token_on_its_own_slot_is_fine(self):
+        self.headers[A] = header(tpm=True)
+        self.headers[A]['tokens']['1'] = {'type': 'systemd-recovery', 'keyslots': ['1']}
+        self.assertEqual(self.go('reenroll')[0], 0)
+
+    def test_reenroll_refuses_to_drop_a_pin(self):
+        self.headers[A] = header(tpm=True)
+        self.headers[A]['tokens']['0']['tpm2-pin'] = True
+        rc, _, err = self.go('reenroll')
+        self.assertEqual(rc, 1)
+        self.assertIn('PIN', err)
+        self.assertEqual(self.enroll_calls(), [])
+
+    def test_a_fido2_or_orphan_slot_is_not_a_fallback(self):
+        self.headers[A] = header(tpm=True, passphrase=False, recovery=False)
+        self.headers[A]['keyslots']['3'] = {}
+        self.headers[A]['tokens']['1'] = {'type': 'systemd-fido2', 'keyslots': ['3']}
+        self.assertEqual(self.go('reenroll')[0], 1)
         self.assertEqual(self.enroll_calls(), [])
 
     def test_one_bad_volume_means_no_volume_is_changed(self):

@@ -760,7 +760,7 @@ check "tower-health helper has the boot-chain baseline section" grep -q 'Boot-ch
 check "tower-health helper has the update-pipeline section" grep -q 'Update pipeline' /usr/libexec/bazzite-tower-health
 check "luks-tpm helper is executable" test -x /usr/libexec/bazzite-tower-luks-tpm
 check "luks-tpm helper only ever wipes tpm2 slots" \
-    bash -c "! grep -E -- '--wipe-slot=(all|password|recovery|empty|[0-9])' /usr/libexec/bazzite-tower-luks-tpm"
+    bash -c "[[ \$(grep -o -E -- '--wipe-slot[=[:space:]]*[[:alnum:],]*' /usr/libexec/bazzite-tower-luks-tpm | sort -u) == '--wipe-slot=tpm2' ]]"
 check "tower-tpm-unlock ujust recipe present" \
     grep -q '^tower-tpm-unlock ' /usr/share/ublue-os/just/60-custom.just
 

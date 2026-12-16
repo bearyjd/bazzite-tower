@@ -56,8 +56,12 @@ def device(uuid):
     return path
 
 
+BIN = {'cryptsetup': '/usr/sbin/cryptsetup', 'systemd-cryptenroll': '/usr/bin/systemd-cryptenroll',
+       'journalctl': '/usr/bin/journalctl'}
+
+
 def run(argv, **kwargs):
-    return subprocess.run(argv, text=True, **kwargs)
+    return subprocess.run([BIN[argv[0]], *argv[1:]], text=True, **kwargs)
 
 
 def inspect(dev):
@@ -73,7 +77,17 @@ def inspect(dev):
         raise Fail(f'unreadable LUKS metadata for {dev}')
     tokens = [t for t in meta.get('tokens', {}).values() if t.get('type') == 'systemd-tpm2']
     tpm_slots = {str(k) for t in tokens for k in t.get('keyslots', [])}
-    other = sorted(set(meta.get('keyslots', {})) - tpm_slots, key=int)
+    # systemd-cryptenroll --wipe-slot=tpm2 wipes whatever the matching tokens point at
+    # (verified on a scratch header: a second token sharing the TPM2 keyslot got its
+    # other keyslot wiped too), so only unambiguous layouts are acceptable.
+    if any(len(t.get('keyslots', [])) != 1 for t in tokens):
+        raise Fail(f'{dev}: a TPM2 token does not point at exactly one keyslot; refusing')
+    for t in meta.get('tokens', {}).values():
+        if t.get('type') != 'systemd-tpm2' and tpm_slots & {str(k) for k in t.get('keyslots', [])}:
+            raise Fail(f"{dev}: a {t.get('type')} token shares a keyslot with the TPM2 key; refusing")
+    claimed = {str(k) for t in meta.get('tokens', {}).values() if t.get('type') != 'systemd-recovery'
+               for k in t.get('keyslots', [])}
+    other = sorted(set(meta.get('keyslots', {})) - claimed, key=int)  # passphrase or recovery key
     return tokens, other
 
 
@@ -85,7 +99,7 @@ def refused_this_boot():
 
 def need_root():
     if os.geteuid() != 0:
-        raise Fail('needs root: run `sudo ujust tower-tpm-unlock ...`')
+        raise Fail('needs root: run `ujust tower-tpm-unlock ...` (it uses sudo)')
 
 
 def cmdline():
@@ -135,6 +149,12 @@ def change(action):
         if action == 'remove' and not tokens:
             print(f'{uuid}: no TPM2 key, skipping')
             continue
+        if action == 'reenroll' and any(t.get('tpm2-pin') for t in tokens):
+            raise Fail(f'{dev}: the existing TPM2 key needs a PIN, which reenroll would drop; '
+                       'run `remove`, then enroll it by hand with --tpm2-with-pin=yes')
+        for t in tokens:
+            if action == 'reenroll' and t.get('tpm2-pcrs') != [int(p) for p in PCRS.split(',')]:
+                print(f"{uuid}: note: replacing PCRs {t.get('tpm2-pcrs')} with PCR {PCRS}")
         plan.append((uuid, dev, bool(tokens)))
     if not plan:
         print('nothing to do')
@@ -143,7 +163,11 @@ def change(action):
         print(f'{action} {uuid}' + (' (replacing the existing TPM2 key)' if has and action != 'remove' else ''))
     if not sys.stdin.isatty():
         raise Fail('needs a terminal to confirm and to ask for an existing passphrase')
-    if input('Type yes to continue (your passphrase or recovery key stays valid): ').strip() != 'yes':
+    try:
+        answer = input('Type yes to continue (your passphrase or recovery key stays valid): ').strip()
+    except (EOFError, KeyboardInterrupt):
+        answer = ''
+    if answer != 'yes':
         print('cancelled')
         return 1
     for uuid, dev, has in plan:

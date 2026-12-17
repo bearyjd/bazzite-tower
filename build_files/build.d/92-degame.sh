@@ -33,11 +33,15 @@ rm -f /etc/skel/.config/autostart/steam.desktop \
     /usr/bin/bazzite-steam-bpm \
     /usr/bin/bazzite-steam-firstrun
 
-# The base's default flatpak list still names the game overlays' Vulkan layers
-# and ProtonUp-Qt, which only manages Steam and Lutris compatibility tools.
-sed -i -E -e '/^org\.freedesktop\.Platform\.VulkanLayer\.(MangoHud|vkBasalt)\/\//d' \
-    -e '/^net\.davidotek\.pupgui2$/d' \
-    /usr/share/ublue-os/bazzite/flatpak/install
+# Older bases ship a default flatpak list naming the game overlays' Vulkan layers
+# and ProtonUp-Qt, which only manages Steam and Lutris compatibility tools. Bazzite
+# 45.20261216 no longer ships the file, so edit it only where it exists.
+flatpak_list=/usr/share/ublue-os/bazzite/flatpak/install
+if [[ -f "${flatpak_list}" ]]; then
+    sed -i -E -e '/^org\.freedesktop\.Platform\.VulkanLayer\.(MangoHud|vkBasalt)\/\//d' \
+        -e '/^net\.davidotek\.pupgui2$/d' \
+        "${flatpak_list}"
+fi
 
 # The base also pins both apps to the taskbar and app-menu favorites of every
 # new user. Drop only those entries. sed fails the build if a file is missing,

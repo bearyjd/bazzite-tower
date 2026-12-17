@@ -7,6 +7,19 @@ r16.1 are historical names used in the project documentation.
 
 ## Unreleased
 
+- The `none` profile and its reviewed `:latest` dispatch are merged. It retains
+  Bazzite's firewalld and omits OpenSnitch and Snitchwatch. No successful
+  `publish-none` run has been recorded. `:stable` remains frozen.
+  [Source](https://github.com/bearyjd/bazzite-tower/pull/311) · [Publisher](https://github.com/bearyjd/bazzite-tower/pull/313) · [Legacy retirement](https://github.com/bearyjd/bazzite-tower/pull/314)
+
+## 2026-12-16 · r17.2 TPM unlock and game-software clean-up
+
+- `:snitchwatch-system` published from accepted Tower source `12e5869a` as
+  `sha256:497c583a9611bdba4f197ae1a0b656092c35747d3dd001daa6c05e56a0ea5239`,
+  on Bazzite `45.20261207`
+  ([publish run](https://github.com/bearyjd/bazzite-tower/actions/runs/49712102398);
+  every job passed and the signature was verified). The Snitchwatch bridge is
+  unchanged from r17.
 - `ujust tower-tpm-unlock` enrolls, replaces or removes TPM2 auto-unlock on every LUKS
   volume on the kernel command line. It leaves passphrases and recovery keys alone and
   changes nothing unless every volume passes its checks first.
@@ -17,10 +30,9 @@ r16.1 are historical names used in the project documentation.
 - The leftover Steam helper scripts and the MangoHud, vkBasalt and ProtonUp-Qt
   default-flatpak entries are removed, and the build fails if removing game software takes any
   other package with it.
-- The `none` profile and its reviewed `:latest` dispatch are merged. It retains
-  Bazzite's firewalld and omits OpenSnitch and Snitchwatch. No successful
-  `publish-none` run has been recorded. `:stable` remains frozen.
-  [Source](https://github.com/bearyjd/bazzite-tower/pull/311) · [Publisher](https://github.com/bearyjd/bazzite-tower/pull/313) · [Legacy retirement](https://github.com/bearyjd/bazzite-tower/pull/314)
+- Not yet checked on the laptop: the image was staged there on 2026-12-16 but not
+  yet booted, so `ujust tower-tpm-unlock` and the Snitchwatch readiness result are
+  unverified on real hardware.
 
 ## 2026-12-12 · r17.1 De-gamed image
 

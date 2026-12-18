@@ -30,9 +30,28 @@ r16.1 are historical names used in the project documentation.
 - The leftover Steam helper scripts and the MangoHud, vkBasalt and ProtonUp-Qt
   default-flatpak entries are removed, and the build fails if removing game software takes any
   other package with it.
-- Not yet checked on the laptop: the image was staged there on 2026-12-16 but not
-  yet booted, so `ujust tower-tpm-unlock` and the Snitchwatch readiness result are
-  unverified on real hardware.
+- Laptop check, 2026-12-18 (the image is booted there as `sha256:497c583a…`):
+  - `ujust tower-tpm-unlock` status found a TPM2 key on both LUKS volumes (PCR 7) and
+    reported that this boot's unlock was refused ("policy does not match"), so the
+    passphrase was needed. `reenroll` then replaced the key on both volumes (new
+    keyslot 3, old slot 2 wiped; the passphrase slots were untouched). Not yet verified:
+    that the next reboot unlocks without a passphrase.
+  - `sudo ujust tower-health`: no failed system or user services, Secure Boot enabled,
+    LUKS2 root, TPM2 token enrolled, nothing staged. The OpenSnitch eBPF runtime check
+    gave WARN (17 bpf links, but the log does not reach back to the unit start, so a
+    `/proc` fallback is not ruled out).
+  - Corrected L2-cache machine checks continue at a few an hour on kernel 7.3.6. This
+    boot also logged `Memory failure ... unhandlable page` with `Soft-offlining pfn` for
+    two pages, while `HardwareCorrupted` is 0 kB and the RAS summary lists no memory
+    errors. The cause is not established; it is under investigation, and no tuning has
+    changed. rasdaemon also lists 8 disk errors on device `0:2096`, not yet identified.
+  - Not yet run: `sudo ujust snitchwatch-system-readiness`.
+- Known build break, not yet fixed on `main`: Bazzite `45.20261216` dropped
+  `/usr/share/ublue-os/bazzite/flatpak/install` (fix in
+  [#339](https://github.com/bearyjd/bazzite-tower/pull/339)), and Koji purged the signed
+  `golang-1.27.4-2.fc45` RPMs the daemon stage pins, so builds that run the daemon stage fail
+  with `download failed for golang` until the toolchain pin moves. The published image above is
+  unaffected.
 
 ## 2026-12-12 · r17.1 De-gamed image
 

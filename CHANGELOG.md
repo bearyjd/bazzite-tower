@@ -31,27 +31,33 @@ r16.1 are historical names used in the project documentation.
   default-flatpak entries are removed, and the build fails if removing game software takes any
   other package with it.
 - Laptop check, 2026-12-18 (the image is booted there as `sha256:497c583a…`):
-  - `ujust tower-tpm-unlock` status found a TPM2 key on both LUKS volumes (PCR 7) and
-    reported that this boot's unlock was refused ("policy does not match"), so the
-    passphrase was needed. `reenroll` then replaced the key on both volumes (new
-    keyslot 3, old slot 2 wiped; the passphrase slots were untouched). Not yet verified:
-    that the next reboot unlocks without a passphrase.
+  - TPM unlock: `ujust tower-tpm-unlock status` found a TPM2 key on both LUKS volumes
+    that this boot's unlock refused (PCR 7), so the passphrase was needed. `reenroll`
+    replaced the key on both volumes (new keyslot 3, old slot 2 wiped; the passphrase
+    slots were untouched). After the next reboot the volumes unlocked without a
+    passphrase, and `status` shows keyslot 3 with PCR 7 on both.
   - `sudo ujust tower-health`: no failed system or user services, Secure Boot enabled,
-    LUKS2 root, TPM2 token enrolled, nothing staged. The OpenSnitch eBPF runtime check
-    gave WARN (17 bpf links, but the log does not reach back to the unit start, so a
-    `/proc` fallback is not ruled out).
-  - Corrected L2-cache machine checks continue at a few an hour on kernel 7.3.6. This
-    boot also logged `Memory failure ... unhandlable page` with `Soft-offlining pfn` for
-    two pages, while `HardwareCorrupted` is 0 kB and the RAS summary lists no memory
-    errors. The cause is not established; it is under investigation, and no tuning has
-    changed. rasdaemon also lists 8 disk errors on device `0:2096`, not yet identified.
-  - Not yet run: `sudo ujust snitchwatch-system-readiness`.
-- Known build break, not yet fixed on `main`: Bazzite `45.20261216` dropped
-  `/usr/share/ublue-os/bazzite/flatpak/install` (fix in
-  [#339](https://github.com/bearyjd/bazzite-tower/pull/339)), and Koji purged the signed
-  `golang-1.27.4-2.fc45` RPMs the daemon stage pins, so builds that run the daemon stage fail
-  with `download failed for golang` until the toolchain pin moves. The published image above is
-  unaffected.
+    LUKS2 root, TPM2 token enrolled, nothing staged.
+  - Snitchwatch: `sudo /usr/libexec/bazzite-tower-snitchwatch-readiness` passes
+    (`ProcMonitorMethod ebpf`, 17 `bpf_link` fds, no fallback warning since the daemon
+    start). `DefaultAction` is `allow`. The graphical prompt and decision round trip was
+    not checked. `ujust snitchwatch-system-readiness` refuses to run without root.
+  - Also checked: the daemon socket is root-owned `0600`, nothing listens on
+    `127.0.0.1:50051`, both units are active, and `bootc upgrade --check` reaches the
+    registry and reports no change.
+  - Corrected L2-cache machine checks continue on one core (apicid 0x20), about 1.7 an hour
+    this boot on kernel 7.3.6. The previous boot's `Memory failure ... unhandlable page`
+    and `Soft-offlining pfn` lines (pfn 0xc4ca7b and 0x1c1f07) match the addresses in
+    these cache-error records; this boot has no such lines, EDAC counts are 0 and rasdaemon
+    lists no memory errors. No tuning has changed. rasdaemon also lists 8 disk errors on
+    device `0:2096`, not yet identified; SMART passes on both NVMe drives.
+  - Resume (suspend, then wake) was not exercised in this check.
+- Build breaks found while checking, both fixed on `main` through
+  [#339](https://github.com/bearyjd/bazzite-tower/pull/339): Bazzite `45.20261216` dropped
+  `/usr/share/ublue-os/bazzite/flatpak/install`, and Koji purged the signed
+  `golang-1.27.4-2.fc45` RPMs the daemon stage pins (the pin is now `1.27.5-2.fc45`).
+  The published image above is unaffected; the next daily publish needs the accepted
+  source repinned to pick the fixes up.
 
 ## 2026-12-12 · r17.1 De-gamed image
 

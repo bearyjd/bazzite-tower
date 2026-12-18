@@ -7,6 +7,19 @@ r16.1 are historical names used in the project documentation.
 
 ## Unreleased
 
+- The `none` profile and its reviewed `:latest` dispatch are merged. It retains
+  Bazzite's firewalld and omits OpenSnitch and Snitchwatch. No successful
+  `publish-none` run has been recorded. `:stable` remains frozen.
+  [Source](https://github.com/bearyjd/bazzite-tower/pull/311) · [Publisher](https://github.com/bearyjd/bazzite-tower/pull/313) · [Legacy retirement](https://github.com/bearyjd/bazzite-tower/pull/314)
+
+## 2026-12-16 · r17.2 TPM unlock and game-software clean-up
+
+- `:snitchwatch-system` published from accepted Tower source `12e5869a` as
+  `sha256:497c583a9611bdba4f197ae1a0b656092c35747d3dd001daa6c05e56a0ea5239`,
+  on Bazzite `45.20261207`
+  ([publish run](https://github.com/bearyjd/bazzite-tower/actions/runs/49712102398);
+  every job passed and the signature was verified). The Snitchwatch bridge is
+  unchanged from r17.
 - `ujust tower-tpm-unlock` enrolls, replaces or removes TPM2 auto-unlock on every LUKS
   volume on the kernel command line. It leaves passphrases and recovery keys alone and
   changes nothing unless every volume passes its checks first.
@@ -17,10 +30,34 @@ r16.1 are historical names used in the project documentation.
 - The leftover Steam helper scripts and the MangoHud, vkBasalt and ProtonUp-Qt
   default-flatpak entries are removed, and the build fails if removing game software takes any
   other package with it.
-- The `none` profile and its reviewed `:latest` dispatch are merged. It retains
-  Bazzite's firewalld and omits OpenSnitch and Snitchwatch. No successful
-  `publish-none` run has been recorded. `:stable` remains frozen.
-  [Source](https://github.com/bearyjd/bazzite-tower/pull/311) · [Publisher](https://github.com/bearyjd/bazzite-tower/pull/313) · [Legacy retirement](https://github.com/bearyjd/bazzite-tower/pull/314)
+- Laptop check, 2026-12-18 (the image is booted there as `sha256:497c583a…`):
+  - TPM unlock: `ujust tower-tpm-unlock status` found a TPM2 key on both LUKS volumes
+    that this boot's unlock refused (PCR 7), so the passphrase was needed. `reenroll`
+    replaced the key on both volumes (new keyslot 3, old slot 2 wiped; the passphrase
+    slots were untouched). After the next reboot the volumes unlocked without a
+    passphrase, and `status` shows keyslot 3 with PCR 7 on both.
+  - `sudo ujust tower-health`: no failed system or user services, Secure Boot enabled,
+    LUKS2 root, TPM2 token enrolled, nothing staged.
+  - Snitchwatch: `sudo /usr/libexec/bazzite-tower-snitchwatch-readiness` passes
+    (`ProcMonitorMethod ebpf`, 17 `bpf_link` fds, no fallback warning since the daemon
+    start). `DefaultAction` is `allow`. The graphical prompt and decision round trip was
+    not checked. `ujust snitchwatch-system-readiness` refuses to run without root.
+  - Also checked: the daemon socket is root-owned `0600`, nothing listens on
+    `127.0.0.1:50051`, both units are active, and `bootc upgrade --check` reaches the
+    registry and reports no change.
+  - Corrected L2-cache machine checks continue on one core (apicid 0x20), about 1.7 an hour
+    this boot on kernel 7.3.6. The previous boot's `Memory failure ... unhandlable page`
+    and `Soft-offlining pfn` lines (pfn 0xc4ca7b and 0x1c1f07) match the addresses in
+    these cache-error records; this boot has no such lines, EDAC counts are 0 and rasdaemon
+    lists no memory errors. No tuning has changed. rasdaemon also lists 8 disk errors on
+    device `0:2096`, not yet identified; SMART passes on both NVMe drives.
+  - Resume (suspend, then wake) was not exercised in this check.
+- Build breaks found while checking, both fixed on `main` through
+  [#339](https://github.com/bearyjd/bazzite-tower/pull/339): Bazzite `45.20261216` dropped
+  `/usr/share/ublue-os/bazzite/flatpak/install`, and Koji purged the signed
+  `golang-1.27.4-2.fc45` RPMs the daemon stage pins (the pin is now `1.27.5-2.fc45`).
+  The published image above is unaffected; the next daily publish needs the accepted
+  source repinned to pick the fixes up.
 
 ## 2026-12-12 · r17.1 De-gamed image
 

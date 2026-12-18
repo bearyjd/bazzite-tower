@@ -437,8 +437,10 @@ check "no Steam Big Picture launcher" test ! -e /usr/share/applications/bazzite-
 for script in bazzite-steam bazzite-steam-bpm bazzite-steam-firstrun; do
     check "no Steam helper: ${script}" bash -c 'test ! -e "$1" && test ! -L "$1"' _ "/usr/bin/${script}"
 done
-# The base's list is gone from Bazzite 45.20261216; absent is fine, present must be clean.
-check "no game entries in default flatpaks" bash -c '! test -f "$1" || ! grep -qE "VulkanLayer\.(MangoHud|vkBasalt)|net\.davidotek\.pupgui2" "$1"' _ /usr/share/ublue-os/bazzite/flatpak/install
+# The base's list is gone from Bazzite 45.20261216, so absent is fine. Scan every
+# list under ublue-os/*/flatpak/ instead, so a list that moves there still fails.
+# (bazzite-flatpak-eol names these as removals and is deliberately not scanned.)
+check "no game entries in default flatpaks" bash -c 'shopt -s nullglob; for f in /usr/share/ublue-os/*/flatpak/*; do [[ -f $f ]] || continue; ! grep -qE "VulkanLayer\.(MangoHud|vkBasalt)|net\.davidotek\.pupgui2" "$f" || exit 1; done'
 for pins in \
     /usr/share/plasma/layout-templates/org.kde.plasma.desktop.defaultPanel/contents/layout.js \
     /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/bazzite-pins.js \

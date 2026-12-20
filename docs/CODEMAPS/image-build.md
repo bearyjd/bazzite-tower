@@ -7,7 +7,7 @@
 ## Accepted products and upstream base refresh
 
 `.github/base-refresh-policy.json` pins both accepted product profiles to
-`630d2118998ebb940645b79b80d4432f1a22154a`. The scheduled system refresh publishes
+`bed4559eb2d8f05c582884c936a6f341f61cfcfd`. The scheduled system refresh publishes
 `:snitchwatch-system`. Only the owner’s reviewed dispatch with `publish_latest=true`
 can publish the `none` profile as `:latest`. Legacy `:stable` stays frozen. Historically, the r16.1 policy transition followed protected
 promotion and independent destination signature/SPDX checks. Host runtime
@@ -186,8 +186,8 @@ Tower builds the native bridge from Snitchwatch
 details, bounded support snapshots and profile audit controls. The bridge
 service orders startup after `time-sync.target` when scheduled, so an early
 clock adjustment is less likely to block history retention reductions.
-Base refresh continues to use the product source accepted in
-`.github/base-refresh-policy.json` until a separate policy repin.
+The `nativeSource` entry in `.github/base-refresh-policy.json` pins this
+same Snitchwatch commit and tree for base refresh.
 The GUI Flatpak has its own release process. Its system manifest permits D-Bus
 calls to firewalld for Host Firewall.
 

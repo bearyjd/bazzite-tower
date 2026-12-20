@@ -5525,3 +5525,143 @@ index 00000000..6260ded4
 +		t.Fatalf("ping error = %v, want service is not connected", err)
 +	}
 +}
+diff --git a/daemon/rule/snitchwatch_evidence_test.go b/daemon/rule/snitchwatch_evidence_test.go
+new file mode 100644
+index 00000000..651d8370
+--- /dev/null
++++ b/daemon/rule/snitchwatch_evidence_test.go
+@@ -0,0 +1,65 @@
++package rule
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestRuleFileGenerationTracksSameCountUpdatesAndRemovals(t *testing.T) {
++	loader, err := NewLoader(false)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer loader.watcher.Close()
++	file := filepath.Join(t.TempDir(), "watched.json")
++	write := func(body string) {
++		t.Helper()
++		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
++			t.Fatal(err)
++		}
++		if err := loader.loadRule(file); err != nil {
++			t.Fatal(err)
++		}
++	}
++	write(`{"name":"watched","duration":"always","action":"allow"}`)
++	first := loader.RuleFileGeneration()
++	write(`{"name":"watched","duration":"always","action":"allow","updated":"own save"}`)
++	if loader.RuleFileGeneration() != first {
++		t.Fatal("own save echo advanced the generation")
++	}
++	write(`{"name":"watched","duration":"always","action":"deny"}`)
++	if loader.RuleFileGeneration() != first+1 || loader.NumRules() != 1 {
++		t.Fatal("same-count change did not advance the generation")
++	}
++	if err := os.Remove(file); err != nil {
++		t.Fatal(err)
++	}
++	loader.deleteRule(file)
++	if loader.RuleFileGeneration() != first+2 || loader.NumRules() != 0 {
++		t.Fatal("removal did not advance the generation")
++	}
++}
++
++func TestConfinedListEvidenceCountsDistinctLatestResults(t *testing.T) {
++	baseSeq, baseBudget, baseFailed := ConfinedListEvidence()
++	path := t.TempDir()
++	other := t.TempDir()
++	check := func(wantSeq, wantBudget, wantFailed uint64) {
++		t.Helper()
++		seq, budget, failed := ConfinedListEvidence()
++		if seq != baseSeq+wantSeq || budget != baseBudget+wantBudget || failed != baseFailed+wantFailed {
++			t.Fatalf("evidence = %d:%d:%d, want %d:%d:%d", seq, budget, failed,
++				baseSeq+wantSeq, baseBudget+wantBudget, baseFailed+wantFailed)
++		}
++	}
++	confinedLoadRefused(path, 10, 20, false)
++	confinedLoadRefused(path, 10, 20, false)
++	confinedLoadDone(other, loadKept)
++	check(3, 1, 1)
++	confinedLoadDone(path, loadKept)
++	check(4, 0, 2)
++	confinedLoadDone(path, loadOK)
++	confinedLoadDone(other, loadCleared)
++	check(6, 0, 0)
++}
+diff --git a/daemon/ui/snitchwatch_evidence_test.go b/daemon/ui/snitchwatch_evidence_test.go
+new file mode 100644
+index 00000000..35ec77fa
+--- /dev/null
++++ b/daemon/ui/snitchwatch_evidence_test.go
+@@ -0,0 +1,63 @@
++package ui
++
++import (
++	"regexp"
++	"testing"
++	"time"
++
++	"github.com/evilsocket/opensnitch/daemon/rule"
++	"github.com/evilsocket/opensnitch/daemon/ui/protocol"
++	"golang.org/x/net/context"
++	"google.golang.org/grpc"
++	"google.golang.org/grpc/metadata"
++)
++
++type evidenceUI struct {
++	protocol.UIClient
++	ack     bool
++	calls   int
++	headers metadata.MD
++}
++
++func (ui *evidenceUI) Subscribe(ctx context.Context, _ *protocol.ClientConfig, opts ...grpc.CallOption) (*protocol.ClientConfig, error) {
++	ui.calls++
++	ui.headers, _ = metadata.FromOutgoingContext(ctx)
++	if ui.ack {
++		for _, opt := range opts {
++			if header, ok := opt.(grpc.HeaderCallOption); ok {
++				*header.HeaderAddr = metadata.Pairs(refreshMetadata, "1")
++			}
++		}
++	}
++	return &protocol.ClientConfig{}, nil
++}
++
++func TestRefreshRequiresNegotiationAndMatchingAcknowledgement(t *testing.T) {
++	ui := &evidenceUI{}
++	client := &Client{clientCtx: context.Background(), client: ui, rules: &rule.Loader{}}
++	client.refresh = ruleRefresh{ready: true, published: 5}
++	client.maybeRefreshRules(nil, time.Now())
++	client.maybeRefreshRules(metadata.Pairs(refreshMetadata, "1"), time.Now())
++	client.maybeRefreshRules(metadata.Pairs(refreshMetadata, "1", ruleRevisionMetadata, "017"), time.Now())
++	client.maybeRefreshRules(metadata.Pairs(refreshMetadata, "1", refreshMetadata, "1"), time.Now())
++	if ui.calls != 0 || client.refresh.inFlight {
++		t.Fatal("refresh started without a matching Ping acknowledgement")
++	}
++
++	client.refreshRules(ui, 6, client.rules.RuleRevision(), "17")
++	if client.refresh.published != 5 || time.Until(client.refresh.nextAttempt) < refreshInterval {
++		t.Fatal("missing acknowledgement did not retain dirty state and back off")
++	}
++	ui.ack = true
++	client.refreshRules(ui, 6, client.rules.RuleRevision()+1, "17")
++	if client.refresh.published != 6 || ui.calls != 2 || !client.refresh.retryDirty {
++		t.Fatal("acknowledged refresh did not advance the captured generation")
++	}
++	if got := ui.headers.Get(instanceMetadata); len(got) != 1 ||
++		!regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(got[0]) || got[0] != daemonInstance {
++		t.Fatal("refresh did not send the daemon instance")
++	}
++	if revision, ok := pingRuleRevision(ui.headers); !ok || revision != "17" {
++		t.Fatal("refresh did not send the negotiation header")
++	}
++}

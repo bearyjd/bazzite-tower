@@ -1401,10 +1401,54 @@ index 65a0f6ff..4cb959ac 100644
  
  // getProcPids returns the list of running PIDs, /proc or /proc/<pid>/task/ .
 diff --git a/daemon/rule/loader.go b/daemon/rule/loader.go
-index 5fb4600c..f9b1e11a 100644
+index 5fb4600c..f8a1996b 100644
 --- a/daemon/rule/loader.go
 +++ b/daemon/rule/loader.go
-@@ -123,6 +123,8 @@ func (l *Loader) Reload(path string) error {
+@@ -24,15 +24,17 @@ import (
+ // Loader is the object that holds the rules loaded from disk, as well as the
+ // rules watcher.
+ type Loader struct {
+-	watcher           *fsnotify.Watcher
+-	rules             map[string]*Rule
+-	activeRules       []string
+-	activeSnapshot    atomic.Pointer[activeRulesSnapshot]
+-	Path              string
+-	liveReload        bool
+-	liveReloadRunning bool
+-	checkSums         atomic.Bool
+-	stopLiveReload    chan struct{}
++	watcher            *fsnotify.Watcher
++	rules              map[string]*Rule
++	activeRules        []string
++	activeSnapshot     atomic.Pointer[activeRulesSnapshot]
++	Path               string
++	liveReload         bool
++	liveReloadRunning  bool
++	checkSums          atomic.Bool
++	ruleFileGeneration atomic.Uint64
++	ruleRevision       atomic.Uint64
++	stopLiveReload     chan struct{}
+ 
+ 	sync.RWMutex
+ }
+@@ -58,6 +60,16 @@ func NewLoader(liveReload bool) (*Loader, error) {
+ 	}, nil
+ }
+ 
++// RuleFileGeneration advances when loading files changes the advertised rules.
++func (l *Loader) RuleFileGeneration() uint64 {
++	return l.ruleFileGeneration.Load()
++}
++
++// RuleRevision also observes in-memory and bridge-originated mutations.
++func (l *Loader) RuleRevision() uint64 {
++	return l.ruleRevision.Load()
++}
++
+ // NumRules returns he number of loaded rules.
+ func (l *Loader) NumRules() int {
+ 	l.RLock()
+@@ -123,6 +135,8 @@ func (l *Loader) Reload(path string) error {
  	if l.watcher != nil {
  		l.watcher.Remove(l.Path)
  	}
@@ -1413,7 +1457,21 @@ index 5fb4600c..f9b1e11a 100644
  	for _, r := range l.rules {
  		l.cleanListsRule(r)
  	}
-@@ -176,27 +178,30 @@ func (l *Loader) Load(path string) error {
+@@ -132,8 +146,12 @@ func (l *Loader) Reload(path string) error {
+ 	l.activeRules = make([]string, 0)
+ 	l.rules = make(map[string]*Rule)
+ 	l.activeSnapshot.Store(nil)
++	l.ruleRevision.Add(1)
+ 	l.Unlock()
+-	return l.Load(path)
++	err := l.Load(path)
++	// Also publish a reload to an empty directory, or with only invalid files.
++	l.ruleFileGeneration.Add(1)
++	return err
+ }
+ 
+ // Load loads rules files from disk.
+@@ -176,27 +194,30 @@ func (l *Loader) Load(path string) error {
  
  // Add adds a rule to the list of rules, and optionally saves it to disk.
  func (l *Loader) Add(rule *Rule, saveToDisk bool) error {
@@ -1456,7 +1514,7 @@ index 5fb4600c..f9b1e11a 100644
  }
  
  // Save a rule to disk.
-@@ -219,6 +224,9 @@ func (l *Loader) Save(rule *Rule, path string) error {
+@@ -219,6 +240,9 @@ func (l *Loader) Save(rule *Rule, path string) error {
  // If the duration is Always (i.e: saved on disk), it'll attempt to delete
  // it from disk.
  func (l *Loader) Delete(ruleName string) error {
@@ -1466,7 +1524,7 @@ index 5fb4600c..f9b1e11a 100644
  	l.Lock()
  	defer l.Unlock()
  
-@@ -254,10 +262,16 @@ func (l *Loader) loadRule(fileName string) error {
+@@ -254,10 +278,16 @@ func (l *Loader) loadRule(fileName string) error {
  	}
  	raw = nil
  
@@ -1485,13 +1543,13 @@ index 5fb4600c..f9b1e11a 100644
  	if !r.Enabled {
  		// XXX: we only parse and load the Data field if the rule is disabled and the Data field is not empty
  		// the rule will remain disabled.
-@@ -279,15 +293,25 @@ func (l *Loader) loadRule(fileName string) error {
+@@ -279,15 +309,26 @@ func (l *Loader) loadRule(fileName string) error {
  		}
  	}
  	if oldRule, found := l.rules[r.Name]; found {
 +		// the fsnotify echo of a rule whose first load is still running:
 +		// keep it rather than parse the list twice.
-+		if echoesFirstLoad(oldRule, &r) {
++		if sameAdvertisedRule(oldRule, &r) || echoesFirstLoad(oldRule, &r) {
 +			return nil
 +		}
 +		handOverRuleLists(oldRule, &r)
@@ -1502,6 +1560,7 @@ index 5fb4600c..f9b1e11a 100644
  	log.Debug("Loaded rule from %s: %s", fileName, r.String())
  	l.rules[r.Name] = &r
  	l.sortRules()
++	l.ruleFileGeneration.Add(1)
 +	if r.Enabled {
 +		startListsMonitors(&r)
 +	}
@@ -1512,7 +1571,59 @@ index 5fb4600c..f9b1e11a 100644
  	}
  
  	return nil
-@@ -310,8 +334,12 @@ func (l *Loader) deleteRule(filePath string) {
+@@ -297,21 +338,56 @@ func (l *Loader) loadRule(fileName string) error {
+ // This is only called if fsnotify's Remove event is fired, thus it doesn't
+ // have to delete temporary rules (!Always).
+ func (l *Loader) deleteRule(filePath string) {
+-	fileName := filepath.Base(filePath)
+-	ruleName := fileName[:len(fileName)-5]
++	ruleName := strings.TrimSuffix(filepath.Base(filePath), ".json")
++	l.Lock()
++	defer l.Unlock()
+ 
+-	l.RLock()
+-	rule, found := l.rules[ruleName]
+-	delRule := found && rule.Duration == Always
+-	l.RUnlock()
+-	if delRule {
+-		l.Delete(ruleName)
++	rule := l.rules[ruleName]
++	if rule == nil || rule.Duration != Always {
++		return
++	}
++	// A rename may have already placed a replacement at this path.
++	if _, err := os.Stat(filePath); !os.IsNotExist(err) {
++		return
++	}
++	l.cleanListsRule(rule)
++	delete(l.rules, ruleName)
++	l.sortRules()
++	l.ruleFileGeneration.Add(1)
++}
++
++// Compare the fields a snapshot advertises. Saving can change Updated, which
++// is local bookkeeping. Ignore duplicate watcher events, including our saves.
++func sameAdvertisedRule(a, b *Rule) bool {
++	a.Operator.RLock()
++	defer a.Operator.RUnlock()
++	return a.Name == b.Name && a.Created == b.Created &&
++		a.Description == b.Description && a.Action == b.Action &&
++		a.Duration == b.Duration && a.Enabled == b.Enabled &&
++		a.Precedence == b.Precedence && a.Nolog == b.Nolog &&
++		sameAdvertisedOperator(&a.Operator, &b.Operator)
++}
++
++func sameAdvertisedOperator(a, b *Operator) bool {
++	if a.Type != b.Type || a.Sensitive != b.Sensitive || a.Operand != b.Operand ||
++		(a.Type != List && a.Data != b.Data) || len(a.List) != len(b.List) {
++		return false
+ 	}
++	for i := range a.List {
++		if !sameAdvertisedOperator(&a.List[i], &b.List[i]) {
++			return false
++		}
++	}
++	return true
  }
  
  func (l *Loader) deleteRuleFromDisk(ruleName string) error {
@@ -1527,7 +1638,7 @@ index 5fb4600c..f9b1e11a 100644
  }
  
  // deleteOldRuleFromDisk deletes a rule from disk if the Duration changes
-@@ -325,15 +353,15 @@ func (l *Loader) deleteOldRuleFromDisk(oldRule, newRule *Rule) {
+@@ -325,15 +401,15 @@ func (l *Loader) deleteOldRuleFromDisk(oldRule, newRule *Rule) {
  }
  
  // cleanListsRule erases the lists loaded of an Operator of type Lists,
@@ -1547,7 +1658,7 @@ index 5fb4600c..f9b1e11a 100644
  			}
  		}
  	}
-@@ -348,10 +376,9 @@ func (l *Loader) isUniqueName(name string) bool {
+@@ -348,10 +424,9 @@ func (l *Loader) isUniqueName(name string) bool {
  	return !found
  }
  
@@ -1560,8 +1671,11 @@ index 5fb4600c..f9b1e11a 100644
  	idx := 1
  	base := rule.Name
  	for l.isUniqueName(rule.Name) == false {
-@@ -401,32 +428,45 @@ func (l *Loader) sortRules() {
+@@ -399,34 +474,48 @@ func (l *Loader) sortRules() {
+ 		orderedRules = append(orderedRules, l.rules[name])
+ 	}
  	l.activeSnapshot.Store(&activeRulesSnapshot{rules: orderedRules})
++	l.ruleRevision.Add(1)
  }
  
 -func (l *Loader) addUserRule(rule *Rule) {
@@ -1623,7 +1737,7 @@ index 5fb4600c..f9b1e11a 100644
  
  	if rule.Enabled {
  		if err := rule.Operator.Compile(); err != nil {
-@@ -444,19 +484,50 @@ func (l *Loader) replaceUserRule(rule *Rule) (err error) {
+@@ -444,19 +533,50 @@ func (l *Loader) replaceUserRule(rule *Rule) (err error) {
  		}
  	}
  	l.Lock()
@@ -1677,7 +1791,7 @@ index 5fb4600c..f9b1e11a 100644
  	if err != nil {
  		return err
  	}
-@@ -465,13 +536,14 @@ func (l *Loader) scheduleTemporaryRule(rule Rule) error {
+@@ -465,13 +585,14 @@ func (l *Loader) scheduleTemporaryRule(rule Rule) error {
  		l.Lock()
  		defer l.Unlock()
  
@@ -1697,6 +1811,23 @@ index 5fb4600c..f9b1e11a 100644
  			l.sortRules()
  		}
  	})
+@@ -494,14 +615,14 @@ func (l *Loader) liveReloadWorker() {
+ 			goto Exit
+ 		case event := <-l.watcher.Events:
+ 			// a new rule json file has been created or updated
+-			if event.Op&fsnotify.Write == fsnotify.Write {
++			if event.Op&(fsnotify.Write|fsnotify.Create) != 0 {
+ 				if strings.HasSuffix(event.Name, ".json") {
+ 					log.Important("Ruleset changed due to %s, reloading ...", path.Base(event.Name))
+ 					if err := l.loadRule(event.Name); err != nil {
+ 						log.Warning("%s", err)
+ 					}
+ 				}
+-			} else if event.Op&fsnotify.Remove == fsnotify.Remove {
++			} else if event.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
+ 				if strings.HasSuffix(event.Name, ".json") {
+ 					log.Important("Rule deleted %s", path.Base(event.Name))
+ 					// we only need to delete from memory rules of type Always,
 diff --git a/daemon/rule/operator.go b/daemon/rule/operator.go
 index e81c2405..d646b1db 100644
 --- a/daemon/rule/operator.go
@@ -2144,7 +2275,7 @@ index 3719c333..2ec25272 100644
  
  	s.newEvents = true
 diff --git a/daemon/ui/alerts.go b/daemon/ui/alerts.go
-index 1496979a..5a587227 100644
+index 1496979a..d11ab673 100644
 --- a/daemon/ui/alerts.go
 +++ b/daemon/ui/alerts.go
 @@ -116,13 +116,11 @@ func (c *Client) alertsDispatcher() {
@@ -2161,11 +2292,11 @@ index 1496979a..5a587227 100644
  	}
  	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 -	c.client.PostAlert(ctx, &pbAlert, grpc.UseCompressor(gzip.Name))
-+	client.PostAlert(ctx, &pbAlert, grpc.UseCompressor(gzip.Name))
++	client.PostAlert(withDaemonInstance(ctx), &pbAlert, grpc.UseCompressor(gzip.Name))
  	cancel()
  }
 diff --git a/daemon/ui/client.go b/daemon/ui/client.go
-index b4d6845b..944670db 100644
+index b4d6845b..d62a8eb8 100644
 --- a/daemon/ui/client.go
 +++ b/daemon/ui/client.go
 @@ -1,6 +1,7 @@
@@ -2176,13 +2307,14 @@ index b4d6845b..944670db 100644
  	"fmt"
  	"net"
  	"sync"
-@@ -21,11 +22,15 @@ import (
+@@ -21,11 +22,16 @@ import (
  	"github.com/fsnotify/fsnotify"
  	"golang.org/x/net/context"
  	"google.golang.org/grpc"
 +	"google.golang.org/grpc/codes"
  	"google.golang.org/grpc/connectivity"
  	"google.golang.org/grpc/keepalive"
++	"google.golang.org/grpc/metadata"
 +	"google.golang.org/grpc/status"
  )
  
@@ -2192,7 +2324,15 @@ index b4d6845b..944670db 100644
  	configFile             = "/etc/opensnitchd/default-config.json"
  	dummyOperator, _       = rule.NewOperator(rule.Simple, false, rule.OpTrue, "", make([]rule.Operator, 0))
  	clientDisconnectedRule = rule.Create("ui.client.disconnected", "", true, false, false, rule.Allow, rule.Once, dummyOperator)
-@@ -105,10 +110,13 @@ func NewClient(socketPath, localConfigFile string, stats *statistics.Statistics,
+@@ -44,6 +50,7 @@ type Client struct {
+ 	streamNotifications protocol.UI_NotificationsClient
+ 	clientCtx           context.Context
+ 	clientCancel        context.CancelFunc
++	refresh             ruleRefresh
+ 	config              config.Config
+ 
+ 	loggers       *loggers.LoggerManager
+@@ -105,10 +112,13 @@ func NewClient(socketPath, localConfigFile string, stats *statistics.Statistics,
  
  // Connect starts the connection poller
  func (c *Client) Connect() {
@@ -2206,7 +2346,7 @@ index b4d6845b..944670db 100644
  	go c.poller()
  }
  
-@@ -133,6 +141,18 @@ func (c *Client) InterceptUnknown() bool {
+@@ -133,6 +143,18 @@ func (c *Client) InterceptUnknown() bool {
  	return c.config.InterceptUnknown
  }
  
@@ -2225,7 +2365,7 @@ index b4d6845b..944670db 100644
  // GetFirewallType returns the firewall to use
  func (c *Client) GetFirewallType() string {
  	c.RLock()
-@@ -175,14 +195,52 @@ func (c *Client) Connected() bool {
+@@ -175,14 +197,52 @@ func (c *Client) Connected() bool {
  	return true
  }
  
@@ -2280,7 +2420,7 @@ index b4d6845b..944670db 100644
  func (c *Client) SetIsAsking(flag bool) {
  	c.Lock()
  	defer c.Unlock()
-@@ -218,7 +276,7 @@ func (c *Client) poller() {
+@@ -218,7 +278,7 @@ func (c *Client) poller() {
  			if c.Connected() == true {
  				// if the client is connected and ready, send a ping
  				if err := c.ping(time.Now()); err != nil {
@@ -2289,7 +2429,7 @@ index b4d6845b..944670db 100644
  				}
  			}
  
-@@ -252,8 +310,11 @@ func (c *Client) connect() (err error) {
+@@ -252,8 +312,11 @@ func (c *Client) connect() (err error) {
  		return
  	}
  
@@ -2303,7 +2443,7 @@ index b4d6845b..944670db 100644
  			c.disconnect()
  		} else {
  			return
-@@ -265,10 +326,6 @@ func (c *Client) connect() (err error) {
+@@ -265,10 +328,6 @@ func (c *Client) connect() (err error) {
  		c.disconnect()
  		return err
  	}
@@ -2314,7 +2454,7 @@ index b4d6845b..944670db 100644
  	return nil
  }
  
-@@ -298,6 +355,9 @@ func (c *Client) openSocket() (err error) {
+@@ -298,6 +357,9 @@ func (c *Client) openSocket() (err error) {
  
  		c.con, err = grpc.Dial(c.socketPath, dialOption, grpc.WithKeepaliveParams(kacp))
  	}
@@ -2324,7 +2464,16 @@ index b4d6845b..944670db 100644
  
  	return err
  }
-@@ -326,6 +386,11 @@ func (c *Client) ping(ts time.Time) (err error) {
+@@ -316,6 +378,8 @@ func (c *Client) disconnect() {
+ 		log.Debug("client.disconnect()")
+ 	}
+ 	c.client = nil
++	c.refresh.ready = false
++	c.refresh.nextAttempt = time.Time{}
+ }
+ 
+ func (c *Client) ping(ts time.Time) (err error) {
+@@ -326,6 +390,11 @@ func (c *Client) ping(ts time.Time) (err error) {
  	c.Lock()
  	defer c.Unlock()
  
@@ -2336,7 +2485,27 @@ index b4d6845b..944670db 100644
  	serializedStats := c.stats.Serialize()
  	if serializedStats == nil {
  		log.Trace("client, no stats")
-@@ -358,24 +423,43 @@ func (c *Client) ping(ts time.Time) (err error) {
+@@ -342,7 +411,11 @@ func (c *Client) ping(ts time.Time) (err error) {
+ 	defer cancel()
+ 
+ 	c.stats.RLock()
+-	pong, err := c.client.Ping(ctx, pReq)
++	sequence, budget, failed := rule.ConfinedListEvidence()
++	ctx = metadata.AppendToOutgoingContext(withDaemonInstance(ctx), listsMetadata,
++		fmt.Sprintf("%d:%d:%d", sequence, budget, failed))
++	var headers metadata.MD
++	pong, err := c.client.Ping(ctx, pReq, grpc.Header(&headers))
+ 	c.stats.RUnlock()
+ 	if err != nil {
+ 		return err
+@@ -352,30 +425,50 @@ func (c *Client) ping(ts time.Time) (err error) {
+ 		return fmt.Errorf("Expected pong with id 0x%x, got 0x%x", reqID, pong.Id)
+ 	}
+ 
++	c.maybeRefreshRules(headers, time.Now())
+ 	return nil
+ }
+ 
  // Ask sends a request to the server, with the values of a connection to be
  // allowed or denied.
  func (c *Client) Ask(con *conman.Connection) *rule.Rule {
@@ -2408,10 +2577,49 @@ index d325f79b..9f8fe1bf 100644
  
  // Parse determines if the given configuration is ok.
 diff --git a/daemon/ui/notifications.go b/daemon/ui/notifications.go
-index 424bf3a5..6844589f 100644
+index 424bf3a5..2394d770 100644
 --- a/daemon/ui/notifications.go
 +++ b/daemon/ui/notifications.go
-@@ -91,9 +91,13 @@ func (c *Client) handleActionChangeConfig(stream protocol.UI_NotificationsClient
+@@ -37,17 +37,7 @@ func (c *Client) getClientConfig() *protocol.ClientConfig {
+ 	nodeName := core.GetHostname()
+ 	nodeVersion := core.GetKernelVersion()
+ 	var ts time.Time
+-	// GetAll() returns a snapshot, so len() and the range below see a
+-	// consistent view even if the loader is concurrently adding rules
+-	// (this used to panic with "index out of range" on big rule sets, when
+-	// the UI subscribed back during rules.Reload()).
+-	rules := c.rules.GetAll()
+-	ruleList := make([]*protocol.Rule, len(rules))
+-	idx := 0
+-	for _, r := range rules {
+-		ruleList[idx] = r.Serialize()
+-		idx++
+-	}
++	ruleList := c.getClientRules()
+ 	sysfw, err := firewall.Serialize()
+ 	if err != nil {
+ 		log.Warning("firewall.Serialize() error: %s", err)
+@@ -64,6 +54,19 @@ func (c *Client) getClientConfig() *protocol.ClientConfig {
+ 	}
+ }
+ 
++func (c *Client) getClientRules() []*protocol.Rule {
++	// GetAll() returns a snapshot, so len() and the range below see a
++	// consistent view even if the loader is concurrently adding rules
++	// (this used to panic with "index out of range" on big rule sets, when
++	// the UI subscribed back during rules.Reload()).
++	rules := c.rules.GetAll()
++	list := make([]*protocol.Rule, 0, len(rules))
++	for _, r := range rules {
++		list = append(list, r.Serialize())
++	}
++	return list
++}
++
+ func (c *Client) handleActionChangeConfig(stream protocol.UI_NotificationsClient, ntf *protocol.Notification) {
+ 	log.Info("[notification] Reloading configuration, type: %d, id: %d", ntf.Type, ntf.Id)
+ 	// Parse received configuration first, to get the new proc monitor method.
+@@ -91,9 +94,13 @@ func (c *Client) handleActionChangeConfig(stream protocol.UI_NotificationsClient
  func (c *Client) handleActionEnableRule(stream protocol.UI_NotificationsClient, ntf *protocol.Notification) {
  	var err error
  	for _, rul := range ntf.Rules {
@@ -2427,7 +2635,7 @@ index 424bf3a5..6844589f 100644
  		r.Enabled = true
  		// save to disk only if the duration is rule.Always
  		err = c.rules.Replace(r, r.Duration == rule.Always)
-@@ -104,8 +108,12 @@ func (c *Client) handleActionEnableRule(stream protocol.UI_NotificationsClient,
+@@ -104,8 +111,12 @@ func (c *Client) handleActionEnableRule(stream protocol.UI_NotificationsClient,
  func (c *Client) handleActionDisableRule(stream protocol.UI_NotificationsClient, ntf *protocol.Notification) {
  	var err error
  	for _, rul := range ntf.Rules {
@@ -2442,7 +2650,7 @@ index 424bf3a5..6844589f 100644
  		r.Enabled = false
  		err = c.rules.Replace(r, r.Duration == rule.Always)
  	}
-@@ -115,7 +123,7 @@ func (c *Client) handleActionDisableRule(stream protocol.UI_NotificationsClient,
+@@ -115,7 +126,7 @@ func (c *Client) handleActionDisableRule(stream protocol.UI_NotificationsClient,
  func (c *Client) handleActionChangeRule(stream protocol.UI_NotificationsClient, ntf *protocol.Notification) {
  	var rErr error
  	for _, rul := range ntf.Rules {
@@ -2451,7 +2659,7 @@ index 424bf3a5..6844589f 100644
  		if r == nil {
  			rErr = fmt.Errorf("Invalid rule, %s", err)
  			continue
-@@ -132,7 +140,7 @@ func (c *Client) handleActionChangeRule(stream protocol.UI_NotificationsClient,
+@@ -132,7 +143,7 @@ func (c *Client) handleActionChangeRule(stream protocol.UI_NotificationsClient,
  func (c *Client) handleActionDeleteRule(stream protocol.UI_NotificationsClient, ntf *protocol.Notification) {
  	var err error
  	for _, rul := range ntf.Rules {
@@ -2460,7 +2668,7 @@ index 424bf3a5..6844589f 100644
  		err = c.rules.Delete(rul.Name)
  		if err != nil {
  			log.Error("[notification] Error deleting rule: %s %s", err, rul)
-@@ -290,6 +298,11 @@ func (c *Client) handleActionReloadFw(stream protocol.UI_NotificationsClient, nt
+@@ -290,6 +301,11 @@ func (c *Client) handleActionReloadFw(stream protocol.UI_NotificationsClient, nt
  }
  
  func (c *Client) handleNotification(stream protocol.UI_NotificationsClient, ntf *protocol.Notification) {
@@ -2472,7 +2680,7 @@ index 424bf3a5..6844589f 100644
  	switch {
  	case ntf.Type == protocol.Action_TASK_START:
  		c.handleActionTaskStart(stream, ntf)
-@@ -350,7 +363,15 @@ func (c *Client) Subscribe() {
+@@ -350,7 +366,16 @@ func (c *Client) Subscribe() {
  	ctx, cancel := context.WithTimeout(context.Background(), time.Second*10)
  	defer cancel()
  
@@ -2485,21 +2693,39 @@ index 424bf3a5..6844589f 100644
 +		log.Debug("Subscribe: UI client disconnected")
 +		return
 +	}
-+	clientCfg, err := client.Subscribe(ctx, c.getClientConfig())
++	generation := c.rules.RuleFileGeneration()
++	clientCfg, err := client.Subscribe(withDaemonInstance(ctx), c.getClientConfig())
  	if err != nil {
  		log.Error("Subscribing to GUI %s", err)
  		// When connecting to the GUI via TCP, sometimes the notifications channel is
-@@ -380,14 +401,20 @@ func (c *Client) listenForNotifications() {
+@@ -365,14 +390,14 @@ func (c *Client) Subscribe() {
+ 		clientConnectedRule.Action = rule.Action(tempConf.DefaultAction)
+ 		c.Unlock()
+ 	}
+-	c.listenForNotifications()
++	c.listenForNotifications(client, generation)
+ }
+ 
+ // Notifications is the channel where the daemon receives messages from the server.
+ // It consists of 2 grpc streams (send/receive) that are never closed,
+ // this way we can share messages in realtime.
+ // If the GUI is closed, we'll receive an error reading from the channel.
+-func (c *Client) listenForNotifications() {
++func (c *Client) listenForNotifications(client protocol.UIClient, generation uint64) {
+ 	ctx, cancel := context.WithCancel(context.Background())
+ 	defer cancel()
+ 
+@@ -380,24 +405,37 @@ func (c *Client) listenForNotifications() {
  	// open the stream channel
  	streamReply := &protocol.NotificationReply{Id: 0, Code: protocol.NotificationReplyCode_OK}
  	c.Lock()
 -	c.streamNotifications, err = c.client.Notifications(ctx)
-+	if c.client == nil {
++	if c.client != client {
 +		c.Unlock()
 +		log.Debug("listenForNotifications: UI client disconnected")
 +		return
 +	}
-+	stream, err := c.client.Notifications(ctx)
++	stream, err := client.Notifications(withDaemonInstance(ctx))
 +	c.streamNotifications = stream
  	c.Unlock()
  	if err != nil {
@@ -2512,7 +2738,16 @@ index 424bf3a5..6844589f 100644
  		log.Error("sending notification HELLO %s", err)
  		return
  	}
-@@ -397,7 +424,7 @@ func (c *Client) listenForNotifications() {
++	c.Lock()
++	if c.client == client {
++		c.refresh.ready = true
++		c.refresh.published = generation
++		c.refresh.retryDirty = false
++	}
++	c.Unlock()
+ 	log.Info("Start receiving notifications")
+ 	for {
+ 		select {
  		case <-c.clientCtx.Done():
  			goto Exit
  		default:
@@ -2521,7 +2756,7 @@ index 424bf3a5..6844589f 100644
  			if err == io.EOF {
  				log.Warning("notification channel closed by the server")
  				goto Exit
-@@ -410,11 +437,11 @@ func (c *Client) listenForNotifications() {
+@@ -410,11 +448,11 @@ func (c *Client) listenForNotifications() {
  				log.Debug("Server ordered to close notifications")
  				goto Exit
  			}
@@ -2813,10 +3048,10 @@ index 00000000..753b883d
 +}
 diff --git a/daemon/rule/operator_lists_confined.go b/daemon/rule/operator_lists_confined.go
 new file mode 100644
-index 00000000..218924e5
+index 00000000..a489ee16
 --- /dev/null
 +++ b/daemon/rule/operator_lists_confined.go
-@@ -0,0 +1,496 @@
+@@ -0,0 +1,501 @@
 +package rule
 +
 +import (
@@ -3115,20 +3350,21 @@ index 00000000..218924e5
 +// current list; a budget refusal records nothing, so it is retried.
 +func (o *Operator) reloadConfinedList(stop <-chan struct{}, cur confinedListState) loadResult {
 +	out := o.loadConfinedList(stop)
-+	switch out.res {
-+	case loadStopped:
-+		return out.res
-+	case loadBudget:
-+		need := confinedLoadRefused(o.Data, out.size, out.need, out.parsed)
-+		log.Error("blocklist %q refused by the byte budget: needs about %d bytes, %d of %d free",
-+			o.Data, need, confinedBudgetRemaining(), maxConfinedTotalBytes)
-+		return out.res
++	if out.res == loadStopped {
++		return loadStopped
 +	}
 +	o.Lock()
 +	if o.retired || stopped(stop) {
 +		o.Unlock()
 +		releaseBudget(out.charged)
 +		return loadStopped
++	}
++	if out.res == loadBudget {
++		need := confinedLoadRefused(o.Data, out.size, out.need, out.parsed)
++		o.Unlock()
++		log.Error("blocklist %q refused by the byte budget: needs about %d bytes, %d of %d free",
++			o.Data, need, confinedBudgetRemaining(), maxConfinedTotalBytes)
++		return loadBudget
 +	}
 +	o.confinedSeen = cur
 +	var old int64
@@ -3137,9 +3373,9 @@ index 00000000..218924e5
 +		o.lists, o.confinedBytes = out.m, out.charged
 +		o.listSnapshot.Store(confinedSnapshot(out.m))
 +	}
++	confinedLoadDone(o.Data, out.res)
 +	o.Unlock()
 +	releaseBudget(old)
-+	confinedLoadDone(o.Data, out.res == loadCleared)
 +	if out.res == loadOK {
 +		confinedLoads.Add(1)
 +	}
@@ -3266,27 +3502,31 @@ index 00000000..218924e5
 +}
 +
 +// confinedListState identifies the list file without opening it (no Glob,
-+// no stat through symlinks); the zero value means "no usable file".
++// no stat through symlinks); the zero value means the file is absent.
 +type confinedListState struct {
-+	mtime unix.Timespec
-+	size  int64
-+	ino   uint64
-+	ok    bool
++	mtime    unix.Timespec
++	size     int64
++	ino      uint64
++	ok       bool
++	unusable bool
 +}
 +
 +func (o *Operator) confinedListState() confinedListState {
 +	kind, err := confinedKind(o.Data, o.Operand)
 +	if err != nil {
-+		return confinedListState{}
++		return confinedListState{unusable: true}
 +	}
 +	fd, err := openConfinedDir(o.Data)
 +	if err != nil {
-+		return confinedListState{}
++		return confinedListState{unusable: !errors.Is(err, unix.ENOENT)}
 +	}
 +	defer unix.Close(fd)
 +	var st unix.Stat_t
-+	if unix.Fstatat(fd, kind+".list", &st, unix.AT_SYMLINK_NOFOLLOW) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
-+		return confinedListState{}
++	if err = unix.Fstatat(fd, kind+".list", &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
++		return confinedListState{unusable: !errors.Is(err, unix.ENOENT)}
++	}
++	if st.Mode&unix.S_IFMT != unix.S_IFREG {
++		return confinedListState{mtime: st.Mtim, ino: st.Ino, unusable: true}
 +	}
 +	return confinedListState{mtime: st.Mtim, size: st.Size, ino: st.Ino, ok: true}
 +}
@@ -3315,10 +3555,10 @@ index 00000000..218924e5
 +}
 diff --git a/daemon/rule/operator_lists_confined_budget.go b/daemon/rule/operator_lists_confined_budget.go
 new file mode 100644
-index 00000000..b45b60f2
+index 00000000..469b53fb
 --- /dev/null
 +++ b/daemon/rule/operator_lists_confined_budget.go
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,238 @@
 +package rule
 +
 +import (
@@ -3413,6 +3653,7 @@ index 00000000..b45b60f2
 +// limit. A missing record, including an evicted or expired one, means "no
 +// recent load".
 +type confinedPathRecord struct {
++	result      loadResult
 +	lastDone    time.Time // last completed attempt
 +	cleared     bool      // that attempt found the file gone
 +	lastRefused time.Time // last budget refusal
@@ -3430,7 +3671,8 @@ index 00000000..b45b60f2
 +
 +var confinedPaths = struct {
 +	sync.Mutex
-+	m map[string]*confinedPathRecord
++	m        map[string]*confinedPathRecord
++	sequence uint64
 +}{m: map[string]*confinedPathRecord{}}
 +
 +// confinedLoadAllowed reports whether a load of a size-byte file at path may
@@ -3482,14 +3724,14 @@ index 00000000..b45b60f2
 +	if len(confinedPaths.m) >= 2*maxConfinedPathRecords {
 +		pruneConfinedPathRecords()
 +	}
-+	rec := &confinedPathRecord{}
++	rec := &confinedPathRecord{result: loadOK}
 +	confinedPaths.m[path] = rec
 +	return rec
 +}
 +
 +func pruneConfinedPathRecords() {
 +	for p, rec := range confinedPaths.m {
-+		if rec.refusals == 0 && time.Since(rec.lastDone) >= minConfinedReloadInterval {
++		if rec.result != loadBudget && rec.result != loadKept && time.Since(rec.lastDone) >= minConfinedReloadInterval {
 +			delete(confinedPaths.m, p)
 +		}
 +	}
@@ -3500,8 +3742,9 @@ index 00000000..b45b60f2
 +		}
 +		sort.Slice(paths, func(i, j int) bool {
 +			a, b := confinedPaths.m[paths[i]], confinedPaths.m[paths[j]]
-+			if (a.refusals > 0) != (b.refusals > 0) {
-+				return b.refusals > 0
++			aFailed, bFailed := a.result == loadBudget || a.result == loadKept, b.result == loadBudget || b.result == loadKept
++			if aFailed != bFailed {
++				return !aFailed
 +			}
 +			return a.last().Before(b.last())
 +		})
@@ -3512,11 +3755,13 @@ index 00000000..b45b60f2
 +}
 +
 +// confinedLoadDone records a completed (loaded, cleared or failed) attempt.
-+func confinedLoadDone(path string, cleared bool) {
++func confinedLoadDone(path string, result loadResult) {
 +	confinedPaths.Lock()
 +	defer confinedPaths.Unlock()
 +	rec := confinedPathRecordFor(path)
-+	rec.lastDone, rec.cleared, rec.refusals, rec.need = time.Now(), cleared, 0, 0
++	rec.lastDone, rec.cleared, rec.refusals, rec.need = time.Now(), result == loadCleared, 0, 0
++	rec.result = result
++	confinedPaths.sequence++
 +}
 +
 +// confinedLoadRefused records a budget refusal of a size-byte file and
@@ -3531,8 +3776,26 @@ index 00000000..b45b60f2
 +		need = max(need, rec.need)
 +	}
 +	rec.refusals++
++	rec.result = loadBudget
++	confinedPaths.sequence++
 +	rec.lastRefused, rec.need, rec.size = time.Now(), need, size
 +	return need
++}
++
++// ConfinedListEvidence reports the latest outcome per confined path in the
++// bounded reload ledger. No path or list content leaves the daemon.
++func ConfinedListEvidence() (sequence, budget, failed uint64) {
++	confinedPaths.Lock()
++	defer confinedPaths.Unlock()
++	for _, rec := range confinedPaths.m {
++		switch rec.result {
++		case loadBudget:
++			budget++
++		case loadKept:
++			failed++
++		}
++	}
++	return confinedPaths.sequence, budget, failed
 +}
 diff --git a/daemon/rule/operator_lists_confined_parse.go b/daemon/rule/operator_lists_confined_parse.go
 new file mode 100644
@@ -3875,4 +4138,105 @@ index 00000000..90c2b7d6
 +
 +func uiActionAllowed(action protocol.Action) bool {
 +	return uiAllowedActions[action]
++}
+diff --git a/daemon/ui/snitchwatch_evidence.go b/daemon/ui/snitchwatch_evidence.go
+new file mode 100644
+index 00000000..4d392482
+--- /dev/null
++++ b/daemon/ui/snitchwatch_evidence.go
+@@ -0,0 +1,95 @@
++package ui
++
++import (
++	"crypto/rand"
++	"encoding/hex"
++	"strconv"
++	"time"
++
++	"github.com/evilsocket/opensnitch/daemon/ui/protocol"
++	"golang.org/x/net/context"
++	"google.golang.org/grpc"
++	"google.golang.org/grpc/metadata"
++)
++
++const (
++	instanceMetadata     = "x-snitchwatch-instance"
++	listsMetadata        = "x-snitchwatch-lists"
++	refreshMetadata      = "x-snitchwatch-refresh"
++	ruleRevisionMetadata = "x-snitchwatch-rule-revision"
++	refreshTimeout       = 2 * time.Second
++	refreshInterval      = time.Second
++	refreshRetry         = 5 * time.Second
++)
++
++var daemonInstance = func() string {
++	var bytes [16]byte
++	rand.Read(bytes[:])
++	return hex.EncodeToString(bytes[:])
++}()
++
++func withDaemonInstance(ctx context.Context) context.Context {
++	return metadata.AppendToOutgoingContext(ctx, instanceMetadata, daemonInstance)
++}
++
++func refreshAcknowledged(headers metadata.MD) bool {
++	values := headers.Get(refreshMetadata)
++	return len(values) == 1 && values[0] == "1"
++}
++
++func pingRuleRevision(headers metadata.MD) (string, bool) {
++	values := headers.Get(ruleRevisionMetadata)
++	if !refreshAcknowledged(headers) || len(values) != 1 || len(values[0]) > 20 {
++		return "", false
++	}
++	revision, err := strconv.ParseUint(values[0], 10, 64)
++	return values[0], err == nil && strconv.FormatUint(revision, 10) == values[0]
++}
++
++// ruleRefresh is protected by Client's lock. The Ping cadence coalesces
++// file changes. Only one refresh may be in flight, including across reconnects.
++type ruleRefresh struct {
++	ready       bool
++	inFlight    bool
++	published   uint64
++	retryDirty  bool
++	nextAttempt time.Time
++}
++
++// maybeRefreshRules runs with Client's lock after a successful matching Ping.
++func (c *Client) maybeRefreshRules(headers metadata.MD, now time.Time) {
++	bridgeRevision, negotiated := pingRuleRevision(headers)
++	if !negotiated || !c.refresh.ready || c.refresh.inFlight ||
++		now.Before(c.refresh.nextAttempt) {
++		return
++	}
++	generation := c.rules.RuleFileGeneration()
++	if generation == c.refresh.published && !c.refresh.retryDirty {
++		return
++	}
++	c.refresh.inFlight = true
++	go c.refreshRules(c.client, generation, c.rules.RuleRevision(), bridgeRevision)
++}
++
++func (c *Client) refreshRules(client protocol.UIClient, generation, revision uint64, bridgeRevision string) {
++	ctx, cancel := context.WithTimeout(c.clientCtx, refreshTimeout)
++	defer cancel()
++	ctx = metadata.AppendToOutgoingContext(withDaemonInstance(ctx), refreshMetadata, "1", ruleRevisionMetadata, bridgeRevision)
++	var headers metadata.MD
++	_, err := client.Subscribe(ctx, &protocol.ClientConfig{Rules: c.getClientRules()}, grpc.Header(&headers))
++
++	c.Lock()
++	defer c.Unlock()
++	c.refresh.inFlight = false
++	if c.client != client || !c.refresh.ready {
++		return
++	}
++	if err != nil || !refreshAcknowledged(headers) {
++		c.refresh.nextAttempt = time.Now().Add(refreshRetry)
++		return
++	}
++	// A reload concurrent with the snapshot leaves a newer generation dirty.
++	c.refresh.published = generation
++	c.refresh.retryDirty = c.rules.RuleRevision() != revision
++	c.refresh.nextAttempt = time.Now().Add(refreshInterval)
 +}

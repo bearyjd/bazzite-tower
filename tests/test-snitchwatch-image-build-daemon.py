@@ -86,7 +86,7 @@ class DaemonBuildContracts(unittest.TestCase):
         self.assertEqual(sha(pins_bytes), real['EXPECTED_PINS_SHA256'])
         pins = json.loads(pins_bytes)
         self.assertEqual(sha((FACTORY / 'snitchwatch-system-daemon-shutdown.patch').read_bytes()), pins['patchSha256'])
-        self.assertEqual(len(pins['patchedFiles']), 31)
+        self.assertEqual(len(pins['patchedFiles']), 32)
 
     def test_separate_test_patch_pins(self):
         helper = runpy.run_path(str(ROOT / 'tests/snitchwatch-system-daemon-test-pins.py'))
@@ -97,8 +97,8 @@ class DaemonBuildContracts(unittest.TestCase):
         patch = ROOT / 'tests/snitchwatch-system-daemon-tests.patch'
 
         combined = combined_pins(runtime, tests, patch)
-        self.assertEqual(len(tests['patchedFiles']), 32)
-        self.assertEqual(len(combined['patchedFiles']), 63)
+        self.assertEqual(len(tests['patchedFiles']), 34)
+        self.assertEqual(len(combined['patchedFiles']), 66)
         self.assertEqual(combined['patchSha256'], runtime['patchSha256'])
 
         wrong_patch = Path(self.tmp.name) / 'wrong.patch'

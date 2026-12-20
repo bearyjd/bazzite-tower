@@ -379,3 +379,13 @@ image state. No masks, running-host changes or tool invocations are added.
 mode is removed; timers remain independently opt-in. `tests/smoke.sh` adds package
 and executable presence, all five disabled units and nonexecutable retained sleep
 hook assertions. These are built-image gates, unrun until an image build.
+
+The pinned OpenSnitch daemon patch sends a process-lifetime instance ID on
+Subscribe, Notifications, Ping, and PostAlert. Ping also reports a sequence and
+counts of budget refusals and other failures from the bounded confined-list
+reload ledger. The metadata contains no list paths or contents. When a Ping
+acknowledges refresh support and supplies a rule revision, the daemon can send
+a coalesced unary Subscribe with that revision after rule-file changes. It uses
+the existing connection and notification
+stream and retains pending changes until the bridge acknowledges the refresh.
+The runtime and test patch pins bind the exact applied source files.

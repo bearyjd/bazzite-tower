@@ -1401,7 +1401,7 @@ index 65a0f6ff..4cb959ac 100644
  
  // getProcPids returns the list of running PIDs, /proc or /proc/<pid>/task/ .
 diff --git a/daemon/rule/loader.go b/daemon/rule/loader.go
-index 5fb4600c..ee8cb946 100644
+index 5fb4600c..aac901aa 100644
 --- a/daemon/rule/loader.go
 +++ b/daemon/rule/loader.go
 @@ -4,6 +4,7 @@ import (
@@ -1542,7 +1542,15 @@ index 5fb4600c..ee8cb946 100644
  	l.Lock()
  	defer l.Unlock()
  
-@@ -254,10 +280,16 @@ func (l *Loader) loadRule(fileName string) error {
+@@ -230,6 +256,7 @@ func (l *Loader) Delete(ruleName string) error {
+ 
+ 	delete(l.rules, ruleName)
+ 	l.sortRules()
++	l.ruleRevision.Add(1)
+ 
+ 	if rule.Duration != Always {
+ 		return nil
+@@ -254,10 +281,16 @@ func (l *Loader) loadRule(fileName string) error {
  	}
  	raw = nil
  
@@ -1561,15 +1569,18 @@ index 5fb4600c..ee8cb946 100644
  	if !r.Enabled {
  		// XXX: we only parse and load the Data field if the rule is disabled and the Data field is not empty
  		// the rule will remain disabled.
-@@ -279,15 +311,26 @@ func (l *Loader) loadRule(fileName string) error {
+@@ -278,16 +311,32 @@ func (l *Loader) loadRule(fileName string) error {
+ 			}
  		}
  	}
++	changed := true
  	if oldRule, found := l.rules[r.Name]; found {
 +		// the fsnotify echo of a rule whose first load is still running:
 +		// keep it rather than parse the list twice.
-+		if sameAdvertisedRule(oldRule, &r) || echoesFirstLoad(oldRule, &r) {
++		if echoesFirstLoad(oldRule, &r) {
 +			return nil
 +		}
++		changed = !sameAdvertisedRule(oldRule, &r)
 +		handOverRuleLists(oldRule, &r)
 +		l.cleanListsRule(oldRule)
  		l.deleteOldRuleFromDisk(oldRule, &r)
@@ -1578,7 +1589,10 @@ index 5fb4600c..ee8cb946 100644
  	log.Debug("Loaded rule from %s: %s", fileName, r.String())
  	l.rules[r.Name] = &r
  	l.sortRules()
-+	l.ruleFileGeneration.Add(1)
++	if changed {
++		l.ruleFileGeneration.Add(1)
++		l.ruleRevision.Add(1)
++	}
 +	if r.Enabled {
 +		startListsMonitors(&r)
 +	}
@@ -1589,7 +1603,7 @@ index 5fb4600c..ee8cb946 100644
  	}
  
  	return nil
-@@ -297,21 +340,56 @@ func (l *Loader) loadRule(fileName string) error {
+@@ -297,21 +346,57 @@ func (l *Loader) loadRule(fileName string) error {
  // This is only called if fsnotify's Remove event is fired, thus it doesn't
  // have to delete temporary rules (!Always).
  func (l *Loader) deleteRule(filePath string) {
@@ -1608,14 +1622,15 @@ index 5fb4600c..ee8cb946 100644
 +	rule := l.rules[ruleName]
 +	if rule == nil || rule.Duration != Always {
 +		return
-+	}
+ 	}
 +	// A rename may have already placed a replacement at this path.
 +	if _, err := os.Stat(filePath); !os.IsNotExist(err) {
 +		return
- 	}
++	}
 +	l.cleanListsRule(rule)
 +	delete(l.rules, ruleName)
 +	l.sortRules()
++	l.ruleRevision.Add(1)
 +	l.ruleFileGeneration.Add(1)
 +}
 +
@@ -1656,7 +1671,7 @@ index 5fb4600c..ee8cb946 100644
  }
  
  // deleteOldRuleFromDisk deletes a rule from disk if the Duration changes
-@@ -325,15 +403,15 @@ func (l *Loader) deleteOldRuleFromDisk(oldRule, newRule *Rule) {
+@@ -325,15 +410,15 @@ func (l *Loader) deleteOldRuleFromDisk(oldRule, newRule *Rule) {
  }
  
  // cleanListsRule erases the lists loaded of an Operator of type Lists,
@@ -1676,7 +1691,7 @@ index 5fb4600c..ee8cb946 100644
  			}
  		}
  	}
-@@ -348,10 +426,9 @@ func (l *Loader) isUniqueName(name string) bool {
+@@ -348,10 +433,9 @@ func (l *Loader) isUniqueName(name string) bool {
  	return !found
  }
  
@@ -1689,7 +1704,7 @@ index 5fb4600c..ee8cb946 100644
  	idx := 1
  	base := rule.Name
  	for l.isUniqueName(rule.Name) == false {
-@@ -398,35 +475,65 @@ func (l *Loader) sortRules() {
+@@ -398,35 +482,64 @@ func (l *Loader) sortRules() {
  	for _, name := range l.activeRules {
  		orderedRules = append(orderedRules, l.rules[name])
  	}
@@ -1698,7 +1713,6 @@ index 5fb4600c..ee8cb946 100644
 +		rules:         orderedRules,
 +		confinedLists: activeConfinedLists(orderedRules),
 +	})
-+	l.ruleRevision.Add(1)
  }
  
 -func (l *Loader) addUserRule(rule *Rule) {
@@ -1773,7 +1787,7 @@ index 5fb4600c..ee8cb946 100644
  
  	if rule.Enabled {
  		if err := rule.Operator.Compile(); err != nil {
-@@ -444,19 +551,50 @@ func (l *Loader) replaceUserRule(rule *Rule) (err error) {
+@@ -444,19 +557,51 @@ func (l *Loader) replaceUserRule(rule *Rule) (err error) {
  		}
  	}
  	l.Lock()
@@ -1801,6 +1815,7 @@ index 5fb4600c..ee8cb946 100644
 +	}
  	l.rules[rule.Name] = rule
  	l.sortRules()
++	l.ruleRevision.Add(1)
 +	if rule.Enabled {
 +		startListsMonitors(rule)
 +	}
@@ -1827,7 +1842,7 @@ index 5fb4600c..ee8cb946 100644
  	if err != nil {
  		return err
  	}
-@@ -465,13 +603,14 @@ func (l *Loader) scheduleTemporaryRule(rule Rule) error {
+@@ -465,14 +610,16 @@ func (l *Loader) scheduleTemporaryRule(rule Rule) error {
  		l.Lock()
  		defer l.Unlock()
  
@@ -1845,9 +1860,11 @@ index 5fb4600c..ee8cb946 100644
 +			l.cleanListsRule(newRule)
 +			delete(l.rules, name)
  			l.sortRules()
++			l.ruleRevision.Add(1)
  		}
  	})
-@@ -494,14 +633,14 @@ func (l *Loader) liveReloadWorker() {
+ 	return nil
+@@ -494,14 +641,14 @@ func (l *Loader) liveReloadWorker() {
  			goto Exit
  		case event := <-l.watcher.Events:
  			// a new rule json file has been created or updated
@@ -3084,10 +3101,10 @@ index 00000000..753b883d
 +}
 diff --git a/daemon/rule/operator_lists_confined.go b/daemon/rule/operator_lists_confined.go
 new file mode 100644
-index 00000000..a489ee16
+index 00000000..39cdf29c
 --- /dev/null
 +++ b/daemon/rule/operator_lists_confined.go
-@@ -0,0 +1,501 @@
+@@ -0,0 +1,497 @@
 +package rule
 +
 +import (
@@ -3538,31 +3555,27 @@ index 00000000..a489ee16
 +}
 +
 +// confinedListState identifies the list file without opening it (no Glob,
-+// no stat through symlinks); the zero value means the file is absent.
++// no stat through symlinks); the zero value means "no usable file".
 +type confinedListState struct {
-+	mtime    unix.Timespec
-+	size     int64
-+	ino      uint64
-+	ok       bool
-+	unusable bool
++	mtime unix.Timespec
++	size  int64
++	ino   uint64
++	ok    bool
 +}
 +
 +func (o *Operator) confinedListState() confinedListState {
 +	kind, err := confinedKind(o.Data, o.Operand)
 +	if err != nil {
-+		return confinedListState{unusable: true}
++		return confinedListState{}
 +	}
 +	fd, err := openConfinedDir(o.Data)
 +	if err != nil {
-+		return confinedListState{unusable: !errors.Is(err, unix.ENOENT)}
++		return confinedListState{}
 +	}
 +	defer unix.Close(fd)
 +	var st unix.Stat_t
-+	if err = unix.Fstatat(fd, kind+".list", &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-+		return confinedListState{unusable: !errors.Is(err, unix.ENOENT)}
-+	}
-+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
-+		return confinedListState{mtime: st.Mtim, ino: st.Ino, unusable: true}
++	if unix.Fstatat(fd, kind+".list", &st, unix.AT_SYMLINK_NOFOLLOW) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
++		return confinedListState{}
 +	}
 +	return confinedListState{mtime: st.Mtim, size: st.Size, ino: st.Ino, ok: true}
 +}

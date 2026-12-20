@@ -5527,10 +5527,10 @@ index 00000000..6260ded4
 +}
 diff --git a/daemon/rule/snitchwatch_evidence_test.go b/daemon/rule/snitchwatch_evidence_test.go
 new file mode 100644
-index 00000000..a7acb477
+index 00000000..54c6627d
 --- /dev/null
 +++ b/daemon/rule/snitchwatch_evidence_test.go
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,88 @@
 +package rule
 +
 +import (
@@ -5557,9 +5557,14 @@ index 00000000..a7acb477
 +	}
 +	write(`{"name":"watched","duration":"always","action":"allow"}`)
 +	first := loader.RuleFileGeneration()
++	revision := loader.RuleRevision()
++	before := loader.GetAll()["watched"]
 +	write(`{"name":"watched","duration":"always","action":"allow","updated":"own save"}`)
-+	if loader.RuleFileGeneration() != first {
-+		t.Fatal("own save echo advanced the generation")
++	if loader.RuleFileGeneration() != first || loader.RuleRevision() != revision {
++		t.Fatal("own save echo advanced the generation or revision")
++	}
++	if loader.GetAll()["watched"] == before {
++		t.Fatal("own save echo did not follow the ordinary file reload path")
 +	}
 +	write(`{"name":"watched","duration":"always","action":"deny"}`)
 +	if loader.RuleFileGeneration() != first+1 || loader.NumRules() != 1 {

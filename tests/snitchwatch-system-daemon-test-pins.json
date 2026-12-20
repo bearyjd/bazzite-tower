@@ -1,5 +1,5 @@
 {
-  "patchSha256": "5e91c9d1cba1005a616477e4414fe44f3d2706557edc2d74585363794e0d4187",
+  "patchSha256": "5afdfc56141f61b83af42601b8ab82c03566bf0ad33ddfe01447c2a605823625",
   "patchedFiles": {
     "daemon/drop_while_asking_test.go": "acae364ef2421fb1dcc5a15ca6228129743ebd8afb7f968c59f17a596b15655d",
     "daemon/firewall/nftables/policy_journal_test.go": "12ff74166ee4b19d48472d8e2442849876c875cb81cb584db4153ec6b25560a2",
@@ -22,7 +22,7 @@
     "daemon/rule/operator_lists_confined_lifecycle_test.go": "09a00d11ed33cae510bdf999b55750dee3a216ceb2f70537ad6d517d60707e85",
     "daemon/rule/operator_lists_confined_test.go": "fdecdfba5f1fd96f9b24158a2b720aeae1899636c62519cb7be0f01ce6fe44f2",
     "daemon/rule/rule_name_test.go": "cd59cb961f8ac8d1504f82f2ac14f1441b88dd1a1a5a574a2e871ae9cf73cb13",
-    "daemon/rule/snitchwatch_evidence_test.go": "ee88fc48e01a78a64f2d1564a0d0bf91069b7c335d95c5b398b2d62aca002376",
+    "daemon/rule/snitchwatch_evidence_test.go": "bba79be11ea60c728d2b02a1a922660228fd9c8cc66c149ba9572ed529f32267",
     "daemon/rule/ui_blocklist_test.go": "9fd7dce5344176c10af6254cf9cf17444e152975f6bf36fc910b85e467a75e4b",
     "daemon/rule/ui_operator_test.go": "a34141f17b666c71044bd5f17ce238beec8714ed31dd907504c92cd1da3903ce",
     "daemon/runtime_defaults_test.go": "425f0eeda4812632e6360865e10e3c689ad11e625e1cf5fb1b81e75f1a41c328",

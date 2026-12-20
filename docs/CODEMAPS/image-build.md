@@ -182,8 +182,10 @@ separate installed-overlay manifest hashes immutable files and records their
 identity. No legacy release-install/global-user-enable script runs.
 
 Tower builds the native bridge from Snitchwatch
-`468425c15ea93bc721211a8b7e902c0207959a8b`. That source adds the
-`historyV1` protocol for the desktop history browser and rule evidence.
+`a5617413e446fe38dbd0ce65129e5f044d72371c`. This source adds opt-in process
+details, bounded support snapshots and profile audit controls. The bridge
+service orders startup after `time-sync.target` when scheduled, so an early
+clock adjustment is less likely to block history retention reductions.
 Base refresh continues to use the product source accepted in
 `.github/base-refresh-policy.json` until a separate policy repin.
 The GUI Flatpak has its own release process. Its system manifest permits D-Bus

@@ -14,7 +14,7 @@
     "daemon/go.mod": "82a691d61203fc0e7ad836889444606b5f1152244b63b0e8027bf773a922871a",
     "daemon/go.sum": "1bd9973dbb5bf74576a99d3c2625b314f180dd649963ebcef51df7753e85b596"
   },
-  "patchSha256": "7c98070cb3d0e2b86bbb75eabb2785127fc7d6b22ecd9675fe129bcad14fc68d",
+  "patchSha256": "25dbdd7035bd5a31274b4d106597f7f21145d7f6b91c2e522b331fc5f6a0150e",
   "patchedFiles": {
     "daemon/firewall/nftables/chains.go": "bc26d889f83d4f2a14d19f8ec4ebe39d66dc2cae2d95e41627d2acb0fe0b6825",
     "daemon/firewall/nftables/nftables.go": "18614f9fc0d7497070e098a6b10bf3d19f3af4c8df281285329e9c36c1309c0f",
@@ -34,7 +34,7 @@
     "daemon/rule/name.go": "5f6e4dbe9b918b532b64f990e2e50adbafa82f1b92c409c5e674420f0a766b83",
     "daemon/rule/operator.go": "60b8e086e5de2c84d2ff4d439cd3e1bbf9a0997d801a68d1ec3f76298abac935",
     "daemon/rule/operator_lists.go": "eae8aed978c905c2f8f9240cd1f1e66eb22939011ca0ff63e15ebafb953b5057",
-    "daemon/rule/operator_lists_confined.go": "c4a4ccc8f321dd40f9258996adb6d47c3bd75e0f3b15030428ec3568ad6a7562",
+    "daemon/rule/operator_lists_confined.go": "2a8faa65af7ea2d4937f81d19499f776d22b6631070323d09cfeed93c5e32e60",
     "daemon/rule/operator_lists_confined_budget.go": "ca47c96949fc47040215b2288f6d7a6e8affb354897a2c344afd9374c02ca30f",
     "daemon/rule/operator_lists_confined_parse.go": "2a54dd88a8289fc79729be2b82ff0617c6ef8e942520360f973598811ffab12e",
     "daemon/rule/rule.go": "0bf02606ded908df0c940907e61e1e84e54b0a2f88bacbdf3b707478c1a29a27",

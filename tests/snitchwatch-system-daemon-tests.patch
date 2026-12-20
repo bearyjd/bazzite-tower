@@ -2531,10 +2531,10 @@ index 00000000..32b74df7
 +}
 diff --git a/daemon/rule/operator_lists_confined_lifecycle_test.go b/daemon/rule/operator_lists_confined_lifecycle_test.go
 new file mode 100644
-index 00000000..5c9e44d8
+index 00000000..a75b873a
 --- /dev/null
 +++ b/daemon/rule/operator_lists_confined_lifecycle_test.go
-@@ -0,0 +1,324 @@
+@@ -0,0 +1,366 @@
 +package rule
 +
 +import (
@@ -2765,6 +2765,48 @@ index 00000000..5c9e44d8
 +	}
 +}
 +
++func TestRemovedUnusableListClearsRetainedEntriesAndFailure(t *testing.T) {
++	root := useSnitchwatchRoot(t)
++	useConfinedTimings(t, 10*time.Millisecond, 25*time.Millisecond)
++	dir := root + "/ads/domains"
++	file := dir + "/domains.list"
++	writeFile(t, file, "0.0.0.0 a.example\n")
++	outside := t.TempDir() + "/outside.list"
++	writeFile(t, outside, "0.0.0.0 outside.example\n")
++	loader, err := NewLoader(false)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { loader.watcher.Close() })
++	r := lifecycleRule(t, dir, true)
++	if err := loader.Add(r, false); err != nil {
++		t.Fatal(err)
++	}
++	o := &r.Operator
++	t.Cleanup(func() { stopAndWait(t, o) })
++	waitFor(t, "list not loaded", func() bool { return hasEntry(o, "a.example") })
++
++	symlink(t, outside, file+".tmp")
++	if err := os.Rename(file+".tmp", file); err != nil {
++		t.Fatal(err)
++	}
++	waitFor(t, "replacement failure was not reported", func() bool {
++		_, _, failed := loader.ConfinedListEvidence()
++		return failed == 1
++	})
++	if !hasEntry(o, "a.example") || hasEntry(o, "outside.example") {
++		t.Fatal("unusable replacement changed the last good list")
++	}
++
++	if err := os.Remove(file); err != nil {
++		t.Fatal(err)
++	}
++	waitFor(t, "removed unusable list did not clear entries and evidence", func() bool {
++		_, _, failed := loader.ConfinedListEvidence()
++		return failed == 0 && numLists(o) == 0
++	})
++}
++
 +// replaceFile swaps in path's new content atomically (temp file in the same
 +// directory, then rename). The monitor polls by stat, so a truncate-and-write
 +// would show it a size-0 "file gone" or a half-written size mid-rewrite, and
@@ -2861,10 +2903,10 @@ index 00000000..5c9e44d8
 +}
 diff --git a/daemon/rule/operator_lists_confined_test.go b/daemon/rule/operator_lists_confined_test.go
 new file mode 100644
-index 00000000..773756c4
+index 00000000..40e42af5
 --- /dev/null
 +++ b/daemon/rule/operator_lists_confined_test.go
-@@ -0,0 +1,976 @@
+@@ -0,0 +1,981 @@
 +package rule
 +
 +import (
@@ -3346,7 +3388,7 @@ index 00000000..773756c4
 +}
 +
 +// The monitor identifies the list file without opening or following it, so
-+// a symlink, fifo or dir looks like "no file" and triggers no reload.
++// a symlink, fifo or dir is unusable and distinguishable from absence.
 +func TestConfinedListStateIgnoresNonRegularFiles(t *testing.T) {
 +	blk := useSnitchwatchRoot(t)
 +	out := t.TempDir()
@@ -3363,10 +3405,15 @@ index 00000000..773756c4
 +		"dir":     func() { os.Mkdir(file, 0700) },
 +	} {
 +		mk()
-+		if s := o.confinedListState(); s != (confinedListState{}) {
++		if s := o.confinedListState(); s.ok || !s.unusable {
 +			t.Errorf("%s counted as a list file: %+v", name, s)
 +		}
-+		os.Remove(file)
++		if err := os.Remove(file); err != nil {
++			t.Fatal(err)
++		}
++		if s := o.confinedListState(); s != (confinedListState{}) {
++			t.Errorf("removed %s still seen: %+v", name, s)
++		}
 +	}
 +	writeFile(t, file, "0.0.0.0 a.example\n")
 +	first := o.confinedListState()

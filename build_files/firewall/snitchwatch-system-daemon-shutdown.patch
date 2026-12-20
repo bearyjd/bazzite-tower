@@ -3101,10 +3101,10 @@ index 00000000..753b883d
 +}
 diff --git a/daemon/rule/operator_lists_confined.go b/daemon/rule/operator_lists_confined.go
 new file mode 100644
-index 00000000..39cdf29c
+index 00000000..14749c68
 --- /dev/null
 +++ b/daemon/rule/operator_lists_confined.go
-@@ -0,0 +1,497 @@
+@@ -0,0 +1,505 @@
 +package rule
 +
 +import (
@@ -3402,7 +3402,10 @@ index 00000000..39cdf29c
 +// if the file is gone) and records cur as seen. Any other failure keeps the
 +// current list; a budget refusal records nothing, so it is retried.
 +func (o *Operator) reloadConfinedList(stop <-chan struct{}, cur confinedListState) loadResult {
-+	out := o.loadConfinedList(stop)
++	out := confinedLoad{res: loadKept}
++	if !cur.unusable {
++		out = o.loadConfinedList(stop)
++	}
 +	if out.res == loadStopped {
 +		return loadStopped
 +	}
@@ -3554,28 +3557,33 @@ index 00000000..39cdf29c
 +	}
 +}
 +
-+// confinedListState identifies the list file without opening it (no Glob,
-+// no stat through symlinks); the zero value means "no usable file".
++// confinedListState identifies the list file without opening or following it.
++// The zero value means absent. An unusable entry keeps the last good list
++// but is distinct from absence so its eventual removal clears that list.
 +type confinedListState struct {
-+	mtime unix.Timespec
-+	size  int64
-+	ino   uint64
-+	ok    bool
++	mtime    unix.Timespec
++	size     int64
++	ino      uint64
++	ok       bool
++	unusable bool
 +}
 +
 +func (o *Operator) confinedListState() confinedListState {
 +	kind, err := confinedKind(o.Data, o.Operand)
 +	if err != nil {
-+		return confinedListState{}
++		return confinedListState{unusable: true}
 +	}
 +	fd, err := openConfinedDir(o.Data)
 +	if err != nil {
-+		return confinedListState{}
++		return confinedListState{unusable: !errors.Is(err, unix.ENOENT)}
 +	}
 +	defer unix.Close(fd)
 +	var st unix.Stat_t
-+	if unix.Fstatat(fd, kind+".list", &st, unix.AT_SYMLINK_NOFOLLOW) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
-+		return confinedListState{}
++	if err := unix.Fstatat(fd, kind+".list", &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
++		return confinedListState{unusable: !errors.Is(err, unix.ENOENT)}
++	}
++	if st.Mode&unix.S_IFMT != unix.S_IFREG {
++		return confinedListState{unusable: true}
 +	}
 +	return confinedListState{mtime: st.Mtim, size: st.Size, ino: st.Ino, ok: true}
 +}

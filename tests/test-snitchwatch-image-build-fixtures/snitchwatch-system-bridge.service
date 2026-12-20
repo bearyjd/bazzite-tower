@@ -9,6 +9,11 @@ Requires=snitchwatch-system-bridge-grpc.socket snitchwatch-system-bridge-gui.soc
 # until an administrator reset them. RestartSec=2s already paces the restarts.
 StartLimitIntervalSec=0
 After=systemd-tmpfiles-setup.service snitchwatch-system-bridge-grpc.socket snitchwatch-system-bridge-gui.socket
+# Retention reduction (PR 10b) compares the wall clock with a steady one from
+# the bridge's start, so a first clock step after it refuses reductions until
+# a restart. Order after the time sync target (systemd.special: ordered after,
+# never pulled in), so a machine with no sync service starts as before.
+After=time-sync.target
 
 [Service]
 Type=simple

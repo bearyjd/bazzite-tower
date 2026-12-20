@@ -1401,10 +1401,18 @@ index 65a0f6ff..4cb959ac 100644
  
  // getProcPids returns the list of running PIDs, /proc or /proc/<pid>/task/ .
 diff --git a/daemon/rule/loader.go b/daemon/rule/loader.go
-index 5fb4600c..f8a1996b 100644
+index 5fb4600c..ee8cb946 100644
 --- a/daemon/rule/loader.go
 +++ b/daemon/rule/loader.go
-@@ -24,15 +24,17 @@ import (
+@@ -4,6 +4,7 @@ import (
+ 	"encoding/json"
+ 	"fmt"
+ 	"io/ioutil"
++	"maps"
+ 	"os"
+ 	"path"
+ 	"path/filepath"
+@@ -24,21 +25,24 @@ import (
  // Loader is the object that holds the rules loaded from disk, as well as the
  // rules watcher.
  type Loader struct {
@@ -1431,7 +1439,15 @@ index 5fb4600c..f8a1996b 100644
  
  	sync.RWMutex
  }
-@@ -58,6 +60,16 @@ func NewLoader(liveReload bool) (*Loader, error) {
+ 
+ type activeRulesSnapshot struct {
+-	rules []*Rule
++	rules         []*Rule
++	confinedLists map[string]struct{}
+ }
+ 
+ // NewLoader loads rules from disk, and watches for changes made to the rules files
+@@ -58,6 +62,16 @@ func NewLoader(liveReload bool) (*Loader, error) {
  	}, nil
  }
  
@@ -1448,7 +1464,7 @@ index 5fb4600c..f8a1996b 100644
  // NumRules returns he number of loaded rules.
  func (l *Loader) NumRules() int {
  	l.RLock()
-@@ -123,6 +135,8 @@ func (l *Loader) Reload(path string) error {
+@@ -123,6 +137,8 @@ func (l *Loader) Reload(path string) error {
  	if l.watcher != nil {
  		l.watcher.Remove(l.Path)
  	}
@@ -1457,10 +1473,12 @@ index 5fb4600c..f8a1996b 100644
  	for _, r := range l.rules {
  		l.cleanListsRule(r)
  	}
-@@ -132,8 +146,12 @@ func (l *Loader) Reload(path string) error {
+@@ -131,9 +147,13 @@ func (l *Loader) Reload(path string) error {
+ 	l.Lock()
  	l.activeRules = make([]string, 0)
  	l.rules = make(map[string]*Rule)
- 	l.activeSnapshot.Store(nil)
+-	l.activeSnapshot.Store(nil)
++	l.publishActiveRules(&activeRulesSnapshot{})
 +	l.ruleRevision.Add(1)
  	l.Unlock()
 -	return l.Load(path)
@@ -1471,7 +1489,7 @@ index 5fb4600c..f8a1996b 100644
  }
  
  // Load loads rules files from disk.
-@@ -176,27 +194,30 @@ func (l *Loader) Load(path string) error {
+@@ -176,27 +196,30 @@ func (l *Loader) Load(path string) error {
  
  // Add adds a rule to the list of rules, and optionally saves it to disk.
  func (l *Loader) Add(rule *Rule, saveToDisk bool) error {
@@ -1514,7 +1532,7 @@ index 5fb4600c..f8a1996b 100644
  }
  
  // Save a rule to disk.
-@@ -219,6 +240,9 @@ func (l *Loader) Save(rule *Rule, path string) error {
+@@ -219,6 +242,9 @@ func (l *Loader) Save(rule *Rule, path string) error {
  // If the duration is Always (i.e: saved on disk), it'll attempt to delete
  // it from disk.
  func (l *Loader) Delete(ruleName string) error {
@@ -1524,7 +1542,7 @@ index 5fb4600c..f8a1996b 100644
  	l.Lock()
  	defer l.Unlock()
  
-@@ -254,10 +278,16 @@ func (l *Loader) loadRule(fileName string) error {
+@@ -254,10 +280,16 @@ func (l *Loader) loadRule(fileName string) error {
  	}
  	raw = nil
  
@@ -1543,7 +1561,7 @@ index 5fb4600c..f8a1996b 100644
  	if !r.Enabled {
  		// XXX: we only parse and load the Data field if the rule is disabled and the Data field is not empty
  		// the rule will remain disabled.
-@@ -279,15 +309,26 @@ func (l *Loader) loadRule(fileName string) error {
+@@ -279,15 +311,26 @@ func (l *Loader) loadRule(fileName string) error {
  		}
  	}
  	if oldRule, found := l.rules[r.Name]; found {
@@ -1571,7 +1589,7 @@ index 5fb4600c..f8a1996b 100644
  	}
  
  	return nil
-@@ -297,21 +338,56 @@ func (l *Loader) loadRule(fileName string) error {
+@@ -297,21 +340,56 @@ func (l *Loader) loadRule(fileName string) error {
  // This is only called if fsnotify's Remove event is fired, thus it doesn't
  // have to delete temporary rules (!Always).
  func (l *Loader) deleteRule(filePath string) {
@@ -1594,7 +1612,7 @@ index 5fb4600c..f8a1996b 100644
 +	// A rename may have already placed a replacement at this path.
 +	if _, err := os.Stat(filePath); !os.IsNotExist(err) {
 +		return
-+	}
+ 	}
 +	l.cleanListsRule(rule)
 +	delete(l.rules, ruleName)
 +	l.sortRules()
@@ -1617,7 +1635,7 @@ index 5fb4600c..f8a1996b 100644
 +	if a.Type != b.Type || a.Sensitive != b.Sensitive || a.Operand != b.Operand ||
 +		(a.Type != List && a.Data != b.Data) || len(a.List) != len(b.List) {
 +		return false
- 	}
++	}
 +	for i := range a.List {
 +		if !sameAdvertisedOperator(&a.List[i], &b.List[i]) {
 +			return false
@@ -1638,7 +1656,7 @@ index 5fb4600c..f8a1996b 100644
  }
  
  // deleteOldRuleFromDisk deletes a rule from disk if the Duration changes
-@@ -325,15 +401,15 @@ func (l *Loader) deleteOldRuleFromDisk(oldRule, newRule *Rule) {
+@@ -325,15 +403,15 @@ func (l *Loader) deleteOldRuleFromDisk(oldRule, newRule *Rule) {
  }
  
  // cleanListsRule erases the lists loaded of an Operator of type Lists,
@@ -1658,7 +1676,7 @@ index 5fb4600c..f8a1996b 100644
  			}
  		}
  	}
-@@ -348,10 +424,9 @@ func (l *Loader) isUniqueName(name string) bool {
+@@ -348,10 +426,9 @@ func (l *Loader) isUniqueName(name string) bool {
  	return !found
  }
  
@@ -1671,17 +1689,38 @@ index 5fb4600c..f8a1996b 100644
  	idx := 1
  	base := rule.Name
  	for l.isUniqueName(rule.Name) == false {
-@@ -399,34 +474,48 @@ func (l *Loader) sortRules() {
+@@ -398,35 +475,65 @@ func (l *Loader) sortRules() {
+ 	for _, name := range l.activeRules {
  		orderedRules = append(orderedRules, l.rules[name])
  	}
- 	l.activeSnapshot.Store(&activeRulesSnapshot{rules: orderedRules})
+-	l.activeSnapshot.Store(&activeRulesSnapshot{rules: orderedRules})
++	l.publishActiveRules(&activeRulesSnapshot{
++		rules:         orderedRules,
++		confinedLists: activeConfinedLists(orderedRules),
++	})
 +	l.ruleRevision.Add(1)
  }
  
 -func (l *Loader) addUserRule(rule *Rule) {
-+func (l *Loader) addUserRule(rule *Rule, persist func() error) error {
- 	if rule.Duration == Once {
+-	if rule.Duration == Once {
 -		return
++// Publish list membership and its sequence together. The bridge ignores
++// same-sequence samples, so retirement must advance the sequence even when
++// the filesystem has not produced another result.
++func (l *Loader) publishActiveRules(next *activeRulesSnapshot) {
++	confinedPaths.Lock()
++	defer confinedPaths.Unlock()
++	old := l.activeSnapshot.Swap(next)
++	if old == nil && len(next.confinedLists) != 0 ||
++		old != nil && !maps.Equal(old.confinedLists, next.confinedLists) {
++		confinedPaths.sequence++
+ 	}
++}
+ 
+-	l.setUniqueName(rule)
+-	l.replaceUserRule(rule)
++func (l *Loader) addUserRule(rule *Rule, persist func() error) error {
++	if rule.Duration == Once {
 +		// Never kept in memory: only the save, if requested, applies.
 +		if persist == nil {
 +			return nil
@@ -1689,10 +1728,7 @@ index 5fb4600c..f8a1996b 100644
 +		l.Lock()
 +		defer l.Unlock()
 +		return persist()
- 	}
--
--	l.setUniqueName(rule)
--	l.replaceUserRule(rule)
++	}
 +	return l.insertRule(rule, true, persist)
  }
  
@@ -1737,7 +1773,7 @@ index 5fb4600c..f8a1996b 100644
  
  	if rule.Enabled {
  		if err := rule.Operator.Compile(); err != nil {
-@@ -444,19 +533,50 @@ func (l *Loader) replaceUserRule(rule *Rule) (err error) {
+@@ -444,19 +551,50 @@ func (l *Loader) replaceUserRule(rule *Rule) (err error) {
  		}
  	}
  	l.Lock()
@@ -1791,7 +1827,7 @@ index 5fb4600c..f8a1996b 100644
  	if err != nil {
  		return err
  	}
-@@ -465,13 +585,14 @@ func (l *Loader) scheduleTemporaryRule(rule Rule) error {
+@@ -465,13 +603,14 @@ func (l *Loader) scheduleTemporaryRule(rule Rule) error {
  		l.Lock()
  		defer l.Unlock()
  
@@ -1811,7 +1847,7 @@ index 5fb4600c..f8a1996b 100644
  			l.sortRules()
  		}
  	})
-@@ -494,14 +615,14 @@ func (l *Loader) liveReloadWorker() {
+@@ -494,14 +633,14 @@ func (l *Loader) liveReloadWorker() {
  			goto Exit
  		case event := <-l.watcher.Events:
  			// a new rule json file has been created or updated
@@ -2296,7 +2332,7 @@ index 1496979a..d11ab673 100644
  	cancel()
  }
 diff --git a/daemon/ui/client.go b/daemon/ui/client.go
-index b4d6845b..d62a8eb8 100644
+index b4d6845b..650c6937 100644
 --- a/daemon/ui/client.go
 +++ b/daemon/ui/client.go
 @@ -1,6 +1,7 @@
@@ -2490,7 +2526,7 @@ index b4d6845b..d62a8eb8 100644
  
  	c.stats.RLock()
 -	pong, err := c.client.Ping(ctx, pReq)
-+	sequence, budget, failed := rule.ConfinedListEvidence()
++	sequence, budget, failed := c.rules.ConfinedListEvidence()
 +	ctx = metadata.AppendToOutgoingContext(withDaemonInstance(ctx), listsMetadata,
 +		fmt.Sprintf("%d:%d:%d", sequence, budget, failed))
 +	var headers metadata.MD
@@ -3555,10 +3591,10 @@ index 00000000..a489ee16
 +}
 diff --git a/daemon/rule/operator_lists_confined_budget.go b/daemon/rule/operator_lists_confined_budget.go
 new file mode 100644
-index 00000000..469b53fb
+index 00000000..7ea232e1
 --- /dev/null
 +++ b/daemon/rule/operator_lists_confined_budget.go
-@@ -0,0 +1,238 @@
+@@ -0,0 +1,266 @@
 +package rule
 +
 +import (
@@ -3782,20 +3818,48 @@ index 00000000..469b53fb
 +	return need
 +}
 +
-+// ConfinedListEvidence reports the latest outcome per confined path in the
-+// bounded reload ledger. No path or list content leaves the daemon.
-+func ConfinedListEvidence() (sequence, budget, failed uint64) {
-+	confinedPaths.Lock()
-+	defer confinedPaths.Unlock()
-+	for _, rec := range confinedPaths.m {
-+		switch rec.result {
-+		case loadBudget:
-+			budget++
-+		case loadKept:
-+			failed++
++// activeConfinedLists identifies the bounded ledger keys for operators in
++// the same enabled rule snapshot used for matching.
++func activeConfinedLists(rules []*Rule) map[string]struct{} {
++	paths := make(map[string]struct{})
++	add := func(o *Operator) {
++		if o.Type == Lists && bridgeOwned(o.Data) {
++			paths[o.Data] = struct{}{}
 +		}
 +	}
-+	return confinedPaths.sequence, budget, failed
++	for _, r := range rules {
++		add(&r.Operator)
++		if r.Operator.Type == List {
++			for i := range r.Operator.List {
++				add(&r.Operator.List[i])
++			}
++		}
++	}
++	return paths
++}
++
++// ConfinedListEvidence reports the latest bounded ledger outcome per active
++// path. The ledger can retain backoff history for a path after rule removal.
++// No path or list content leaves the daemon.
++func (l *Loader) ConfinedListEvidence() (sequence, budget, failed uint64) {
++	confinedPaths.Lock()
++	defer confinedPaths.Unlock()
++	sequence = confinedPaths.sequence
++	snapshot := l.activeSnapshot.Load()
++	if snapshot == nil {
++		return sequence, 0, 0
++	}
++	for path := range snapshot.confinedLists {
++		if rec := confinedPaths.m[path]; rec != nil {
++			switch rec.result {
++			case loadBudget:
++				budget++
++			case loadKept:
++				failed++
++			}
++		}
++	}
++	return sequence, budget, failed
 +}
 diff --git a/daemon/rule/operator_lists_confined_parse.go b/daemon/rule/operator_lists_confined_parse.go
 new file mode 100644

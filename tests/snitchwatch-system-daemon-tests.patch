@@ -2531,7 +2531,7 @@ index 00000000..32b74df7
 +}
 diff --git a/daemon/rule/operator_lists_confined_lifecycle_test.go b/daemon/rule/operator_lists_confined_lifecycle_test.go
 new file mode 100644
-index 00000000..f283fafd
+index 00000000..5c9e44d8
 --- /dev/null
 +++ b/daemon/rule/operator_lists_confined_lifecycle_test.go
 @@ -0,0 +1,324 @@
@@ -2724,7 +2724,7 @@ index 00000000..f283fafd
 +		confinedPaths.Unlock()
 +	})
 +	for i := 0; i < 9; i++ {
-+		confinedLoadDone(fmt.Sprintf("/p%d", i), false)
++		confinedLoadDone(fmt.Sprintf("/p%d", i), loadOK)
 +		confinedPaths.Lock()
 +		confinedPaths.m[fmt.Sprintf("/p%d", i)].lastDone = time.Now().Add(time.Duration(i-10) * time.Minute)
 +		if n := len(confinedPaths.m); n > 8 {
@@ -2835,7 +2835,7 @@ index 00000000..f283fafd
 +	confinedLoadRefused(victim, 10, 5000, true)
 +	time.Sleep(10 * time.Millisecond)
 +	for i := 0; i < 2*16; i++ {
-+		confinedLoadDone(fmt.Sprintf("/f%d/domains", i), false)
++		confinedLoadDone(fmt.Sprintf("/f%d/domains", i), loadOK)
 +	}
 +	confinedPaths.Lock()
 +	rec := confinedPaths.m[victim]
@@ -2861,7 +2861,7 @@ index 00000000..f283fafd
 +}
 diff --git a/daemon/rule/operator_lists_confined_test.go b/daemon/rule/operator_lists_confined_test.go
 new file mode 100644
-index 00000000..da36c493
+index 00000000..773756c4
 --- /dev/null
 +++ b/daemon/rule/operator_lists_confined_test.go
 @@ -0,0 +1,976 @@
@@ -3610,11 +3610,11 @@ index 00000000..da36c493
 +	if !confinedLoadAllowed(path, 10) {
 +		t.Error("unknown path refused")
 +	}
-+	confinedLoadDone(path, true)
++	confinedLoadDone(path, loadCleared)
 +	if !confinedLoadAllowed(path, 10) {
 +		t.Error("load after a clear limited")
 +	}
-+	confinedLoadDone(path, false)
++	confinedLoadDone(path, loadOK)
 +	if confinedLoadAllowed(path, 10) {
 +		t.Error("reload not limited")
 +	}
@@ -5527,10 +5527,10 @@ index 00000000..6260ded4
 +}
 diff --git a/daemon/rule/snitchwatch_evidence_test.go b/daemon/rule/snitchwatch_evidence_test.go
 new file mode 100644
-index 00000000..651d8370
+index 00000000..a7acb477
 --- /dev/null
 +++ b/daemon/rule/snitchwatch_evidence_test.go
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,83 @@
 +package rule
 +
 +import (
@@ -5575,15 +5575,21 @@ index 00000000..651d8370
 +}
 +
 +func TestConfinedListEvidenceCountsDistinctLatestResults(t *testing.T) {
-+	baseSeq, baseBudget, baseFailed := ConfinedListEvidence()
-+	path := t.TempDir()
-+	other := t.TempDir()
++	root := useSnitchwatchRoot(t)
++	path, other := root+"/first/domains", root+"/other/domains"
++	loader := &Loader{rules: map[string]*Rule{
++		"a": {Enabled: true, Operator: Operator{Type: Lists, Data: path}},
++		"b": {Enabled: true, Operator: Operator{Type: Lists, Data: path}},
++		"c": {Enabled: true, Operator: Operator{Type: List, List: []Operator{{Type: Lists, Data: other}}}},
++	}}
++	loader.sortRules()
++	baseSeq, _, _ := loader.ConfinedListEvidence()
 +	check := func(wantSeq, wantBudget, wantFailed uint64) {
 +		t.Helper()
-+		seq, budget, failed := ConfinedListEvidence()
-+		if seq != baseSeq+wantSeq || budget != baseBudget+wantBudget || failed != baseFailed+wantFailed {
++		seq, budget, failed := loader.ConfinedListEvidence()
++		if seq != baseSeq+wantSeq || budget != wantBudget || failed != wantFailed {
 +			t.Fatalf("evidence = %d:%d:%d, want %d:%d:%d", seq, budget, failed,
-+				baseSeq+wantSeq, baseBudget+wantBudget, baseFailed+wantFailed)
++				baseSeq+wantSeq, wantBudget, wantFailed)
 +		}
 +	}
 +	confinedLoadRefused(path, 10, 20, false)
@@ -5595,6 +5601,18 @@ index 00000000..651d8370
 +	confinedLoadDone(path, loadOK)
 +	confinedLoadDone(other, loadCleared)
 +	check(6, 0, 0)
++
++	confinedLoadRefused(path, 10, 20, false)
++	delete(loader.rules, "a")
++	loader.sortRules()
++	check(7, 1, 0)
++	delete(loader.rules, "b")
++	loader.sortRules()
++	check(8, 0, 0)
++
++	// A late result from the retired operator cannot reappear in Ping.
++	confinedLoadDone(path, loadKept)
++	check(9, 0, 0)
 +}
 diff --git a/daemon/ui/snitchwatch_evidence_test.go b/daemon/ui/snitchwatch_evidence_test.go
 new file mode 100644

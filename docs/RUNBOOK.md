@@ -886,6 +886,31 @@ Operating the system candidate:
   profiles; deny requires explicit operator opt-in). To block, open the row and
   Deny with "Until quit" or "Forever" (verified on the r5 VM).
 
+### System daemon evidence checks
+
+Use a disposable Tower VM with the system daemon and matching bridge and GUI
+builds. Record the image digest and all source revisions. These checks require
+the daemon’s negotiated evidence support. The legacy daemon lacks it.
+
+- Trigger a refused update to a confined test list. Check
+  `/var/log/opensnitchd.log` for the refusal and confirm that Blocklists and
+  Daemon Health both show the aggregate warning. “Rule installed” confirms
+  rule acceptance only. Aggregate results cannot prove which list contents
+  are enforced.
+- While the warning is visible, change an existing test rule’s action on
+  disk without changing the rule count. Confirm the daemon accepts it and
+  Rules updates without a bridge restart. The warning should persist.
+  Check rule creation and removal too. Reload valid list contents and verify
+  both warnings clear. Repeat the refusal and disconnect to verify both
+  views discard stale session evidence.
+- With a monitor fallback alert active, reconnect the same daemon after more
+  than three seconds. The alert should return when its stream becomes current.
+  Overlap the old and replacement streams and confirm the old process’s alert
+  does not transfer. A startup alert from the replacement should survive its
+  handshake. Untagged alerts must not overwrite a tagged stream’s evidence.
+  Run a diagnostics recheck and verify old fallback evidence stays cleared
+  on reconnect.
+
 ### Runtime check: is the daemon really using eBPF?
 
 The daemon falls back to `/proc` silently when the eBPF modules fail to load,

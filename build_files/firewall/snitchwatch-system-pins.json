@@ -32,7 +32,7 @@
   },
   "rustVersion": "1.100.0",
   "schemaVersion": 1,
-  "sourceCommit": "c710d8e71566935773dde96c62c296c183f8d493",
+  "sourceCommit": "10cfae30e2c60692d6134821e3d4b481dd89d258",
   "sourceFiles": {
     "Cargo.lock": "23aaed0b3a7fbb5ac37c88b3c7387f9268e325acedcfcba0a99a5298dd0aa4a4",
     "Cargo.toml": "dc03508ffa0cfdae1e94b522815c4cfd34bfa68850fa646d479884beba3f80e1",
@@ -98,7 +98,7 @@
     "packaging/system/stage.sh": "64327742d69caf99ce63baae6503d3a5a5ce4c1f4c54ad4f425191b0fc44d328"
   },
   "sourceRepository": "https://github.com/bearyjd/snitchwatch.git",
-  "sourceTree": "ff6d613b986383bf0c8a96dfa01994b0ed7bb285",
+  "sourceTree": "50fb0c5dc44018bb08b6cf86c3237f94e76029d6",
   "submoduleCommit": "a1353848ba1b660320e90cefea782c3fba272c00",
   "toolchainRpms": [
     {

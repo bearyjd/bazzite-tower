@@ -10,7 +10,7 @@ import sys
 
 MANIFEST = '/usr/share/snitchwatch/system-bridge-manifest.json'
 PINS = '/usr/share/snitchwatch/build-pins.json'
-EXPECTED_PINS_SHA256 = '32a7a3ffce0e55f83d3ea75f35c97056aab64c52269c5532844b6e7436c2e5a6'
+EXPECTED_PINS_SHA256 = '14cf328c201afef1c1abb9df124d866c7bee0b18df0e91965bda0723399e215e'
 BINARY = '/usr/bin/snitchwatch-bridge-cli'
 PROFILE = '/usr/share/bazzite-tower/snitchwatch-bridge-profile'
 CONFIG = '/usr/share/bazzite-tower/opensnitchd-system-bridge-config.json'

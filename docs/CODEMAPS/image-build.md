@@ -7,7 +7,7 @@
 ## Accepted products and upstream base refresh
 
 `.github/base-refresh-policy.json` pins both accepted product profiles to
-`bed4559eb2d8f05c582884c936a6f341f61cfcfd`. The scheduled system refresh publishes
+`8d96c705b5b8b1f101a4ffaaffcb9dfb39d81693`. The scheduled system refresh publishes
 `:snitchwatch-system`. Only the owner’s reviewed dispatch with `publish_latest=true`
 can publish the `none` profile as `:latest`. Legacy `:stable` stays frozen. Historically, the r16.1 policy transition followed protected
 promotion and independent destination signature/SPDX checks. Host runtime
@@ -188,8 +188,8 @@ Only Clear can remove the entire history. Range deletion refuses that scope
 at preview and confirmation and preserves events above the preview’s ID ceiling.
 The bridge negotiates optional daemon evidence and correlates it across
 reconnects without changing the protobuf schema.
-Base refresh continues to use the source in `.github/base-refresh-policy.json`
-until a separate policy repin.
+The `nativeSource` entry in `.github/base-refresh-policy.json` pins this
+same Snitchwatch commit and tree for base refresh.
 The GUI Flatpak has its own release process. Its system manifest permits D-Bus
 calls to firewalld for Host Firewall.
 

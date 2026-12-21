@@ -12,6 +12,26 @@ r16.1 are historical names used in the project documentation.
   `publish-none` run has been recorded. `:stable` remains frozen.
   [Source](https://github.com/bearyjd/bazzite-tower/pull/311) · [Publisher](https://github.com/bearyjd/bazzite-tower/pull/313) · [Legacy retirement](https://github.com/bearyjd/bazzite-tower/pull/314)
 
+## 2026-12-21 · Snitchwatch daemon diagnostics and blocklist recovery
+
+- `:snitchwatch-system` published from Tower source `38da2059` with
+  Snitchwatch `10cfae30`. The image digest is `sha256:2248d9e1037fa03b8448d96f532a4239e2350f4bf16bb28b6ec1ef8f037cd72c`, on
+  Bazzite `45.20261217` with kernel `7.3.9-ogc1.1.fc45`. Build, boot, smoke, and
+  candidate validation passed. The registry signature, signed source attestation,
+  and build provenance were verified. [Publish run](https://github.com/bearyjd/bazzite-tower/actions/runs/50723303514)
+- The bridge keeps an active monitor fallback alert when the same daemon
+  reconnects. Overlapping streams preserve the replacement daemon’s evidence
+  and ignore late legacy reports. [Snitchwatch #521](https://github.com/bearyjd/snitchwatch/pull/521)
+- The daemon reports aggregate blocklist load failures. A compatible Snitchwatch
+  client shows the warning in Blocklists and Daemon Health, then clears stale
+  warnings on disconnect. The bridge also refreshes live rule edits when the
+  number of rules stays the same. [Tower #344](https://github.com/bearyjd/bazzite-tower/pull/344) · [Snitchwatch #520](https://github.com/bearyjd/snitchwatch/pull/520) · [Snitchwatch #522](https://github.com/bearyjd/snitchwatch/pull/522)
+- Whole-store history removal is reserved for Clear. The bridge can start
+  before clock synchronization. [Snitchwatch #519](https://github.com/bearyjd/snitchwatch/pull/519)
+- The [daemon evidence runbook](docs/RUNBOOK.md#system-daemon-evidence-checks)
+  documents VM checks for reconnects, live rule edits, and blocklist refusal and
+  recovery. Laptop runtime acceptance is pending.
+
 ## 2026-12-16 · r17.2 TPM unlock and game-software clean-up
 
 - `:snitchwatch-system` published from accepted Tower source `12e5869a` as

@@ -182,12 +182,14 @@ separate installed-overlay manifest hashes immutable files and records their
 identity. No legacy release-install/global-user-enable script runs.
 
 Tower builds the native bridge from Snitchwatch
-`a5617413e446fe38dbd0ce65129e5f044d72371c`. This source adds opt-in process
-details, bounded support snapshots and profile audit controls. The bridge
-service orders startup after `time-sync.target` when scheduled, so an early
-clock adjustment is less likely to block history retention reductions.
-The `nativeSource` entry in `.github/base-refresh-policy.json` pins this
-same Snitchwatch commit and tree for base refresh.
+`c710d8e71566935773dde96c62c296c183f8d493`. The system bridge drops
+`After=time-sync.target` and keeps its clock guard for retention reductions.
+Only Clear can remove the entire history. Range deletion refuses that scope
+at preview and confirmation and preserves events above the preview’s ID ceiling.
+The bridge negotiates optional daemon evidence and correlates it across
+reconnects without changing the protobuf schema.
+Base refresh continues to use the source in `.github/base-refresh-policy.json`
+until a separate policy repin.
 The GUI Flatpak has its own release process. Its system manifest permits D-Bus
 calls to firewalld for Host Firewall.
 

@@ -32,7 +32,7 @@
   },
   "rustVersion": "1.100.0",
   "schemaVersion": 1,
-  "sourceCommit": "a5617413e446fe38dbd0ce65129e5f044d72371c",
+  "sourceCommit": "c710d8e71566935773dde96c62c296c183f8d493",
   "sourceFiles": {
     "Cargo.lock": "23aaed0b3a7fbb5ac37c88b3c7387f9268e325acedcfcba0a99a5298dd0aa4a4",
     "Cargo.toml": "dc03508ffa0cfdae1e94b522815c4cfd34bfa68850fa646d479884beba3f80e1",
@@ -92,13 +92,13 @@
     "packaging/system/opensnitchd-default-config.json": "42ab9a66f0d92314c117c559a3a501631eba27a6a4e1f43d278543379aeec927",
     "packaging/system/snitchwatch-system-bridge-grpc.socket": "f5615767da14b522607a36f4ebad141f2e8a85aaf3aeaafbb7b42a62cfa3877d",
     "packaging/system/snitchwatch-system-bridge-gui.socket": "c4c1fd622cb73ef25c113054249a4b9628ffcec5d961dfd98961164b24426129",
-    "packaging/system/snitchwatch-system-bridge.service": "f462af64bac1c012aca64273bd5f1a0d89e0b82b99fe7b141c735b32c5a60dc5",
+    "packaging/system/snitchwatch-system-bridge.service": "8098807a40498c377e3e387ddd33558e4eb033495ec65cce8559661ebbe46a04",
     "packaging/system/snitchwatch.conf": "a7597bd4ab25fef970d71eb290106b5689711d0d2d7ecf1a34ee73848dd88654",
     "packaging/system/snitchwatch.conf.sysusers": "3747ec8123d0428a847032530605f979f399ceaa790cfb67a93278ad26665ebd",
     "packaging/system/stage.sh": "64327742d69caf99ce63baae6503d3a5a5ce4c1f4c54ad4f425191b0fc44d328"
   },
   "sourceRepository": "https://github.com/bearyjd/snitchwatch.git",
-  "sourceTree": "1067383d55434371388157df83a385db37b1f813",
+  "sourceTree": "ff6d613b986383bf0c8a96dfa01994b0ed7bb285",
   "submoduleCommit": "a1353848ba1b660320e90cefea782c3fba272c00",
   "toolchainRpms": [
     {

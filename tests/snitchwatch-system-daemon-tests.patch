@@ -2531,10 +2531,10 @@ index 00000000..32b74df7
 +}
 diff --git a/daemon/rule/operator_lists_confined_lifecycle_test.go b/daemon/rule/operator_lists_confined_lifecycle_test.go
 new file mode 100644
-index 00000000..f283fafd
+index 00000000..a75b873a
 --- /dev/null
 +++ b/daemon/rule/operator_lists_confined_lifecycle_test.go
-@@ -0,0 +1,324 @@
+@@ -0,0 +1,366 @@
 +package rule
 +
 +import (
@@ -2724,7 +2724,7 @@ index 00000000..f283fafd
 +		confinedPaths.Unlock()
 +	})
 +	for i := 0; i < 9; i++ {
-+		confinedLoadDone(fmt.Sprintf("/p%d", i), false)
++		confinedLoadDone(fmt.Sprintf("/p%d", i), loadOK)
 +		confinedPaths.Lock()
 +		confinedPaths.m[fmt.Sprintf("/p%d", i)].lastDone = time.Now().Add(time.Duration(i-10) * time.Minute)
 +		if n := len(confinedPaths.m); n > 8 {
@@ -2763,6 +2763,48 @@ index 00000000..f283fafd
 +	if d := time.Since(start); d > time.Second {
 +		t.Errorf("reload after a clear took %s", d)
 +	}
++}
++
++func TestRemovedUnusableListClearsRetainedEntriesAndFailure(t *testing.T) {
++	root := useSnitchwatchRoot(t)
++	useConfinedTimings(t, 10*time.Millisecond, 25*time.Millisecond)
++	dir := root + "/ads/domains"
++	file := dir + "/domains.list"
++	writeFile(t, file, "0.0.0.0 a.example\n")
++	outside := t.TempDir() + "/outside.list"
++	writeFile(t, outside, "0.0.0.0 outside.example\n")
++	loader, err := NewLoader(false)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { loader.watcher.Close() })
++	r := lifecycleRule(t, dir, true)
++	if err := loader.Add(r, false); err != nil {
++		t.Fatal(err)
++	}
++	o := &r.Operator
++	t.Cleanup(func() { stopAndWait(t, o) })
++	waitFor(t, "list not loaded", func() bool { return hasEntry(o, "a.example") })
++
++	symlink(t, outside, file+".tmp")
++	if err := os.Rename(file+".tmp", file); err != nil {
++		t.Fatal(err)
++	}
++	waitFor(t, "replacement failure was not reported", func() bool {
++		_, _, failed := loader.ConfinedListEvidence()
++		return failed == 1
++	})
++	if !hasEntry(o, "a.example") || hasEntry(o, "outside.example") {
++		t.Fatal("unusable replacement changed the last good list")
++	}
++
++	if err := os.Remove(file); err != nil {
++		t.Fatal(err)
++	}
++	waitFor(t, "removed unusable list did not clear entries and evidence", func() bool {
++		_, _, failed := loader.ConfinedListEvidence()
++		return failed == 0 && numLists(o) == 0
++	})
 +}
 +
 +// replaceFile swaps in path's new content atomically (temp file in the same
@@ -2835,7 +2877,7 @@ index 00000000..f283fafd
 +	confinedLoadRefused(victim, 10, 5000, true)
 +	time.Sleep(10 * time.Millisecond)
 +	for i := 0; i < 2*16; i++ {
-+		confinedLoadDone(fmt.Sprintf("/f%d/domains", i), false)
++		confinedLoadDone(fmt.Sprintf("/f%d/domains", i), loadOK)
 +	}
 +	confinedPaths.Lock()
 +	rec := confinedPaths.m[victim]
@@ -2861,10 +2903,10 @@ index 00000000..f283fafd
 +}
 diff --git a/daemon/rule/operator_lists_confined_test.go b/daemon/rule/operator_lists_confined_test.go
 new file mode 100644
-index 00000000..da36c493
+index 00000000..40e42af5
 --- /dev/null
 +++ b/daemon/rule/operator_lists_confined_test.go
-@@ -0,0 +1,976 @@
+@@ -0,0 +1,981 @@
 +package rule
 +
 +import (
@@ -3346,7 +3388,7 @@ index 00000000..da36c493
 +}
 +
 +// The monitor identifies the list file without opening or following it, so
-+// a symlink, fifo or dir looks like "no file" and triggers no reload.
++// a symlink, fifo or dir is unusable and distinguishable from absence.
 +func TestConfinedListStateIgnoresNonRegularFiles(t *testing.T) {
 +	blk := useSnitchwatchRoot(t)
 +	out := t.TempDir()
@@ -3363,10 +3405,15 @@ index 00000000..da36c493
 +		"dir":     func() { os.Mkdir(file, 0700) },
 +	} {
 +		mk()
-+		if s := o.confinedListState(); s != (confinedListState{}) {
++		if s := o.confinedListState(); s.ok || !s.unusable {
 +			t.Errorf("%s counted as a list file: %+v", name, s)
 +		}
-+		os.Remove(file)
++		if err := os.Remove(file); err != nil {
++			t.Fatal(err)
++		}
++		if s := o.confinedListState(); s != (confinedListState{}) {
++			t.Errorf("removed %s still seen: %+v", name, s)
++		}
 +	}
 +	writeFile(t, file, "0.0.0.0 a.example\n")
 +	first := o.confinedListState()
@@ -3610,11 +3657,11 @@ index 00000000..da36c493
 +	if !confinedLoadAllowed(path, 10) {
 +		t.Error("unknown path refused")
 +	}
-+	confinedLoadDone(path, true)
++	confinedLoadDone(path, loadCleared)
 +	if !confinedLoadAllowed(path, 10) {
 +		t.Error("load after a clear limited")
 +	}
-+	confinedLoadDone(path, false)
++	confinedLoadDone(path, loadOK)
 +	if confinedLoadAllowed(path, 10) {
 +		t.Error("reload not limited")
 +	}
@@ -5523,5 +5570,168 @@ index 00000000..6260ded4
 +	callWithoutPanic(t, "ping", func() { err = c.ping(time.Now()) })
 +	if err == nil || err.Error() != "service is not connected" {
 +		t.Fatalf("ping error = %v, want service is not connected", err)
++	}
++}
+diff --git a/daemon/rule/snitchwatch_evidence_test.go b/daemon/rule/snitchwatch_evidence_test.go
+new file mode 100644
+index 00000000..54c6627d
+--- /dev/null
++++ b/daemon/rule/snitchwatch_evidence_test.go
+@@ -0,0 +1,88 @@
++package rule
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestRuleFileGenerationTracksSameCountUpdatesAndRemovals(t *testing.T) {
++	loader, err := NewLoader(false)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer loader.watcher.Close()
++	file := filepath.Join(t.TempDir(), "watched.json")
++	write := func(body string) {
++		t.Helper()
++		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
++			t.Fatal(err)
++		}
++		if err := loader.loadRule(file); err != nil {
++			t.Fatal(err)
++		}
++	}
++	write(`{"name":"watched","duration":"always","action":"allow"}`)
++	first := loader.RuleFileGeneration()
++	revision := loader.RuleRevision()
++	before := loader.GetAll()["watched"]
++	write(`{"name":"watched","duration":"always","action":"allow","updated":"own save"}`)
++	if loader.RuleFileGeneration() != first || loader.RuleRevision() != revision {
++		t.Fatal("own save echo advanced the generation or revision")
++	}
++	if loader.GetAll()["watched"] == before {
++		t.Fatal("own save echo did not follow the ordinary file reload path")
++	}
++	write(`{"name":"watched","duration":"always","action":"deny"}`)
++	if loader.RuleFileGeneration() != first+1 || loader.NumRules() != 1 {
++		t.Fatal("same-count change did not advance the generation")
++	}
++	if err := os.Remove(file); err != nil {
++		t.Fatal(err)
++	}
++	loader.deleteRule(file)
++	if loader.RuleFileGeneration() != first+2 || loader.NumRules() != 0 {
++		t.Fatal("removal did not advance the generation")
++	}
++}
++
++func TestConfinedListEvidenceCountsDistinctLatestResults(t *testing.T) {
++	root := useSnitchwatchRoot(t)
++	path, other := root+"/first/domains", root+"/other/domains"
++	loader := &Loader{rules: map[string]*Rule{
++		"a": {Enabled: true, Operator: Operator{Type: Lists, Data: path}},
++		"b": {Enabled: true, Operator: Operator{Type: Lists, Data: path}},
++		"c": {Enabled: true, Operator: Operator{Type: List, List: []Operator{{Type: Lists, Data: other}}}},
++	}}
++	loader.sortRules()
++	baseSeq, _, _ := loader.ConfinedListEvidence()
++	check := func(wantSeq, wantBudget, wantFailed uint64) {
++		t.Helper()
++		seq, budget, failed := loader.ConfinedListEvidence()
++		if seq != baseSeq+wantSeq || budget != wantBudget || failed != wantFailed {
++			t.Fatalf("evidence = %d:%d:%d, want %d:%d:%d", seq, budget, failed,
++				baseSeq+wantSeq, wantBudget, wantFailed)
++		}
++	}
++	confinedLoadRefused(path, 10, 20, false)
++	confinedLoadRefused(path, 10, 20, false)
++	confinedLoadDone(other, loadKept)
++	check(3, 1, 1)
++	confinedLoadDone(path, loadKept)
++	check(4, 0, 2)
++	confinedLoadDone(path, loadOK)
++	confinedLoadDone(other, loadCleared)
++	check(6, 0, 0)
++
++	confinedLoadRefused(path, 10, 20, false)
++	delete(loader.rules, "a")
++	loader.sortRules()
++	check(7, 1, 0)
++	delete(loader.rules, "b")
++	loader.sortRules()
++	check(8, 0, 0)
++
++	// A late result from the retired operator cannot reappear in Ping.
++	confinedLoadDone(path, loadKept)
++	check(9, 0, 0)
++}
+diff --git a/daemon/ui/snitchwatch_evidence_test.go b/daemon/ui/snitchwatch_evidence_test.go
+new file mode 100644
+index 00000000..35ec77fa
+--- /dev/null
++++ b/daemon/ui/snitchwatch_evidence_test.go
+@@ -0,0 +1,63 @@
++package ui
++
++import (
++	"regexp"
++	"testing"
++	"time"
++
++	"github.com/evilsocket/opensnitch/daemon/rule"
++	"github.com/evilsocket/opensnitch/daemon/ui/protocol"
++	"golang.org/x/net/context"
++	"google.golang.org/grpc"
++	"google.golang.org/grpc/metadata"
++)
++
++type evidenceUI struct {
++	protocol.UIClient
++	ack     bool
++	calls   int
++	headers metadata.MD
++}
++
++func (ui *evidenceUI) Subscribe(ctx context.Context, _ *protocol.ClientConfig, opts ...grpc.CallOption) (*protocol.ClientConfig, error) {
++	ui.calls++
++	ui.headers, _ = metadata.FromOutgoingContext(ctx)
++	if ui.ack {
++		for _, opt := range opts {
++			if header, ok := opt.(grpc.HeaderCallOption); ok {
++				*header.HeaderAddr = metadata.Pairs(refreshMetadata, "1")
++			}
++		}
++	}
++	return &protocol.ClientConfig{}, nil
++}
++
++func TestRefreshRequiresNegotiationAndMatchingAcknowledgement(t *testing.T) {
++	ui := &evidenceUI{}
++	client := &Client{clientCtx: context.Background(), client: ui, rules: &rule.Loader{}}
++	client.refresh = ruleRefresh{ready: true, published: 5}
++	client.maybeRefreshRules(nil, time.Now())
++	client.maybeRefreshRules(metadata.Pairs(refreshMetadata, "1"), time.Now())
++	client.maybeRefreshRules(metadata.Pairs(refreshMetadata, "1", ruleRevisionMetadata, "017"), time.Now())
++	client.maybeRefreshRules(metadata.Pairs(refreshMetadata, "1", refreshMetadata, "1"), time.Now())
++	if ui.calls != 0 || client.refresh.inFlight {
++		t.Fatal("refresh started without a matching Ping acknowledgement")
++	}
++
++	client.refreshRules(ui, 6, client.rules.RuleRevision(), "17")
++	if client.refresh.published != 5 || time.Until(client.refresh.nextAttempt) < refreshInterval {
++		t.Fatal("missing acknowledgement did not retain dirty state and back off")
++	}
++	ui.ack = true
++	client.refreshRules(ui, 6, client.rules.RuleRevision()+1, "17")
++	if client.refresh.published != 6 || ui.calls != 2 || !client.refresh.retryDirty {
++		t.Fatal("acknowledged refresh did not advance the captured generation")
++	}
++	if got := ui.headers.Get(instanceMetadata); len(got) != 1 ||
++		!regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(got[0]) || got[0] != daemonInstance {
++		t.Fatal("refresh did not send the daemon instance")
++	}
++	if revision, ok := pingRuleRevision(ui.headers); !ok || revision != "17" {
++		t.Fatal("refresh did not send the negotiation header")
 +	}
 +}

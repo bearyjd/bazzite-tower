@@ -554,6 +554,7 @@ getent() { return 2; }
             argv = run.call_args.args[0]
             self.assertEqual(argv[-2:], ['--', profile])
             script = fixture + argv[-3]
+            flags = argv[argv.index('fixture-image') + 1:-3]
             for state, status, path, success in [
                 ('enabled', 0, '', True),
                 ('enabled', 1, '', False),
@@ -563,7 +564,7 @@ getent() { return 2; }
             ]:
                 env = {**os.environ, 'FIREWALLD_STATE': state, 'FIREWALLD_STATUS': str(status), 'SNITCH_PATH': path}
                 with self.subTest(profile=profile, state=state, status=status, path=path):
-                    result = subprocess.run(['bash', '-eu', '-c', script, '--', profile], env=env, capture_output=True)
+                    result = subprocess.run(['bash', *flags, script, '--', profile], env=env, capture_output=True)
                     self.assertEqual(result.returncode == 0, success, result.stderr.decode())
 
     def test_partial_alias_failure_has_recovery_summary(self):
@@ -857,7 +858,9 @@ class RefreshRefusals(unittest.TestCase):
     def firewall_script(self, profile):
         with patch.object(r.subprocess, 'run') as run:
             r.check_image_firewall('fixture-image', profile)
-        return run.call_args.args[0][-3]
+        argv = run.call_args.args[0]
+        # the shell options the real call passes, so dropping -e is caught
+        return argv[argv.index('fixture-image') + 1:-3], argv[-3]
 
     def test_image_without_a_firewall_daemon_holds_no_leftovers_or_accounts(self):
         stubs = """
@@ -885,7 +888,8 @@ find() {
             if leftover:
                 (root / leftover).parent.mkdir(parents=True, exist_ok=True); (root / leftover).write_text('x')
             for profile in ('none', 'system'):
-                result = subprocess.run(['bash', '-eu', '-c', stubs + self.firewall_script(profile), '--', profile],
+                flags, script = self.firewall_script(profile)
+                result = subprocess.run(['bash', *flags, stubs + script, '--', profile],
                                         env={**os.environ, 'ROOT': str(root), 'ACCOUNTS': accounts}, capture_output=True, text=True)
                 with self.subTest(profile=profile, leftover=leftover, accounts=accounts):
                     self.assertEqual(result.returncode == 0, clean or profile == 'system', result.stderr)

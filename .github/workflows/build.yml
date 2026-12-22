@@ -119,6 +119,7 @@ jobs:
           tests/test-i915-drm-debug-capture.sh
           tests/test-cloison-isolation.sh
           tests/test-cloison-isolation-mutations.sh
+          python3 tests/test-doc-references.py
   # Required contexts are dependency gates over the build matrix.
   verify-required:
     name: Verify image (${{ matrix.variant }})

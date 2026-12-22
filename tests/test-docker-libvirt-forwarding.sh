@@ -12,6 +12,8 @@ install -m 0755 /dev/stdin "${tmp}/bin/virsh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ "$1" == net-list ]]; then
+    # Active networks only: any other listing option is a different request.
+    [[ "$*" == 'net-list --name' ]] || exit 64
     [[ "${MOCK_VIRSH_LIST_FAIL:-0}" != 1 ]] || exit 7
     case "${NAT_SCENARIO}" in
         default) printf 'default\n' ;;
@@ -21,6 +23,7 @@ if [[ "$1" == net-list ]]; then
     exit 0
 fi
 [[ "${MOCK_VIRSH_XML_FAIL:-}" != "$2" ]] || exit 8
+[[ "${MOCK_VIRSH_XML_BAD:-}" != "$2" ]] || { printf '%s\n' '<network><forward'; exit 0; }
 case "$2" in
     default) printf '%s\n' "<network><forward mode='nat'/><bridge name='virbr0'/></network>" ;;
     extra-nat) printf '%s\n' "<network><forward mode='nat'/><bridge name='virbr42'/></network>" ;;
@@ -81,7 +84,10 @@ fi
 printf '%s %s\n' "${operation}" "${rule}" >> "${log}"
 case "${operation}" in
     -C) grep -Fqx -- "${rule}" "${state}" ;;
-    -I) grep -Fqx -- "${rule}" "${state}" || printf '%s\n' "${rule}" >> "${state}" ;;
+    -I)
+        [[ "${MOCK_IPTABLES_FAIL_INSERT:-0}" != 1 ]] || exit 4
+        grep -Fqx -- "${rule}" "${state}" || printf '%s\n' "${rule}" >> "${state}"
+        ;;
     -D)
         [[ -z "${MOCK_IPTABLES_FAIL_DELETE:-}" || "${rule}" != *"${MOCK_IPTABLES_FAIL_DELETE}"* ]] || exit 66
         grep -Fqx -- "${rule}" "${state}"
@@ -264,10 +270,12 @@ grep -qF 'ignoring bridge with unexpected name' "${tmp}/err.log" || { echo "wild
 stale_ok='bazzite-tower-libvirt-forwarding:virbr7:192.168.7.0/24:wlp9s0f0'
 stale_space='"bazzite-tower-libvirt-forwarding:virbr8:192.168.8.0/24:wlp9s0f0 extra"'
 stale_shape='bazzite-tower-libvirt-forwarding:virbr9:not-a-cidr!:wlp9s0f0'
+stale_suffix='bazzite-tower-libvirt-forwarding:virbr5:192.168.5.0/24:wlp9s0f0:extra'
 seed_stale() {
     {
         printf '%s\n' "-i virbr8 -o wlp9s0f0 -m comment --comment ${stale_space} -j ACCEPT"
         printf '%s\n' "-i virbr9 -o wlp9s0f0 -m comment --comment ${stale_shape} -j ACCEPT"
+        printf '%s\n' "-i virbr5 -o wlp9s0f0 -m comment --comment ${stale_suffix} -j ACCEPT"
         printf '%s\n' "-i virbr7 -o wlp9s0f0 -s 192.168.7.0/24 -m comment --comment ${stale_ok} -j ACCEPT"
         printf '%s\n' "-i virbr6 -o wlp9s0f0 -s 192.168.6.0/24 -m comment --comment bazzite-tower-libvirt-forwarding:virbr6:192.168.6.0/24:wlp9s0f0 -j ACCEPT"
     } > "${tmp}/rules"
@@ -277,6 +285,7 @@ seed_stale
 run_helper default
 grep -qF -- "${stale_space}" "${tmp}/rules" || { echo "malformed (space) comment rule was deleted" >&2; exit 1; }
 grep -qF -- "${stale_shape}" "${tmp}/rules" || { echo "malformed (shape) comment rule was deleted" >&2; exit 1; }
+grep -qF -- "${stale_suffix}" "${tmp}/rules" || { echo "malformed (suffix) comment rule was deleted" >&2; exit 1; }
 ! grep -qF -- ":virbr7:" "${tmp}/rules" || { echo "valid stale rule was not pruned" >&2; exit 1; }
 ! grep -qF -- ":virbr6:" "${tmp}/rules" || { echo "second valid stale rule was not pruned" >&2; exit 1; }
 grep -Fqx -- "${rule_outbound}" "${tmp}/rules" || { echo "desired rule missing after pruning" >&2; exit 1; }
@@ -309,5 +318,42 @@ grep -qF 'default-route interface has an unexpected name' "${tmp}/err.log" || { 
 : > "${tmp}/rules"
 MOCK_IP_ROUTE_DEV='eth0.100' run_helper default
 grep -qF -- 'bazzite-tower-libvirt-forwarding:virbr0:192.168.122.0/24:eth0.100' "${tmp}/rules" || { echo "valid uplink name produced no rules" >&2; exit 1; }
+
+# A failed discovery or insert is an error, and existing good rules are left alone: a
+# partial desired state must never prune them.
+: > "${tmp}/rules"
+: > "${tmp}/iptables.log"
+run_helper multi
+cp "${tmp}/rules" "${tmp}/rules.good"
+for failure in MOCK_VIRSH_LIST_FAIL=1 MOCK_VIRSH_XML_FAIL=default MOCK_VIRSH_XML_BAD=default \
+    MOCK_IP_ADDRESS_FAIL=1 MOCK_IP_ROUTE_FAIL=1; do
+    cp "${tmp}/rules.good" "${tmp}/rules"
+    : > "${tmp}/iptables.log"
+    rc=0
+    # shellcheck disable=SC2163 # ${failure} is NAME=value, exported as written.
+    (export "${failure}"; run_helper multi) >/dev/null 2>&1 || rc=$?
+    [[ ${rc} -ne 0 ]] || { echo "${failure} must be an error" >&2; exit 1; }
+    cmp -s "${tmp}/rules" "${tmp}/rules.good" || { echo "${failure} changed existing rules" >&2; exit 1; }
+    ! grep -q '^-D ' "${tmp}/iptables.log" || { echo "${failure} deleted rules" >&2; exit 1; }
+done
+: > "${tmp}/rules"
+: > "${tmp}/iptables.log"
+rc=0
+MOCK_IPTABLES_FAIL_INSERT=1 run_helper default >/dev/null 2>&1 || rc=$?
+[[ ${rc} -ne 0 ]] || { echo "a failed rule insert must be an error" >&2; exit 1; }
+
+# A lock that cannot be taken in time stops the run before any rule is touched.
+install -d "${tmp}/noflock"
+install -m 0755 /dev/stdin "${tmp}/noflock/flock" <<'NOFLOCK'
+#!/usr/bin/env bash
+exit 1
+NOFLOCK
+: > "${tmp}/rules"
+: > "${tmp}/iptables.log"
+rc=0
+PATH="${tmp}/noflock:${PATH}" run_helper default 2>"${tmp}/err.log" || rc=$?
+[[ ${rc} -eq 1 ]] || { echo "lock timeout must exit 1 (got ${rc})" >&2; exit 1; }
+grep -qF 'timed out acquiring reconciliation lock' "${tmp}/err.log" || { echo "lock timeout not reported" >&2; exit 1; }
+[[ ! -s "${tmp}/iptables.log" && ! -s "${tmp}/rules" ]] || { echo "rules touched without the lock" >&2; exit 1; }
 
 echo "docker/libvirt forwarding mock contracts: pass"

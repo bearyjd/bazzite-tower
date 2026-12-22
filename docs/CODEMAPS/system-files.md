@@ -16,8 +16,8 @@
 | `docker-libvirt-forwarding.timer` | timer, `WantedBy=timers.target` | `OnBootSec=2min`, `OnUnitInactiveSec=10min` | the `.service` | self-heal if an event was missed |
 
 Docker, Cockpit, and Waydroid are explicitly disabled in the image; Tailscale
-is enabled without a node identity. Other listed services are enabled in
-build.sh.
+is enabled without a node identity. Other listed services are enabled by the
+`build_files/build.d/` scripts.
 
 The image-owned `/usr/lib/systemd/system/logrotate.service.d/20-boot-log-label.conf`
 adds only `ExecStartPre=bazzite-tower-boot-log-label`; it preserves the vendor
@@ -133,8 +133,9 @@ Wayland/X11 sandbox authority or runtime/release acceptance.
 ## ujust recipes (`/usr/share/ublue-os/just/60-custom.just`)
 
 - **Virtualization**: `vm-start`, `vm-stop`, `vm-list`, `vm-net-status`, `fix-vm-groups`
-- **Diagnostics**: `wifi-debug`, `tower-health`, `opensnitch-readiness` (selected-profile fail-open preflight)
-- **Host opt-ins**: `enable-docker` (root-equivalent group warning), `enable-cockpit` (loopback-only socket; prints a separate Tailscale Serve command), `enable-waydroid` (does not initialise Android)
+- **Diagnostics**: `wifi-debug`, `tower-health`, `tower-tpm-unlock`, `freeze-report`, `opensnitch-readiness` (selected-profile fail-open preflight), `snitchwatch-system-readiness`
+- **System bridge**: `snitchwatch-system-migrate`, `snitchwatch-deny`
+- **Host opt-ins**: `enable-ssh`, `enable-docker` (root-equivalent group warning), `enable-cockpit` (loopback-only socket; prints a separate Tailscale Serve command), `enable-waydroid` (does not initialise Android)
 
 ## bootc kargs (`/usr/lib/bootc/kargs.d/`, applied at install + every upgrade)
 
@@ -162,6 +163,7 @@ Wayland/X11 sandbox authority or runtime/release acceptance.
 - `/etc/systemd/system/cockpit.socket.d/10-loopback.conf` → clears Cockpit's wildcard listener and binds the opt-in socket only to `127.0.0.1` and `::1`
 - `/etc/systemd/system/docker.service.d/libvirt-forwarding.conf` → non-fatally runs `/usr/local/libexec/docker-libvirt-forwarding` after Docker creates `DOCKER-USER`; it does not alter Docker's FORWARD policy, Docker-managed chains, or nftables tables
 - `scripts/docker-dropin-drift-check.sh` (also run by `scripts/tower-diagnostic.sh`; `TOWER_ROOT` test seam, `tests/test-docker-dropin-drift.sh`) read-only warns when the `/etc` drop-in is missing, differs from the shipped `/usr/etc` copy or lacks the `-` prefix, and prints the `install` restore (never `rm`: the image ships the file in `/etc`) (reports "not compared" when the shipped copy is unreadable)
+- `scripts/tower-acceptance.sh` — host-run, read-only, no-sudo record of booted/staged digests and system daemon/bridge health; exit 0 pass, 1 FAIL, 2 UNKNOWN/WARN (eBPF needs root); prints the manual evidence checks. `tests/test-tower-acceptance.py`
 - `docker-libvirt-forwarding.{path,service,timer}` (table above) replace a libvirt network hook, which SELinux `virtnetworkd_t` cannot exec
 - `/etc/NetworkManager/dispatcher.d/90-docker-libvirt-forwarding` → asynchronously requests reconciliation on NetworkManager route, VPN, or reapply events; always returns success and invokes the helper only while Docker is active
 - `/usr/lib/bootc/install/50-signature-policy.toml` → asks bootc disk installation to enforce the image's container signature policy; it is image-owned rather than a disk-layout setting

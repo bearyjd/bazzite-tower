@@ -296,6 +296,156 @@ class Refusals(DenyBase):
         self.assertIn("--on-active=10m", next(c for c in reversed(self.ctx.commands) if c[0] == "systemd-run"))
 
 
+class GuardedInputs(DenyBase):
+    """Ownership, mode and type checks on everything the helper trusts."""
+
+    def test_opt_in_refuses_a_config_or_socket_that_is_not_root_only(self):
+        socket = "/run/snitchwatch/opensnitchd.sock"
+        for name, owner, text in ((common.CONFIG, (1000, 0), "root-owned"), (socket, (1000, 0), "socket")):
+            with self.subTest(owner=name):
+                saved = self.ctx.owners.get(name)
+                self.ctx.owners[name] = owner
+                self.refused("on", text=text)
+                self.assert_untouched()
+                if saved is None:
+                    del self.ctx.owners[name]
+                else:
+                    self.ctx.owners[name] = saved
+        self.ctx.path(socket).chmod(0o666)
+        self.refused("on", text="socket")
+        self.assert_untouched()
+        self.ctx.path(socket).chmod(0o600)
+        del self.ctx.socket_types[socket]
+        self.refused("on", text="socket")
+        self.assert_untouched()
+
+    def test_state_and_backup_must_be_private_root_files(self):
+        self.ok("on")
+        self.ctx.owners[STATE] = (1000, 1000)
+        self.refused("confirm", text="deny state must be")
+        del self.ctx.owners[STATE]
+        self.ctx.owners[BACKUP] = (1000, 1000)
+        with self.assertRaisesRegex(common.Refusal, "deny backup must be"):
+            self.deny.private_bytes(self.ctx, BACKUP, "deny backup")
+
+    def test_restore_does_not_publish_a_backup_that_is_not_private(self):
+        self.ok("on")
+        state = self.deny.load_state(self.ctx)
+        for owner, mode in (((1000, 1000), 0o600), (None, 0o644)):
+            with self.subTest(owner=owner, mode=mode):
+                denied = self.config_path.read_bytes()
+                if owner:
+                    self.ctx.owners[BACKUP] = owner
+                self.ctx.path(BACKUP).chmod(mode)
+                self.assertEqual(self.deny.restore_allow(self.ctx, state), "key-edit")
+                self.ctx.owners.pop(BACKUP, None)
+                self.ctx.path(BACKUP).chmod(0o600)
+                self.config_path.write_bytes(denied)
+        self.assertEqual(self.deny.restore_allow(self.ctx, state), "backup")
+        self.assertEqual(self.config_path.read_bytes(), self.original)
+
+    def test_foreign_state_directory_blocks_opt_in(self):
+        self.ctx.owners[STATE_DIR] = (1000, 1000)
+        self.refused("on", text="state directory")
+        self.assertEqual(self.config_path.read_bytes(), self.original)
+        self.assertEqual(self.ctx.mutating(), [])
+
+    def test_unexpected_state_schema_is_refused(self):
+        for state in ({"schema": 2, "pending": True}, {"schema": 1, "pending": "yes"}, []):
+            with self.subTest(state=state):
+                self.ctx.write(STATE, json.dumps(state), 0o600)
+                self.refused("confirm", text="schema")
+                self.refused("status", text="schema")
+
+    def test_duplicated_default_action_key_is_refused(self):
+        text = self.original.decode().replace('"DefaultAction": "allow"', '"DefaultAction": "allow", "DefaultAction": "allow"')
+        self.ctx.write(common.CONFIG, text)
+        self.original = self.config_path.read_bytes()
+        self.refused("on", text="ambiguous")
+        self.assertEqual(self.config_path.read_bytes(), self.original)
+        self.assertEqual(self.ctx.mutating(), [])
+
+    def test_edit_that_would_change_a_nested_key_is_refused(self):
+        with self.assertRaisesRegex(common.Refusal, "more than that key"):
+            self.deny.set_action(b'{"Extra": {"DefaultAction": "deny"}}', "allow")
+
+    def test_unsafe_lock_file_is_refused(self):
+        lock = self.ctx.path("/run/lock/bazzite-tower-snitchwatch-migration.lock")
+        self.ctx.write("/run/lock/bazzite-tower-snitchwatch-migration.lock", "", 0o644)
+        self.refused("on", text="unsafe policy lock")
+        self.assert_untouched()
+        lock.unlink()
+        target = self.ctx.write("/run/lock/elsewhere", "", 0o600)
+        lock.symlink_to(target)
+        self.refused("on", text="symbolic link")
+        self.assert_untouched()
+
+    def test_confirmed_opt_in_blocks_a_new_trial_even_after_a_manual_allow(self):
+        self.ok("on")
+        self.ok("confirm")
+        self.ctx.write(common.CONFIG, self.original.decode())
+        commands = list(self.ctx.mutating())
+        self.refused("on", text="already confirmed")
+        self.assertEqual(self.config_path.read_bytes(), self.original)
+        self.assertEqual(self.ctx.mutating(), commands)
+
+    def test_confirm_refuses_unless_deny_is_live_and_the_daemon_runs(self):
+        self.ok("on")
+        self.ctx.states["opensnitch.service"]["active"] = "failed"
+        self.refused("confirm", text="not active")
+        self.assertFalse(self.ctx.path(MARKER).exists())
+        self.ctx.states["opensnitch.service"]["active"] = "active"
+        self.ctx.write(common.CONFIG, self.original.decode())
+        self.refused("confirm", text="not deny")
+        self.assertFalse(self.ctx.path(MARKER).exists())
+        self.assertTrue(json.loads(self.ctx.path(STATE).read_text())["pending"])
+
+    def test_kill_during_confirm_never_leaves_deny_without_an_opt_in(self):
+        class Killed(BaseException):
+            pass
+        self.ok("on")
+        real = self.deny.publish
+        def publishing(ctx, logical, *args, **kwargs):
+            result = real(ctx, logical, *args, **kwargs)
+            if logical in (STATE, MARKER):
+                raise Killed()
+            return result
+        with mock.patch.object(self.deny, "publish", side_effect=publishing), self.assertRaises(Killed):
+            self.cli("confirm")
+        self.reboot("boot-B")
+        self.ok("revert-if-pending", "--boot")
+        self.assertEqual(self.config_path.read_bytes(), self.original)
+        self.assertFalse(self.ctx.path(MARKER).exists())
+
+    def test_marker_needs_the_schema_and_timestamp_as_well_as_the_id(self):
+        self.ctx.write(common.CONFIG, self.deny_bytes().decode())
+        self.ctx.write(STATE, json.dumps({"schema": 1, "pending": False, "id": "trial1"}), 0o600)
+        full = {"schema": 1, "confirmedAt": "2026-10-26T12:00:00Z", "id": "trial1"}
+        for marker in (dict(full, schema=2), {k: v for k, v in full.items() if k != "confirmedAt"}):
+            with self.subTest(marker=marker):
+                self.ctx.write(MARKER, json.dumps(marker))
+                with self.assertRaisesRegex(common.Refusal, "DefaultAction"):
+                    self.ready()
+        self.ctx.write(MARKER, json.dumps(full))
+        self.assertEqual(self.ready()["defaultAction"], "deny (operator opt-in)")
+
+    def test_build_step_enables_the_guard_unless_the_image_has_no_firewall(self):
+        stubs = Path(self.temp.name)/"stubs"
+        stubs.mkdir()
+        log = stubs/"log"
+        (stubs/"systemctl").write_text('#!/bin/sh\necho "$*" >> "$LOG"\n')
+        (stubs/"systemctl").chmod(0o755)
+        enable = ["enable bazzite-tower-snitchwatch-deny-guard.service", "enable bazzite-tower-snitchwatch-deny-status.service"]
+        for daemon, expected in ((None, enable), ("opensnitch", enable), ("none", [])):
+            with self.subTest(daemon=daemon):
+                log.write_text("")
+                env = {"PATH": str(stubs)+os.pathsep+os.environ["PATH"], "LOG": str(log)}
+                if daemon:
+                    env["FIREWALL_DAEMON"] = daemon
+                subprocess.run(["bash", str(REPO/"build_files/build.d/96-snitchwatch-deny-guard.sh")], env=env, check=True)
+                self.assertEqual(log.read_text().splitlines(), expected)
+
+
 class Transactions(DenyBase):
     def test_round_trip_on_confirm_off(self):
         out = self.ok("on", "--revert-after", "7")
@@ -417,6 +567,11 @@ class Transactions(DenyBase):
         self.assertRegex(text, r"(?m)^Before=.*\bopensnitch\.service\b")
         self.assertRegex(text, r"(?m)^ExecStart=/usr/libexec/bazzite-tower-snitchwatch-deny revert-if-pending --boot$")
         self.assertRegex(text, r"(?m)^TimeoutStartSec=45$")
+        # /var must be mounted or ConditionPathExists silently skips the guard.
+        self.assertRegex(text, r"(?m)^After=local-fs\.target$")
+        self.assertRegex(text, r"(?m)^DefaultDependencies=no$")
+        # Once run it stays active, so a firewall restart does not run it again.
+        self.assertRegex(text, r"(?m)^RemainAfterExit=yes$")
         self.assertRegex(text, r"(?m)^WantedBy=multi-user\.target$")
 
     def test_failure_after_write_restores_backup(self):

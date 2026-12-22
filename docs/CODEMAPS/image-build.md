@@ -34,7 +34,7 @@ The candidate `Containerfile` default pin is the digest in `ARG BASE_IMAGE` (rea
 there; this map deliberately does not copy it, it changes with every bump).
 It is moved by hand in a reviewed PR; automatic refresh independently
 resolves its base. Neither path changes hardware tuning or proves host eBPF
-compatibility. Both profiles default to allow + ebpf (pinned `Ebpf.ModulesPath`); `proc` is the documented one-key fallback. Not shipping before owner gates A (VM load test) and C (laptop day-run).
+compatibility. Both profiles default to allow + ebpf (pinned `Ebpf.ModulesPath`); `proc` is the documented one-key fallback. eBPF loading was observed on the laptop on 2026-12-18 ([changelog](../../CHANGELOG.md)).
 
 ## Containerfile stages
 
@@ -161,6 +161,7 @@ carry, because line ranges drift and filenames do not.
 | `90-power-thermal.sh` | dnf thermald (enable); enable `bazzite-tower-power-tuning.service` (balanced EPP + platform-profile). SOF audio: **no install** — bypassed via the `dsp_driver=1` karg |
 | `92-degame.sh` | dnf remove of the base's game software (Steam, Lutris, gamescope + ScopeBuddy, MangoHud, vkBasalt, umu) the unowned `/etc/skel` Steam autostart and the Big Picture launcher, the three unowned `/usr/bin/bazzite-steam*` helpers and the MangoHud/vkBasalt and ProtonUp-Qt default-flatpak entries (only where the base still ships the list; absent from Bazzite 45.20261216); fails the build if the removal takes any unlisted package; strips the Steam/Lutris taskbar pins and app-menu favorites the base seeds for new users. `system_files/usr/lib/systemd/{system,user}.conf.d/90-tower-nofile.conf` keeps the open-file limit the steam package used to set. Waydroid, peripheral tools and XR udev rules stay |
 | `95-firewall.sh` | Firewall selector. Default `opensnitch`: pinned v1.8.0 RPM extraction, Snitchwatch config + enablement. `SNITCHWATCH_BRIDGE=system` (the default) selects the pinned native bridge/system overlay. `FIREWALL_DAEMON=none` (paired only with `SNITCHWATCH_BRIDGE=none`, enforced by `snitchwatch-system-mode.sh`) writes `none` to the firewall marker, `rm`s (no `-f`) every OpenSnitch/Snitchwatch file `COPY system_files/` brought in, strips the `# BEGIN/END snitchwatch` ujust recipe block from `60-custom.just` (fails if a marker is missing), and exits; `64-` (rsyslog packages) and `96-` (deny guard) skip for none. `tests/test-firewall-none.py` pins the delete list to a scan of `system_files/`. Any other `FIREWALL_DAEMON` value fails the build (the Portmaster spike was removed) |
+| `96-snitchwatch-deny-guard.sh` | enables `bazzite-tower-snitchwatch-deny-guard.service` and the deny status service (system profile; skipped for `none`) |
 | `97-vm-gate-ssh.sh` | `VM_GATE_SSH=1` (off by default, `:latest` unaffected): enables `sshd.socket` so VM-gate testing (`just run-vm-ssh`) can SSH in instead of needing a GUI console. `build-snitchwatch-system-vm` already passes this build-arg |
 | `98-rebrand-motd.sh` | overwrites the identity fields (`image-name`/`image-vendor`/`image-ref`/`image-tag`/`image-branch`) in `/usr/share/ublue-os/image-info.json` from the upstream base's own identity to `bazzite-tower`'s — the login MOTD template reads this file directly, so left unmodified it always claims the machine is running the upstream base image. `image-tag`/`image-branch` come from the `IMAGE_TAG` build-arg (Containerfile `ARG IMAGE_TAG=snitchwatch-system`, CI passes `snitchwatch-system` for both verify legs, matching the published tag, so the MOTD assertion is exercised) |
 | `99-cleanup.sh` | `dnf clean all` |
@@ -202,8 +203,8 @@ version 1.9.0, `daemonSource` in the policy, which must equal the bridge pins'
 `submoduleCommit`) with its reviewed downstream repair, rebased onto a1353848.
 It ships `allow`/`ebpf` with `Ebpf.ModulesPath` `/usr/lib/opensnitchd/ebpf`. Its BPF objects are compiled at image
 build from the same a1353848 commit against BASE_IMAGE's kernel-devel (Track A
-stages above; the RPM's v1.8.0 objects are overwritten); loading is
-runtime-unverified until owner gates A and C (`bazzite-tower-opensnitch-ebpf-check --runtime` decides on the host). The shipped runtime patch (32 files) carries UI client locking fixes (`client`, `con`, the notifications stream and `isPolling` are read once under the lock and written only under it; still unlocked: `reloadConfiguration`'s default-action writes and its `c.config` reads and `Server.Address` write, and the `socketPath` log reads and the dial closure's `unixSockPrefix` read; `ping` and `Notifications(ctx)` still hold the lock across their RPCs) and CPU fixes:
+stages above; the RPM's v1.8.0 objects are overwritten); loading was
+observed on the laptop on 2026-12-18; `bazzite-tower-opensnitch-ebpf-check --runtime` decides on any other host or later build. The shipped runtime patch (32 files) carries UI client locking fixes (`client`, `con`, the notifications stream and `isPolling` are read once under the lock and written only under it; still unlocked: `reloadConfiguration`'s default-action writes and its `c.config` reads and `Server.Address` write, and the `socketPath` log reads and the dial closure's `unixSockPrefix` read; `ping` and `Notifications(ctx)` still hold the lock across their RPCs) and CPU fixes:
 one process build per exec (ancestry is upstream's full walk), an exact
 sock_diag lookup for connected TCP with the dump as fallback, names-only
 `/proc/<pid>/fd` listing (the `/proc` pid order is upstream's), and GOMAXPROCS 4 unless `GOMAXPROCS` is set (`-workers` stays 16,
@@ -360,11 +361,11 @@ NFQUEUE, SELinux and deployment require separate owner-controlled evidence).
 
 ## r13 publication boundary
 
-The r15.1 bridge/GUI candidate is `5c969a2e21dc7f5c976e7048aa9f95e5663c7de2`,
+Historical: the r15.1 bridge/GUI candidate was `5c969a2e21dc7f5c976e7048aa9f95e5663c7de2`,
 tree `a6f415313f30e81b6bca9bb839aadd0f2f908af3`, with unchanged OpenSnitch
 gitlink `b404c4c6316760fa7bc415509d3f8d747f7dc9cc` (r13/r14: `bf15bb5`). The
-bridge pins record this identity and hashes of all 15 committed packaging inputs; the installed
-verifier authenticates the refreshed pins hash. Upstream installer bytes and
+bridge pins then recorded this identity and hashes of all 15 committed packaging inputs; the installed
+verifier authenticates the pins hash (current pins: `snitchwatch-system-pins.json`). Upstream installer bytes and
 signed Koji/toolchain/daemon pins remain unchanged. All 15 packaging-input
 digests, Flatpak finish arguments, native bridge and wire source remain unchanged
 from r15; this repin selects the GUI learning/naming work. That candidate
@@ -374,17 +375,17 @@ The system profile remains PR-tested; `build.yml` does not automatically publish
 
 `tests/test-r13-publication.py` exercises the `ci/r13-publication.py` helpers; remote CI and runtime still require independent evidence.
 
-## Diagnostic package defaults (r16.1 source preparation)
+## Diagnostic package defaults (added in r16.1)
 
-The four diagnostic packages use Fedora repositories. Source availability is
-verified; actual new-image installation/operation is not yet built or accepted.
+The four diagnostic packages use Fedora repositories and are in the published
+system image; their operation on the laptop is not verified.
 The early `00-bazzite-tower-diagnostics.preset` supplies disabled fresh-image
 defaults before RPM scriptlets; explicit disables after install enforce the
 image state. No masks, running-host changes or tool invocations are added.
 `sysstat.sleep` must exist as a regular non-symlink file before its executable
 mode is removed; timers remain independently opt-in. `tests/smoke.sh` adds package
 and executable presence, all five disabled units and nonexecutable retained sleep
-hook assertions. These are built-image gates, unrun until an image build.
+hook assertions. These are built-image gates.
 
 The pinned OpenSnitch daemon patch sends a process-lifetime instance ID on
 Subscribe, Notifications, Ping, and PostAlert. Ping also reports a sequence and

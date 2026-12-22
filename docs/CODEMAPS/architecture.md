@@ -81,7 +81,8 @@ Historical October 4–5 VM artifact tests are preserved separately from fresh
 image validation. Fresh native 0.1.1 reproducibility and the clean GUI build
 on supported KDE 6.11 / Qt 6.11.2 passed at reconciled source `5c2b44a`.
 Default KDE decisions and controlled daemon stops passed in an enforcing-SELinux
-VM on October 6–7 ([RUNBOOK](../RUNBOOK.md#opensnitch--snitchwatch-deployment-status)).
+VM on October 6–7 (positive Allow held on a quiet system only;
+[RUNBOOK](../RUNBOOK.md#opensnitch--snitchwatch-deployment-status)).
 See [system bridge research](../research/snitchwatch-system-bridge.md).
 
 ## Codemap index

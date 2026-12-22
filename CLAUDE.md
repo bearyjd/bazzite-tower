@@ -159,7 +159,7 @@ quirk, and a specific i915 kernel regression window (fixed as of kernel 7.3.6, o
 2026-12-10; see `docs/research/i915-mtl-resume-2026-06-20.md`).
 
 **Rule:** never change a hardware-tuning value (a `kargs.d/*.toml` fragment,
-the RAS/thermal/audio sections of `build.sh`, or a "verified" fact in
+the RAS/thermal/audio scripts in `build_files/build.d/`, or a "verified" fact in
 `docs/RUNBOOK.md`) without one of:
 - an explicit instruction from the user to change the default, or
 - concrete evidence for *this* machine (a `journalctl`, `smartctl`,

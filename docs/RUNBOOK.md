@@ -1903,14 +1903,14 @@ cosign verify --key cosign.pub ghcr.io/bearyjd/bazzite-tower:snitchwatch-system
 Verify the signed SBOM attached to that image:
 
 ```bash
-cosign verify-attestation --key cosign.pub --type spdxjson ghcr.io/bearyjd/bazzite-tower:snitchwatch-system
+cosign verify-attestation --new-bundle-format --key cosign.pub --type spdxjson ghcr.io/bearyjd/bazzite-tower:snitchwatch-system
 ```
 
 **Newer cosign may fail this with `no matching attestations: expected key
 signature, not certificate`** (seen 2026-10-10). The image also carries a keyless
 GitHub build-provenance bundle (a `sigstore.bundle.v0.3` DSSE envelope with a
 Fulcio certificate, stored under the `sha256-<digest>` fallback tag because ghcr
-lacks the OCI referrers API). Our `.sig`/`.att` tags are key-signed and valid;
+lacks the OCI referrers API). The image signature (`.sig`) is key-signed and valid;
 the likely cause is that a newer cosign also evaluates the certificate-signed
 bundle and `--key` cannot match it. This is inferred from the registry contents,
 not reproduced against a specific cosign version. CI verifies with the pinned

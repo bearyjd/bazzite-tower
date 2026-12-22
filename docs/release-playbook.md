@@ -42,7 +42,10 @@ Host runtime acceptance was not established; the owner
 authorized that CI-based release path. This does not establish runtime or host eBPF compatibility.
 
 A missing channel tag always fails closed. The one-time missing-`:stable`
-recovery and its recorded failed run were removed with the legacy profile;
+recovery was removed with the legacy profile. Its recorded failed run, kept as
+history: run 1 (`40062419690`, head
+`d8407c60f74ceafbcbc2e333198c9fd23ce4e260`) failed during installed-policy
+collection, and its publisher jobs never ran.
 `ci/base-refresh.py` has no first-run recovery, and a missing tag needs a
 reviewed change.
 

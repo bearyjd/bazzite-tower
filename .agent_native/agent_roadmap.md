@@ -699,6 +699,43 @@ removal, repin through a policy PR and restore the required contexts.
 
 # Standing notes
 
+## 12. Original entry (2026-11-28, historical)
+
+**Problem:** item 9's scope included finding local code that upstream Bazzite or
+Fedora now covers, verified against the pinned base for both profiles. This file
+records no such verification, so redundant build steps or files may remain.
+
+**Evidence** (counted on 2026-11-28):
+
+- `build_files/build.d/` has 19 scripts and `system_files/` 67 tracked files.
+- Some comments make claims about the base: `95-firewall.sh`
+  (`libnetfilter_queue` absent; `nftables` and `libnfnetlink` present),
+  `70-guards-monitoring.sh` (most of Cockpit present, `cockpit-machines` absent) and
+  `05-pin-kde-packages.sh` (keeps the base's KDE package set). **All unverified**
+  against the current pin: no image was pulled for this entry.
+- `.github/workflows/base-watch.yml` lists packages of upstream `:stable`, not of the
+  pinned digest, and no `docs/manifests/` baseline is present in this checkout.
+- The `Containerfile` pin is not the base of published images: `base-refresh`
+  resolves upstream `:stable` itself.
+
+**Acceptance criteria:**
+
+- The report names each reference base by digest.
+- Every `build.d/` script and `system_files/` group has a row: purpose, command and
+  result on that digest, verdict (keep, redundant or unverified) and affected
+  profiles (`system` and `none`).
+- A package being present is not enough to call code redundant: version,
+  configuration and enablement must be covered too.
+- Hardware-specific tuning is not removed without the evidence `CLAUDE.md` requires.
+- The report is reviewed before implementation code changes. Each removal then keeps
+  `tests/smoke.sh` and `tests/boot-check.sh` intent and passes a build and
+  `just smoke` for the affected profiles.
+
+**Needed from the owner:** permission to pull the base image (and later build), the
+reference base (the pin, the latest accepted refresh base, or both).
+
+---
+
 ## Items considered and deliberately not ranked above
 
 - **Base-image digest pinning:** no longer pending. The `Containerfile` default

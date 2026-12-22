@@ -27,6 +27,7 @@ if [[ -e $STUB/unit.$2 ]]; then cat "$STUB/unit.$2"; exit 0; fi
 printf 'Result=success\\nLoadState=loaded\\nActiveState=active\\n'
 case $2 in
     *.socket) printf 'SubState=listening\\nUnitFileState=enabled\\n' ;;
+    opensnitch.service) printf 'SubState=running\\nNRestarts=0\\nUnitFileState=enabled\\n' ;;
     *) printf 'SubState=running\\nNRestarts=0\\nUnitFileState=disabled\\n' ;;
 esac
 '''
@@ -133,9 +134,11 @@ class Acceptance(unittest.TestCase):
         for manual in ('Reconnect:', 'Replacement:', 'Rule edit, same count:', 'Refused list update:'):
             self.assertIn(manual, out)
 
-    def test_root_run_with_everything_healthy_exits_zero(self):
+    def test_root_run_cannot_report_the_desktop_users_gui(self):
         self.put('uid', '0\n')
-        self.run_script(0, 'PASS     eBPF runtime: 17 fds', '== Summary: 0 FAIL, 0 UNKNOWN, 0 WARN')
+        out = self.run_script(2, 'PASS     eBPF runtime: 17 fds', 'UNKNOWN  GUI Flatpak revisions: run without sudo',
+                              '== Summary: 0 FAIL, 1 UNKNOWN, 0 WARN')
+        self.assertNotIn('GUI Flatpak installed', out)
 
     def test_ebpf_results(self):
         self.put('uid', '0\n')
@@ -213,6 +216,42 @@ class Acceptance(unittest.TestCase):
                 self.put('unit.' + unit, text)
                 self.run_script(code, f'{level} +{unit}:')
                 (self.stub / ('unit.' + unit)).unlink()
+
+    def unit(self, name, **changes):
+        state = {'LoadState': 'loaded', 'ActiveState': 'active', 'Result': 'success', 'NRestarts': '0',
+                 'SubState': 'listening' if name.endswith('.socket') else 'running', 'UnitFileState': 'enabled'}
+        state.update(changes)
+        self.put('unit.' + name, ''.join(f'{k}={v}\n' for k, v in state.items()))
+
+    def test_each_unit_is_checked_and_each_property_matters(self):
+        cases = [('snitchwatch-system-bridge.service', {'ActiveState': 'failed'}, 'FAIL'),
+                 ('snitchwatch-system-bridge-grpc.socket', {'ActiveState': 'inactive'}, 'FAIL'),
+                 ('snitchwatch-system-bridge-grpc.socket', {'UnitFileState': ''}, 'UNKNOWN'),
+                 ('snitchwatch-system-bridge.service', {'SubState': 'exited'}, 'FAIL'),
+                 ('snitchwatch-system-bridge.service', {'Result': 'exit-code'}, 'FAIL'),
+                 ('opensnitch.service', {'UnitFileState': 'disabled'}, 'FAIL')]
+        for name, changes, verdict in cases:
+            with self.subTest(name=name, changes=changes):
+                self.unit(name, **changes)
+                self.run_script(1 if verdict == 'FAIL' else 2, f'{verdict} +{name}:')
+                (self.stub / ('unit.' + name)).unlink()
+
+    def test_verifier_timeout_is_unknown(self):
+        self.verifier('manifest', error='slow', code=124)
+        self.run_script(2, 'UNKNOWN  installed bridge')
+
+    def test_verifier_success_without_the_expected_result_is_unknown(self):
+        self.verifier('manifest', {'profile': 'none'})
+        self.run_script(2, 'UNKNOWN  installed bridge')
+
+    def test_two_staged_deployments_are_unknown(self):
+        self.deployments(deployment(STAGED, staged=True), deployment(STAGED, staged=True),
+                         deployment(BOOTED, booted=True))
+        self.run_script(2, 'UNKNOWN  expected at most one staged')
+
+    def test_dockerenv_alone_counts_as_a_container(self):
+        self.file('.dockerenv', '')
+        self.run_script(2, 'UNKNOWN  running inside a container')
 
     def test_no_connected_peer_fails(self):
         self.put('ss.out', '')

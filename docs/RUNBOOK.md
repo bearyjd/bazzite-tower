@@ -897,8 +897,8 @@ checkout on the host, without sudo. It is read-only and prints the booted and
 staged image digests, source revisions, both installed-file verifiers, unit and
 socket state and the daemon-to-bridge connection. Anything it cannot read is
 `UNKNOWN`. Exit status is 0 when every check passes, 1 on any `FAIL` and 2 on
-`UNKNOWN` or `WARN`; the eBPF runtime check needs root, so a run without sudo
-does not exit 0. It only lists the checks below: they stay manual.
+`UNKNOWN` or `WARN`. The eBPF runtime check needs root, so a normal run exits 2.
+It only lists the checks below: they stay manual.
 
 - Trigger a refused update to a confined test list. Check
   `/var/log/opensnitchd.log` for the refusal and confirm that Blocklists and

@@ -8,7 +8,7 @@
 #
 # Exit status: 0 every automated check passed; 1 at least one FAIL; 2 no FAIL
 # but at least one UNKNOWN or WARN; 64 usage. Without root the eBPF runtime
-# check is UNKNOWN, so a normal run does not exit 0.
+# check is UNKNOWN, and with root the GUI check is, so no single run exits 0.
 #
 # TOWER_ACCEPTANCE_ROOT prefixes the files and helpers read here (tests only).
 set -uo pipefail
@@ -107,7 +107,10 @@ record "bridge source commit" "$bridge_manifest" .source.commit
 record "daemon source commit" "$daemon_manifest" .source.commit
 record "daemon patch sha256" "$daemon_manifest" .patch.sha256
 
-if flatpaks=$(timeout 30 flatpak list --app --columns=application,branch,active 2>/dev/null); then
+# Root's flatpak does not see the desktop user's installs.
+if [[ $(id -u 2>/dev/null) == 0 ]]; then
+    unknown "GUI Flatpak revisions: run without sudo to read the desktop user's installs"
+elif flatpaks=$(timeout 30 flatpak list --app --columns=application,branch,active 2>/dev/null); then
     gui=0
     while read -r application branch commit; do
         [[ $application == org.snitchwatch.Snitchwatch ]] || continue
@@ -176,6 +179,10 @@ check_unit() { # unit
         unknown "$unit: restart count not reported"
     elif ((prop[NRestarts] != 0)); then
         fail "$unit: systemd automatic restart count is ${prop[NRestarts]}; $state"
+    elif [[ $unit == opensnitch.service && -z ${prop[UnitFileState]:-} ]]; then
+        unknown "$unit: enablement not reported"
+    elif [[ $unit == opensnitch.service && ${prop[UnitFileState]} != enabled ]]; then
+        fail "$unit: not persistently enabled (${prop[UnitFileState]})"
     else
         pass "$unit: $state restarts=0"
     fi

@@ -41,19 +41,10 @@ monotonic Bazzite/kernel versions. A missing system tag always fails closed.
 Host runtime acceptance was not established; the owner
 authorized that CI-based release path. This does not establish runtime or host eBPF compatibility.
 
-The missing-`:stable` recovery is authorized only for server-assigned workflow
-run 2, attempt 1, on the exact `main` workflow identity. Run 1
-(`40062419690`, head `d8407c60f74ceafbcbc2e333198c9fd23ce4e260`) failed during
-installed-policy collection after the legacy build, smoke and boot gates; its
-publisher jobs never ran. The reviewed policy records this exact failed run/head.
-Before allowing missing `:stable`, the publisher reads GitHub's run metadata and
-attempt-1 jobs API and requires completed failure, run 1/attempt 1, the expected
-repository/workflow/main/head, a complete job list, and both publishers skipped.
-API errors or any mismatch fail closed. Other run numbers, reruns, and later
-missing canonical tags fail closed; they cannot reset the signed version
-baseline. If this bounded recovery fails before establishing `:stable`, another
-independently reviewed recovery change is required. Do not delete the canonical
-tag or widen the missing-tag exception to recover.
+A missing channel tag always fails closed. The one-time missing-`:stable`
+recovery and its recorded failed run were removed with the legacy profile;
+`ci/base-refresh.py` has no first-run recovery, and a missing tag needs a
+reviewed change.
 
 Installed trust validation distinguishes immutable staging intent from the active
 policy merge performed by the accepted installer. The staged policy/key/registry

@@ -27,7 +27,8 @@ Pull-request and pre-publication builds are checked for four things:
 
 [`build.yml`](../.github/workflows/build.yml) does this on pull requests,
 [`base-refresh.yml`](../.github/workflows/base-refresh.yml) daily (07:17 UTC)
-before it publishes. [`boot-test.yml`](../.github/workflows/boot-test.yml) runs
+before it publishes (with `tests/smoke.sh` and `tests/boot-check.sh` from the policy-pinned
+source commit, so a new assertion applies there only after a repin). [`boot-test.yml`](../.github/workflows/boot-test.yml) runs
 the build and boot check (no smoke step) weekly and on image-affecting PRs.
 
 `build.yml` publishes nothing; `:snitchwatch-system` is published by `base-refresh.yml` (daily), and the laptop follows it. `:stable` stays frozen. The owner can dispatch the reviewed `none` profile to `:latest`; its first publication is pending. **"Build is green" is not the same as "image works."**
@@ -35,14 +36,14 @@ The highest-risk areas fail in different ways:
 
 | Area | Dominant failure mode | Caught by CI today? |
 |------|----------------------|---------------------|
-| **QEMU / libvirt** — the `qemu` sysusers/orphan-shadow dance, the five modular `virt*.socket` enables, `libvirtd.service` masking, default-network autostart symlink | Mostly **build-time** (a renamed package or a unit that no longer exists makes `systemctl enable` error) **but also silent runtime** (the qemu-user logic stops creating the user → `virtqemud` crash-loops on boot, yet the build was green) | Build-time: **yes**. Runtime: **partly**. `boot-check.sh` fails if the `qemu` user, the `virtqemud`/`virtnetworkd` sockets or the `qemu:///system` connect break; the other sockets, the `libvirtd.service` mask and the autostart symlink are checked on disk only (`smoke.sh`) |
+| **QEMU / libvirt** — the `qemu` sysusers/orphan-shadow dance, the six modular `virt*.socket` enables, `libvirtd.service` masking, default-network autostart symlink | Mostly **build-time** (a renamed package or a unit that no longer exists makes `systemctl enable` error) **but also silent runtime** (the qemu-user logic stops creating the user → `virtqemud` crash-loops on boot, yet the build was green) | Build-time: **yes**. Runtime: **partly**. `boot-check.sh` fails if the `qemu` user, the `virtqemud`/`virtnetworkd` sockets or the `qemu:///system` connect break; the other sockets, the `libvirtd.service` mask and the autostart symlink are checked on disk only (`smoke.sh`) |
 | **Wi-Fi backend guard** | Almost entirely **silent runtime** — depends on NetworkManager's `wifi.backend` config semantics, the presence of `iwd`/`wpa_supplicant`, and unit ordering. None of that is exercised by a `dnf install` | **Partly**. `smoke.sh` checks the unit, helper and `wpa_supplicant` are present; `boot-check.sh` fails if the guard does not run cleanly. No step in either sets up "`iwd` selected but not enabled", so the fallback is not tested; NetworkManager being active is informational only |
 | **Docker CE / `$releasever`** | **Build-time** — Fedora bumps (e.g. F44 → F45) before Docker CE publishes that `baseurl`, so the repo 404s | **Yes** when the base CI builds on has moved: PR legs on `:stable` and the daily refresh. The weekly boot test builds the pinned default, so it does not see a new upstream release |
 
 The blind spot was **silent runtime** behaviour: the QEMU sysusers hack and the
 Wi-Fi guard are the kind of logic that keeps compiling while quietly doing nothing
-after an upstream change. The boot check now covers the QEMU path; the guard's
-fallback behaviour is still uncovered.
+after an upstream change. The boot check now covers the main QEMU path (the table
+above lists what it does not); the guard's fallback behaviour is still uncovered.
 
 The specific upstream changes that can trigger each failure:
 

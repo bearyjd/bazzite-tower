@@ -40,7 +40,7 @@ any of it.
 | `just snitchwatch-gate [args]` | Offline fixture checks with hashed inputs and retained evidence; no runtime claim |
 | `just test-docker-libvirt-forwarding` | Privileged, opt-in host check of `DOCKER-USER` rules for libvirt NAT bridges; not a CI test |
 | `just check` / `just fix` | Check / auto-format `Justfile`/`*.just` syntax |
-| `just test-ci` | Offline fixture tests for the `ci/` scripts (`ci/base-diff.py`, `ci/base-watch-state.sh`, `ci/verify-media-source.sh`) |
+| `just test-ci` | Offline fixture tests for the `ci/` scripts (`ci/base-diff.py`, `ci/base-watch-state.sh`, `ci/verify-media-source.sh`, `ci/koji-head-check.py`) |
 | `just token-report [--since YYYY-MM-DD] [--project substring] [--json]` | Read-only Claude/Codex usage aggregates from local session logs; defaults to the last seven days, text stays under 40 lines, JSON includes all groups. No message content is emitted |
 | `just clean` | Remove build artifacts (`output/`, manifests, `*_build*`) |
 
@@ -82,8 +82,9 @@ verify.
   tests/smoke.sh`. Asserts that everything `build.sh`/`system_files/` are
   *trying* to achieve is actually present in the built image (units enabled,
   users resolvable, kargs fragments present, etc.). A CI gate: a failure blocks
-  publishing. `base-refresh.yml` (publishes `:latest`) runs the copy in its
-  policy-pinned source, so new assertions apply there only after a repin.
+  publishing. `base-refresh.yml` (publishes `:snitchwatch-system`, and `:latest`
+  on owner dispatch) runs the copy in its policy-pinned source, so new
+  assertions apply there only after a repin.
 - `tests/boot-check.sh` — runtime, runs inside the booted image via `podman
   exec` (systemd as PID 1 via `podman run --systemd=always`). Proves things
   actually *work*, not just that they're present — e.g. connects to
@@ -127,13 +128,14 @@ verify.
    verify (e.g. a `build_files/build.sh` or `system_files/` change). Then
    run `just smoke` against the result. That covers two CI stages only:
    `build.yml` runs offline source-contract tests → build → smoke →
-   `tests/boot-check.sh`, then (release job only) SBOM → push candidate →
-   sign/verify → promote tags.
+   `tests/boot-check.sh` on pull requests and publishes nothing;
+   `base-refresh.yml` repeats those gates on the accepted source before SPDX →
+   push → sign/verify → tag.
 4. **`tests/boot-check.sh` / `boot-test.yml`** — only needed to prove
    *runtime* behavior (socket activation, service ordering) beyond what
    `tests/smoke.sh`'s on-disk checks can show. Heavier to run locally.
-   `build.yml` and `base-refresh.yml` run it before push; `boot-test.yml` runs
-   it on image-affecting PRs and weekly.
+   `build.yml` runs it on PRs and `base-refresh.yml` before push; `boot-test.yml`
+   runs it on image-affecting PRs and weekly.
 5. **VM/qcow2/ISO builds** (`just build-qcow2`, `just build-iso-live`) —
    reserve for changes that specifically touch the disk-image or ISO build
    path (`disk_config/`, `installer/`). Needs sudo + KVM; do not run
@@ -148,7 +150,7 @@ available.
 
 This image targets **one physical machine**. A meaningful fraction of the
 repo (kargs in `system_files/usr/lib/bootc/kargs.d/`, the RAS/microcode/
-thermal sections of `build_files/build.sh`, the SOF audio bypass, the NVMe
+thermal scripts in `build_files/build.d/`, the SOF audio bypass, the NVMe
 APST workaround, the base-image kernel pin in `Containerfile`) encodes
 **hardware facts verified on that specific box**, not general Fedora/Bazzite
 best practice. Examples already documented: Meteor Lake CPU cache MCEs,
@@ -249,8 +251,8 @@ that shape for any new hardware investigation.
   upstream regression it documents is actually fixed (check for a real fix
   commit, not just a version number moving past 7.0). This is the highest-
   consequence line in the repo. The pin decides builds that do not go through
-  base-refresh and do not pass `BASE_IMAGE`: the PR `snitchwatch-system` verify leg plus
-  local `just build`. (`build.yml`'s `system-stable` leg passes
+  base-refresh and do not pass `BASE_IMAGE`: the PR `snitchwatch-system` verify leg,
+  `boot-test.yml`, and local `just build`. (`build.yml`'s `system-stable` leg passes
   `BASE_IMAGE=...:stable` and so ignores the pin.) See
   `.agent_native/agent_roadmap.md` item 8 for why the old "is it safe yet"
   watcher was removed. The pin is moved only by a hand-written, reviewed PR
@@ -258,9 +260,8 @@ that shape for any new hardware investigation.
   hunch.
 - **Do not run full container/VM/ISO builds speculatively** — see
   "Verification loop" above for the cheaper alternatives to try first.
-- **`docs/**` changes don't trigger an image rebuild** (`build.yml` has
-  `paths-ignore: ['**/README.md', 'docs/**']`) — safe to iterate on docs
-  without spending CI build minutes, but also means a docs-only PR won't get
-  the smoke/boot-test signal even if it describes behavior — double check the
+- **A docs-only PR still builds the image.** `build.yml` has no path filter, so
+  its build, smoke and boot legs run; `boot-test.yml` is path-filtered and does
+  not. Those gates do not check prose against behavior — double check the
   described behavior against the actual code, don't take a docs change's word
   for it.

@@ -19,6 +19,7 @@ and paths under a top-level directory that no longer exists at all.
 """
 import fnmatch
 import posixpath
+import os
 import re
 import shutil
 import subprocess
@@ -32,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # (doc, reference) pairs that are meant to point at nothing. An entry that no
 # longer matches a missing reference fails the test, so this cannot rot.
 RETIRED_R13 = 'r13 pipeline, retired 2026-11-27; the doc says so'
-CLOISON = 'planned by the Cloison PRP, not built yet'
+CLOISON = 'named by the Cloison PRP; planned, or moved to the private cloison repo'
 ALLOWED = {
     ('.agent_native/agent_roadmap.md', 'tests/fixtures/base-bump/'): 'historical plan; the doc says it was removed',
     ('.agent_native/agent_roadmap.md', 'tests/fixtures/base-bump/.github/base-refresh-policy.json'): 'same historical plan',
@@ -81,9 +82,15 @@ LINKS = (re.compile(r'\]\(\s*<?([^)\s>]+)'),
          re.compile(r'^[ \t]*\[[^\]^]+\]:[ \t]+<?([^\s>]+)', re.M))
 
 
+def git_env():
+    # Hooks and `git rebase -x` export GIT_DIR and friends, which override -C and
+    # would point the calls below at the real repository instead of a temp copy.
+    return {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+
+
 def tracked(root):
     out = subprocess.run(['git', '-C', str(root), 'ls-files', '-z'], check=True,
-                         capture_output=True, text=True).stdout
+                         capture_output=True, text=True, env=git_env()).stdout
     return [name for name in out.split('\0') if name]
 
 
@@ -185,7 +192,8 @@ class PlantedReferences(unittest.TestCase):
         self.assertEqual(problems(self.copy), [])
 
     def git(self, *args):
-        subprocess.run(['git', '-C', str(self.copy), *args], check=True, capture_output=True)
+        subprocess.run(['git', '-C', str(self.copy), *args], check=True, capture_output=True,
+                       env=git_env())
 
     def plant(self, doc, text):
         with (self.copy / doc).open('a', encoding='utf-8') as handle:

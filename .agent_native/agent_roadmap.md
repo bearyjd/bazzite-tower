@@ -265,6 +265,9 @@ the owner before editing.** Docker stays.
   down and either implemented, with updated assertions and the `docs/RUNBOOK.md`
   manual check run on hardware, or declined.
 
+**Needed from the owner:** journal output from a Docker-enabled host, and
+confirmation of the intended change.
+
 ---
 
 # History
@@ -413,6 +416,7 @@ untracked `.omc/results/item9-proposal-2026-11-27.md`.
 
 - The comparison of local code with what the pinned base provides: item 12.
 - The Docker-forwarding trigger cleanup, not started: the note under item 12.
+  (Since 2026-12-21 it is item 20.)
 - **Policy repin (resolved).** At closure, `f400b40f` omitted the #259 scanner
   stage fix, #260 stage tests and #261 NVIDIA driver and greenboot assertions.
   [PR #269](https://github.com/bearyjd/bazzite-tower/pull/269) selected
@@ -692,6 +696,8 @@ removal, repin through a policy PR and restore the required contexts.
   system on `:stable`, but PRs test it only on the pin.
 
 ---
+
+# Standing notes
 
 ## Items considered and deliberately not ranked above
 

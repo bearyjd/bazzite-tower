@@ -714,7 +714,7 @@ records no such verification, so redundant build steps or files may remain.
   `05-pin-kde-packages.sh` (keeps the base's KDE package set). **All unverified**
   against the current pin: no image was pulled for this entry.
 - `.github/workflows/base-watch.yml` lists packages of upstream `:stable`, not of the
-  pinned digest, and no `docs/manifests/` baseline is present in this checkout.
+  pinned digest, and no docs/manifests baseline is present in this checkout.
 - The `Containerfile` pin is not the base of published images: `base-refresh`
   resolves upstream `:stable` itself.
 

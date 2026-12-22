@@ -554,6 +554,8 @@ class Transactions(DenyBase):
         # /var must be mounted or ConditionPathExists silently skips the guard.
         self.assertRegex(text, r"(?m)^After=local-fs\.target$")
         self.assertRegex(text, r"(?m)^DefaultDependencies=no$")
+        # Once run it stays active, so a firewall restart does not run it again.
+        self.assertRegex(text, r"(?m)^RemainAfterExit=yes$")
         self.assertRegex(text, r"(?m)^WantedBy=multi-user\.target$")
 
     def test_failure_after_write_restores_backup(self):

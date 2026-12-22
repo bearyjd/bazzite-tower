@@ -832,6 +832,11 @@ class RefreshRefusals(unittest.TestCase):
             r.main()
         self.assertFalse(out.exists())
 
+    def test_collect_refuses_an_existing_artifact_directory(self):
+        with patch.object(r, 'installed_profile') as build, self.assertRaisesRegex(ValueError, 'new artifact directory required'):
+            r.collect(self.root, self.data, 'system', self.base, self.version)
+        build.assert_not_called()
+
     def test_refresh_actions_check_the_workflow_context_first(self):
         out = Path(self.tmp.name) / 'trust'
         with patch.dict(os.environ, {'GITHUB_REF': 'refs/heads/feature'}), \

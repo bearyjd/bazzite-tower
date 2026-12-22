@@ -210,6 +210,9 @@ removal of the transition baseline.
 
 ### Original item 10 plan (2026-11-28, historical)
 
+> Note (2026-12-21): the `tests/fixtures/base-bump/` fixture named below was
+> removed with the bump automation (`865a4c8`, 2026-12-04).
+
 **Problem:** the image has two profiles, `legacy` and `system`
 (`SNITCHWATCH_BRIDGE`), and both are built, tested and published. The proposal is to
 retire `legacy` in phases and to **freeze `:stable` and `:latest`, never delete
@@ -357,7 +360,8 @@ removal, repin through a policy PR and restore the required contexts.
 ## 11. Split the daemon patch into runtime and test-only patches — PUBLISHED
 
 [#317](https://github.com/bearyjd/bazzite-tower/pull/317) merged the split. The
-production patch covers 31 files and the test patch covers 32. The PR passed
+production patch covered 31 files and the test patch 32 at merge (32 and 34 as
+of 2026-12-21). The PR passed
 the OpenSnitch Go/C race gate and image verification, including boot. The
 reviewed policy accepted the split runtime patch, and the signed system image
 was published in the [December 7 refresh](https://github.com/bearyjd/bazzite-tower/actions/runs/47762732285).
@@ -467,16 +471,17 @@ new values. **Unverified:** whether the built binary is byte-identical.
 Fedora now covers, verified against the pinned base for both profiles. This file
 records no such verification, so redundant build steps or files may remain.
 
-**Evidence** (counted on 2026-11-28):
+**Evidence** (read on 2026-11-28; counts redone on 2026-12-21):
 
-- `build_files/build.d/` has 19 scripts and `system_files/` 67 tracked files.
+- `build_files/build.d/` has 20 scripts and `system_files/` 71 tracked files.
 - Some comments make claims about the base: `95-firewall.sh`
   (`libnetfilter_queue` absent; `nftables` and `libnfnetlink` present),
   `70-guards-monitoring.sh` (most of Cockpit present, `cockpit-machines` absent) and
   `05-pin-kde-packages.sh` (keeps the base's KDE package set). **All unverified**
   against the current pin: no image was pulled for this entry.
 - `.github/workflows/base-watch.yml` lists packages of upstream `:stable`, not of the
-  pinned digest, and no `docs/manifests/` baseline is present in this checkout.
+  pinned digest. Its last-seen baseline is on the `base-watch-state` branch, not
+  in this checkout.
 - The `Containerfile` pin is not the base of published images: `base-refresh`
   resolves upstream `:stable` itself.
 
@@ -525,13 +530,11 @@ the owner before editing.** Docker stays.
 ## Items considered and deliberately not ranked above
 
 - **Base-image digest pinning:** no longer pending. The `Containerfile` default
-  `BASE_IMAGE` is pinned by digest, and `.github/workflows/base-bump.yml` (weekly,
-  plus dispatch) opens the bump PR, arming auto-merge only when its guard passes.
-  It replaces the Renovate variant sketched in Section 4 of
-  `docs/downstream-change-tracking.md`; `renovate.json` disables that package. The
-  pin does not decide every build: `base-refresh.yml` passes its own resolved
-  `BASE_IMAGE`. `base-bump.yml`
-  fails with HTTP 403 on its token (seen in the 2026-11-28 scheduled run log).
+  `BASE_IMAGE` is pinned by digest and moved by a hand-written, reviewed PR; the
+  weekly `base-bump.yml` automation was removed (`3ca543e`, 2026-12-04).
+  `renovate.json` disables that package. The pin does not decide every build:
+  `base-refresh.yml` and the upstream-`:stable` PR legs in `build.yml` pass their
+  own `BASE_IMAGE`.
 - **Splitting `docs/RUNBOOK.md`'s hardware facts into a machine-readable
   ledger:** genuinely nice-to-have (a single grep-able source for "what CPU/
   NVMe/codec is this box" instead of scattered prose), but it's information

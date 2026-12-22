@@ -1,6 +1,6 @@
 # Overnight maintenance workflow
 
-**Status:** proposal, 2026-12-21. Nothing has been run. Base: `origin/main` `5034ffb`.
+**Status:** run on 2026-12-21 and 2026-12-22. Written as a proposal. Base: `origin/main` `5034ffb`.
 
 ## Goal
 
@@ -41,8 +41,8 @@ is reported, not wired.
 
 ### B. Docs drift
 
-- Roadmap closing section still describes `base-bump.yml`, which is gone.
-- Roadmap item 10 cites `tests/fixtures/base-bump/`, also gone. It is historical text: annotate it.
+- Roadmap closing section still describes the base-bump workflow, which is gone.
+- Roadmap item 10 cites a base-bump fixture directory, also gone. It is historical text: annotate it.
 - `docs/downstream-change-tracking.md`: the "Caught by CI today?" table and weekly-cron text should be checked against `build.yml` and `boot-check.sh`.
 - Roadmap item 12 counts 19 `build.d` scripts; there are 20.
 

@@ -46,8 +46,8 @@ is reported, not wired.
 - `docs/downstream-change-tracking.md`: the "Caught by CI today?" table and weekly-cron text should be checked against `build.yml` and `boot-check.sh`.
 - Roadmap item 12 counts 19 `build.d` scripts; there are 20.
 
-`docs/**` changes start no image build, so the reviewer checks each claim against
-code. The roadmap is in `.agent_native/`, so a PR that touches it does build.
+`build.yml` has no path filter, so docs-only PRs build the image too. The reviewer
+still checks each claim against code.
 
 ### C. Base audit
 

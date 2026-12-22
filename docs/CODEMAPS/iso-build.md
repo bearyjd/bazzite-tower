@@ -11,7 +11,7 @@ ghcr.io/bearyjd/bazzite-tower:snitchwatch-system   (default source)
         ▼
 installer/src/build.sh  (live session + Anaconda + dmsquash-live initramfs)
         ▼
-localhost/bazzite-tower-payload:latest         (satisfies titanoboa's ISO contract)
+localhost/bazzite-tower-payload:snitchwatch-system   (satisfies titanoboa's ISO contract)
         │  ublue-os/titanoboa action
         ▼
 bootable ISO  → checksum + cosign sign-blob → artifact / S3   (Secure Boot OK)
@@ -21,7 +21,7 @@ bootable ISO  → checksum + cosign sign-blob → artifact / S3   (Secure Boot O
 
 - `Containerfile` — `FROM ${BASE_IMAGE}`, `COPY ./src /`,
   `RUN /src/build.sh` (privileged: needs `--cap-add sys_admin`, label=disable).
-- `src/build.sh` (78L) — runs inside the payload build:
+- `src/build.sh` (85L) — runs inside the payload build:
   1. `podman pull` the install image → embedded, so the ISO installs **offline**
   2. run the preinitramfs hook (kernel swap, below) **before** dracut regen
   3. `dracut … --add "dmsquash-live dmsquash-live-autooverlay"` — live root from squashfs
@@ -53,7 +53,7 @@ the same locally (needs `cosign`). Offline tests: `tests/test-verify-media-sourc
 kickstart still passes `--no-signature-verification`: containers-storage has no
 registry signature to check, so the trust anchor is the pre-build digest check.
 Then it runs the
-`ublue-os/titanoboa` action (pinned to `main`; mid-revamp, no tagged release).
+`ublue-os/titanoboa` action (pinned to a `main` commit SHA; mid-revamp, no tagged release).
 On failure it opens the `iso-failure` issue. See [ci-cd.md](ci-cd.md).
 
 Before any rootful podman use the job pins `/etc/containers/storage.conf` to

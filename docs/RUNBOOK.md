@@ -4,13 +4,15 @@ Operational procedures for the `bazzite-tower` image. There is no server to depl
 the "deployment" is a bootc image the target machine rebases onto. Day-2 operations
 are install, update, **rollback**, health-check, triage, and the CI publish pipeline.
 
-Image: `ghcr.io/bearyjd/bazzite-tower:latest` · signed with `cosign.pub`.
+Image: `ghcr.io/bearyjd/bazzite-tower:snitchwatch-system` (the system profile) · signed with
+`cosign.pub`. `:latest` and `:stable` hold the frozen legacy image; `:latest` moves only when the
+owner dispatches the `none` profile.
 
 ## Install / switch
 
 ```bash
 sudo ./scripts/install-signature-policy.sh
-sudo bootc switch --enforce-container-sigpolicy ghcr.io/bearyjd/bazzite-tower:latest
+sudo bootc switch --enforce-container-sigpolicy ghcr.io/bearyjd/bazzite-tower:snitchwatch-system
 sudo systemctl reboot
 ```
 
@@ -49,14 +51,15 @@ sudo systemctl reboot
 ```
 
 Or pick the previous entry in the GRUB boot menu at power-on. To **freeze** on a
-known-good build instead of tracking `:latest`, switch to a date-stamped tag:
+known-good build instead of tracking a channel tag, switch to its digest (`sudo bootc status`
+shows the booted one):
 
 ```bash
-sudo bootc switch --enforce-container-sigpolicy ghcr.io/bearyjd/bazzite-tower:latest.YYYYMMDD
+sudo bootc switch --enforce-container-sigpolicy ghcr.io/bearyjd/bazzite-tower@sha256:<known-good>
 ```
 
-Tag scheme (`latest`, `latest.YYYYMMDD`, `YYYYMMDD`, `<short-sha>`):
-[README "Tags"](../README.md#tags). The opt-in `:latest-kernel` variant is retired (no new builds); it formerly tracked upstream `bazzite-nvidia-open:stable`'s current kernel.
+`base-refresh.yml` publishes no date-stamped tags; the `latest.YYYYMMDD` tags still in the
+registry come from the retired publisher. Channel tags: [README "Tags"](../README.md#tags). The opt-in `:latest-kernel` variant is retired (no new builds); it formerly tracked upstream `bazzite-nvidia-open:stable`'s current kernel.
 The Meteor Lake cx0 DPLL s2idle-resume regression that once made this variant
 risky is now fixed upstream (mainline 7.2, commit `062499cc4813b5a3`) and
 `:latest` itself moved onto a kernel carrying the fix on 2026-08-28 — see
@@ -222,12 +225,10 @@ Known limits:
   (`NoNewPrivileges` may break SELinux transitions).
 - The service shows `failed` when offline (the helper exits 1 with no default route).
 
-**Optional diagnostic packages (r16.1 source changes; not yet built or installed).**
-All four requested Fedora packages are added to the image recipe: `bpftool`,
-`sysstat`, `igt-gpu-tools`, and `trace-cmd`. Package availability is confirmed in
-Fedora 44 metadata; installation, dependency resolution on this image and actual
-GPU/BPF/tracing operation remain unverified until the new image is built and
-accepted. These tools are not invoked by `tower-health` or CI GPU tests. Automatic
+**Optional diagnostic packages (added in r16.1; in the published system image, not exercised on the laptop).**
+The image recipe (`build_files/build.d/70-guards-monitoring.sh`) installs `bpftool`,
+`sysstat`, `igt-gpu-tools`, and `trace-cmd`. Actual GPU/BPF/tracing operation is
+not verified on the laptop. These tools are not invoked by `tower-health` or CI GPU tests. Automatic
 activation defaults are described below.
 
 After installation, owner-invoked examples are `sudo bpftool prog show` (inspect
@@ -417,10 +418,10 @@ then update `EXPECTED_PINS_SHA256` in the corresponding
 `snitchwatch-system-verify.py` or `snitchwatch-system-daemon-verify.py` and rerun
 the relevant toolchain and verifier tests.
 
-The [December 7 system image](../CHANGELOG.md#2026-12-07--history-control-and-scanner-checks)
-uses the split from #317. The daemon factory applies the 31-file runtime patch
-under `build_files/firewall/`.
-The Go/C gate applies the separately pinned 32-file test patch under `tests/`
+The daemon build uses the split from #317, first published in the
+[December 7 system image](../CHANGELOG.md#2026-12-07--history-control-and-scanner-checks).
+The daemon factory applies the 32-file runtime patch under `build_files/firewall/`.
+The Go/C gate applies the separately pinned 34-file test patch under `tests/`
 and rechecks both sets of post-apply hashes. A test-only edit updates only the
 test patch and its pins. A runtime patch change lands in two PRs.
 
@@ -558,11 +559,12 @@ valid marker, as drift. Not yet exercised on real hardware/systemd.
 
 ### Current Snitchwatch source and GUI
 
-The [December 7 system image](../CHANGELOG.md#2026-12-07--history-control-and-scanner-checks)
-was built from Tower source `cb20013` with Snitchwatch `b69e0429`.
-It includes the base-tree and file-drift Deep Scan checks, authenticated
-history preview, clear and delete, and history schema v5. Older Snitchwatch
-builds refuse v5 history databases.
+The [December 21 publication](../CHANGELOG.md#2026-12-21--snitchwatch-daemon-diagnostics-and-blocklist-recovery)
+was built from Tower source `38da2059` with Snitchwatch `10cfae30`. The base-tree
+and file-drift Deep Scan checks, authenticated history preview, clear and delete,
+and history schema v5 arrived with the
+[December 7 image](../CHANGELOG.md#2026-12-07--history-control-and-scanner-checks).
+Older Snitchwatch builds refuse v5 history databases.
 Install a compatible per-user system Flatpak built with the Host Firewall page
 to use it. The GUI negotiates bridge capabilities separately from firewalld.
 
@@ -710,8 +712,9 @@ decides, and it is wired into system readiness (root) and `ujust tower-health` (
 `UNKNOWN` when unprivileged). A runtime `FAIL` makes readiness exit non-zero; a
 `WARN` (including the documented `proc` fallback) does not.
 
-> Not yet verified on the laptop: that the matched modules actually load and
-> attribute connections (the fd link name and the system fd floor are
+> Loading was observed on the laptop on 2026-12-18 (readiness passed with `ebpf`,
+> `bpf_link` fds and no fallback warning; see the [changelog](../CHANGELOG.md)). Not
+> verified there: that connections are attributed correctly (the fd link name and the system fd floor are
 > calibrated; the daemon log strings are verified at source only, see "Runtime check" below).
 
 The system image build fails when the base image lacks a `kernel-devel` matching its `kernel-core`
@@ -1230,11 +1233,11 @@ wins), or `sudo bootc rollback`.
 | Symptom | Cause | Fix |
 |---|---|---|
 | Wi-Fi gone after a rebase | stale `wifi.backend=iwd` with iwd not enabled | the `wifi-backend-guard` service auto-recovers on boot; inspect with `ujust wifi-debug` |
-| `virtqemud` won't start | upstream change dropped the `qemu` system user | rebuilt/guarded in `build.sh`; the smoke + boot tests catch regressions |
+| `virtqemud` won't start | upstream change dropped the `qemu` system user | rebuilt/guarded in `build_files/build.d/40-sysusers-fixup.sh`; the smoke + boot tests catch regressions |
 | Can't manage VMs as your user | user not yet in `kvm`/`libvirt` | `ujust fix-vm-groups`, then re-login (the first-boot oneshot adds the first user automatically) |
 | Docker command cannot connect | Docker is intentionally disabled by default | Run `ujust enable-docker`, acknowledge that the Docker group is root-equivalent, then re-login |
 | Libvirt NAT guests cannot reach the default uplink after Docker starts | Docker's `DOCKER-USER` chain was not created or the active NAT bridge lacks an IPv4 address | `sudo systemctl restart docker.service`; inspect `journalctl -u docker.service -b`; the post-start helper refuses to create a missing Docker chain but does not fail Docker itself. Changes in libvirt's network state directory (path unit) and the 10-minute self-heal timer and NetworkManager route/VPN/reapply events retry it. From a repository checkout, run `just test-docker-libvirt-forwarding` on a suitable host. |
-| `docker.socket` fails at boot (`Failed to resolve group 'docker'`) | the `docker` group wasn't baked into the image (stale gshadow orphan made `systemd-sysusers` abort, so the group got created late) | `build.sh` now strips all shadow/gshadow orphans and bakes `groupadd -r docker`; the smoke test asserts the group exists |
+| `docker.socket` fails at boot (`Failed to resolve group 'docker'`) | the `docker` group wasn't baked into the image (stale gshadow orphan made `systemd-sysusers` abort, so the group got created late) | `build_files/build.d/40-sysusers-fixup.sh` now strips all shadow/gshadow orphans and bakes `groupadd -r docker`; the smoke test asserts the group exists |
 | Display flicker / ~30s sluggish wake | i915 PSR/DC or `deep` suspend on Meteor Lake | baked kargs disable PSR/DC and pin `s2idle`; verify `cat /sys/power/mem_sleep` |
 | `cat /proc/cmdline` shows `mem_sleep_default=deep` despite `20-suspend.toml` declaring `s2idle` | [`bootc` docs](https://bootc.dev/bootc/building/kernel-arguments.html) mark it **undefined behavior** when a kargs.d value changes across versions of the same fragment (this one shipped `deep` before PR #16 corrected it to `s2idle`) — once a value like this is baked into a deployment's persisted kernelopts, later `bootc upgrade`s can keep carrying the old value forward instead of reconciling to the fragment's current content. Confirmed on this machine 2026-09-19: `rpm-ostree kargs` showed `deep` on a deployment built long after the `s2idle` fix landed. **Harmless in practice on this hardware**: `cat /sys/power/mem_sleep` reports only `s2idle` — the firmware exposes no `deep` state at all, so the stale karg has nothing to select and resume is not currently degraded by it. One observed effect: `rtcwake -m mem` asks for the stale `deep` and fails with `write error` (2026-11-04; see "Testing suspend/resume"); desktop suspend on 2026-12-03 made the same failed `deep` attempt, then fell back to `s2idle` (which slept in 8 of 15 attempts that day; see "Testing suspend/resume"). Worth fixing for hygiene (declared intent should match reality) and because a future firmware/BIOS update could theoretically add a `deep` state this karg would then actually select, not because anything is broken today | one-time local correction, which then persists correctly across future upgrades the same way the wrong value did. Run `rpm-ostree kargs` bare first to confirm the deployment actually carries `deep` — `--delete` fails if it doesn't: `sudo rpm-ostree kargs --delete=mem_sleep_default=deep --append=mem_sleep_default=s2idle`, then reboot. Re-check any OTHER kargs.d fragment you edit after its first deploy — this isn't specific to suspend, it's a general bootc kargs.d gotcha |
 | No audio; journal floods with `FW reported error: 9` / `failed to create module pipeline` | SOF topology ABI (3.29) newer than the kernel's SOF driver ABI (3.23); no ABI-≤3.23 firmware in repos to downgrade to | `25-audio-sof-bypass.toml` forces the legacy HDA driver (`snd_intel_dspcfg.dsp_driver=1`), sidestepping SOF; verify `journalctl -k \| grep -i dsp_driver` |
@@ -1315,7 +1318,7 @@ which Intel defines as corrected errors past the CPU's threshold: still
 operating, schedule service. This is consistent with a marginal core (a warranty
 matter); whether a lower `platform_profile` changes the rate has not been tested.
 
-Microcode: `microcode_ctl` is layered at the latest Fedora revision in `build.sh`.
+Microcode: `microcode_ctl` is layered at the latest Fedora revision by `build_files/build.d/80-ras-microcode.sh`.
 Early-load takes effect once the initramfs is regenerated (on a base bump); confirm
 the running revision with `grep -m1 microcode /proc/cpuinfo`.
 
@@ -1823,9 +1826,9 @@ Runtime surface (units, helpers, kargs): [docs/CODEMAPS/system-files.md](./CODEM
 
 ## Publish pipeline (operator view)
 
-Both publishers run source contracts → build → **smoke gate** → **boot check** before
-any push, then sign **by digest** and verify before moving public tags. A failed gate
-leaves those tags on last-good.
+`base-refresh.yml` is the only publisher. Each of its lanes runs source contracts → build →
+**smoke gate** → **boot check** before any push, then signs **by digest** and verifies before
+moving its public tag. A failed gate leaves that tag on last-good.
 
 - `base-refresh.yml` (daily) publishes `:snitchwatch-system` from the policy-pinned source;
   the owner’s reviewed dispatch with `publish_latest=true` can publish the
@@ -1894,32 +1897,32 @@ start one by changing the existing secret or `cosign.pub` alone.
 ## Verify a published image
 
 ```bash
-cosign verify --key cosign.pub ghcr.io/bearyjd/bazzite-tower:latest
+cosign verify --key cosign.pub ghcr.io/bearyjd/bazzite-tower:snitchwatch-system
 ```
 
 Verify the signed SBOM attached to that image:
 
 ```bash
-cosign verify-attestation --key cosign.pub --type spdxjson ghcr.io/bearyjd/bazzite-tower:latest
+cosign verify-attestation --new-bundle-format --key cosign.pub --type spdxjson ghcr.io/bearyjd/bazzite-tower:snitchwatch-system
 ```
 
 **Newer cosign may fail this with `no matching attestations: expected key
 signature, not certificate`** (seen 2026-10-10). The image also carries a keyless
 GitHub build-provenance bundle (a `sigstore.bundle.v0.3` DSSE envelope with a
 Fulcio certificate, stored under the `sha256-<digest>` fallback tag because ghcr
-lacks the OCI referrers API). Our `.sig`/`.att` tags are key-signed and valid;
+lacks the OCI referrers API). The image signature (`.sig`) is key-signed and valid;
 the likely cause is that a newer cosign also evaluates the certificate-signed
 bundle and `--key` cannot match it. This is inferred from the registry contents,
 not reproduced against a specific cosign version. CI verifies with the pinned
-`cosign v2.6.5` (`build.yml`). If your local cosign fails, either
+`cosign v2.6.6` (`base-refresh.yml`). If your local cosign fails, either
 use that version or check what the host actually enforces: switching with
 `--enforce-container-sigpolicy` (below) verifies the key signature through
 `/etc/containers/policy.json` and does not use the cosign CLI at all.
 
 The repository policy uses `matchRepository`: it proves a digest was signed by
 this repository key, but it does not guarantee freshness. A registry (or a
-compromised signing process) could point `:latest` at an older, still-signed
-digest. The same holds for a swap between the frozen `:latest` and `:latest-kernel` (or
+compromised signing process) could point a channel tag at an older, still-signed
+digest. The same holds for a swap between tags (`:stable`, `:latest`, `:latest-kernel`,
 `:snitchwatch-system`), and `minimumBaseVersion`/`minimumKernel` gate CI
 publishing only, not what the host pulls. For rollback-sensitive hosts, record a reviewed image digest and switch
 to that immutable reference instead of a tag:
@@ -1931,9 +1934,9 @@ sudo bootc switch --enforce-container-sigpolicy ghcr.io/bearyjd/bazzite-tower@sh
 ## Disk / ISO artifacts
 
 - `build-disk.yml` (dispatch) → qcow2 via bootc-image-builder → artifact or S3.
-- `build-iso.yml` (dispatch, Sun 08:00 UTC) → titanoboa live/installer ISO,
+- `build-iso.yml` (dispatch only) → titanoboa live/installer ISO,
   Secure-Boot-bootable (live boot verified 2026-06-04; install to disk not recorded
   as verified) → checksum + cosign sign-blob → artifact or S3. Both workflows first
-  resolve `:latest` to a digest and `cosign verify` it against `cosign.pub`; a failed
+  resolve `:snitchwatch-system` to a digest and `cosign verify` it against `cosign.pub`; a failed
   verification stops the job before any media is built or signed. Build internals:
   [docs/CODEMAPS/iso-build.md](./CODEMAPS/iso-build.md).

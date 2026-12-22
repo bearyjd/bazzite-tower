@@ -1,20 +1,14 @@
 # Agent-Native Roadmap — bazzite-tower
 
-Audit date: 2026-07-07. This repo is **already unusually mature** for agent
-handoff: it has CODEMAPS, a RUNBOOK, a CONTRIBUTING guide, a documented CI
-failure model (`docs/downstream-change-tracking.md`), an offline smoke gate
-(`tests/smoke.sh`) and a runtime boot test (`tests/boot-check.sh`), and even a
-prior worked example of an agent-driven hardware-bug investigation
-(`docs/research/i915-bug-report/`). The gaps below are the remaining
-**5–15% surface** standing between "well-documented personal project" and
-"an agent can pick up a raw issue and close it unattended."
+Audit date: 2026-07-07; open items reviewed 2026-12-21. This repo has CODEMAPS,
+a RUNBOOK, a CONTRIBUTING guide, a documented CI failure model
+(`docs/downstream-change-tracking.md`), an offline smoke gate (`tests/smoke.sh`)
+and a runtime boot test (`tests/boot-check.sh`). This file tracks what is left.
+[`ROADMAP.md`](../ROADMAP.md) is the short public list of the same open items.
 
-Ranked by **Human-Attention-Saved per Unit of Effort** (highest first).
-
-**Status (2026-12-07 UTC): items 1–9 are resolved or closed. Item 10's legacy
-build retirement and replacement `none` profile are merged. The first
-`:latest` publication of `none` remains pending. Item 11's daemon split shipped
-in the December 7 system refresh. Item 12 remains open. See [published checkpoints](../CHANGELOG.md).**
+Open items come first, ordered by priority. Item numbers are stable and are cited
+elsewhere in the repo, so they are not in order. Append new work with the next
+free number and move finished items to the history section.
 
 Two lessons from the completed items still apply:
 
@@ -27,7 +21,258 @@ Two lessons from the completed items still apply:
   `docs/downstream-change-tracking.md` were already drifting before item 4
   touched anything. They are now `build.d/` filenames, which cannot.
 
-Append new work as numbered items and keep the closed items as history.
+| Priority | Item | State |
+|---|---|---|
+| 1 | 13 Accept the current system image on the laptop | open |
+| 2 | 14 Decide pull requests #345 and #346 | open |
+| 3 | 10 Publish the `none` profile to `:latest` | open (source merged) |
+| 4 | 15 Test on the laptop before the followed tag moves | candidate |
+| 5 | 16 Compress the published layers | candidate |
+| 6 | 17 Backup and restore drill | candidate |
+| 7 | 12 Follow up the base audit | open (audit done) |
+| 8 | 18 Suspend and discrete-GPU checklist | candidate |
+| 9 | 19 Lint the workflows with zizmor and actionlint | candidate |
+| - | 20 Docker-forwarding trigger cleanup | on hold |
+
+"Candidate" means proposed and not yet accepted by the owner.
+
+---
+
+# Open items
+
+## 13. Accept the current system image on the laptop — OPEN
+
+**Evidence:**
+
+- `CHANGELOG.md` records the December 21 publication with "Laptop runtime
+  acceptance is pending".
+- The last recorded laptop check (2026-12-18) was on the r17.2 image. It did not
+  exercise the graphical prompt and decision round trip or suspend/resume.
+- `docs/HARDWARE.md` lists longer or lid suspend, and Wi-Fi, Bluetooth, audio and
+  GPU behaviour after wake, as not verified.
+- The diagnostic packages have not been exercised on the laptop.
+
+**Done when:** after a reboot into the current published image, `CHANGELOG.md` and
+`docs/HARDWARE.md` record the results of:
+
+- `sudo ujust tower-health` and `ujust tower-tpm-unlock status`, plus whether the
+  volumes unlocked without a passphrase;
+- `sudo /usr/libexec/bazzite-tower-snitchwatch-readiness`;
+- one Snitchwatch prompt and decision round trip in the graphical client;
+- one suspend and resume cycle;
+- the [system daemon evidence checks](../docs/RUNBOOK.md#system-daemon-evidence-checks),
+  run where the owner decides.
+
+**Needed from the owner:** the reboot and every command on the laptop (agents do
+not reboot the host or use sudo). The RUNBOOK puts the daemon evidence checks on a
+disposable VM; say whether a laptop run is also wanted.
+
+---
+
+## 14. Decide pull requests #345 and #346 — OPEN
+
+**Evidence** (read 2026-12-21; both mergeable):
+
+- [#345](https://github.com/bearyjd/bazzite-tower/pull/345) moves the
+  `bootc-image-builder` digest. Its checks passed, but the disk-image job is
+  skipped on pull requests, so the new builder has not run. A third-party report,
+  not verified here, says newer image builders reject the
+  `customizations.filesystem` block that `disk_config/disk.toml` uses.
+- [#346](https://github.com/bearyjd/bazzite-tower/pull/346) moves workflow runners
+  from Ubuntu 24.04 to 26.04. The pull-request checks do not exercise
+  `base-refresh.yml`, which publishes the daily image, or `build-iso.yml`.
+  `build-disk.yml` picks its runner with an expression that the change leaves on
+  24.04.
+
+**Done when:** each is merged or closed. For #345, a `build-disk.yml` run on the
+branch passes first, or the owner accepts it untested. For #346, the first
+scheduled refresh after the merge is checked, or the publisher's runner change is
+split into its own pull request.
+
+**Needed from the owner:** authorization for the `build-disk.yml` dispatch and the
+two merge decisions.
+
+---
+
+## 10. Retire the legacy profile: publish `none` to `:latest` — OPEN (source merged)
+
+PRs [#305](https://github.com/bearyjd/bazzite-tower/pull/305) and
+[#309](https://github.com/bearyjd/bazzite-tower/pull/309) removed the retired CI
+lanes and inert legacy source. PRs
+[#311](https://github.com/bearyjd/bazzite-tower/pull/311) through
+[#314](https://github.com/bearyjd/bazzite-tower/pull/314) added and verified the
+`none` profile, wired the owner-dispatched `:latest` publication, and removed
+the remaining legacy build support. Both current profiles retain firewalld.
+`:stable` stays frozen and `:latest-kernel` is retired. No successful
+`publish-none` run was recorded at this checkpoint. The owner must dispatch the
+cutover with `publish_latest=true` and verify the result before reviewing
+removal of the transition baseline.
+
+**Evidence** (2026-12-21): the `publish-none` jobs were skipped in the dispatched
+runs that were checked, and `:latest` and `:stable` still resolve to the same
+frozen legacy image (base `45.20261125`). That image gets no updates.
+
+**Done when:**
+
+1. A `base-refresh.yml` run dispatched by the repository owner with
+   `publish_latest=true` reports `REFRESH_PASS profile=none`.
+2. `:latest` resolves to the reported digest and its signature and attestations
+   verify; `:stable` has not moved.
+3. A reviewed follow-up removes the transition baseline (`bootstrap.none`) from
+   the policy and the code that reads it.
+
+**Needed from the owner:** the dispatch; whether any machine follows `:latest`;
+and whether `:latest` should later refresh on a schedule.
+
+---
+
+## 15. Test on the laptop before the followed tag moves — CANDIDATE
+
+**Evidence:**
+
+- `base-refresh.yml` runs daily and moves `:snitchwatch-system` after container
+  gates (build, smoke, boot check). No step runs on the target hardware, and a
+  repin does not require laptop testing (owner decision 2026-11-27,
+  `docs/release-playbook.md`).
+- No workflow moves a tag back.
+- `docs/RUNBOOK.md` describes rollback and pinning a known-good deployment, and
+  records that greenboot's boot counter is unverified on the installed GRUB.
+
+**Done when:** a reviewed design states how a new image is tried before the laptop
+depends on it (for example a candidate tag promoted after a check, or a documented
+hold on a pinned known-good deployment), and one rollback has been rehearsed on the
+laptop and recorded.
+
+**Needed from the owner:** hold or candidate channel, and the rehearsal.
+
+---
+
+## 16. Compress the published layers — CANDIDATE
+
+**Evidence** (registry manifests, 2026-12-21): the published
+`:snitchwatch-system` image had 257 uncompressed layers, 13.88 GB. Upstream
+`bazzite-nvidia-open:stable` had 256 zstd layers, 4.91 GB. The likely cause, not
+reproduced, is that `ci/base-refresh.py` hands the built image to the publish job
+through an `oci-archive` copy with `--preserve-digests`.
+
+**Done when:** published layers are compressed; a layer whose content did not
+change keeps the same compressed digest across two runs; signature and attestation
+checks still pass; and `bootc upgrade` to such an image works on the laptop.
+
+**Needed from the owner:** the merge (it changes the publisher from the next run)
+and the laptop upgrade.
+
+---
+
+## 17. Backup and restore drill — CANDIDATE
+
+**Evidence:** the image ships `restic` and `rclone`, and `docs/RUNBOOK.md` has no
+backup or restore procedure.
+
+**Done when:** the RUNBOOK has a recipe for an off-device restic repository, and a
+restore into an empty directory has been run, compared with the source and
+recorded.
+
+**Needed from the owner:** the backup target, the repository password (never in
+this repo) and running the drill.
+
+---
+
+## 12. Compare local build code and files with what the base provides — AUDIT DONE, FOLLOW-UPS OPEN
+
+**Audit result** (2026-12-21, reviewed; the full report is a local, untracked
+file). Reference bases: the `Containerfile` pin (`45.20261104`) and the base of
+that day's refresh (`45.20261221`). All 20 `build.d/` scripts and all 71 tracked
+`system_files/` paths were assessed. Nothing was changed.
+
+- The possible reduction is small: no build script or shared `system_files/` group
+  can be dropped as a whole, apart from
+  `usr/lib/bootc/install/50-signature-policy.toml`, which is kept as a guard even
+  though the base has the same setting.
+- `ujust enable-ssh` duplicates the base's `ujust ssh enable`. Removing it loses
+  the local recipe's `set -e` and its real status output.
+- Several comments are contradicted by the bases: `30-docker-ce.sh`
+  (`podman-docker` is not present), `70-guards-monitoring.sh` (`cockpit-selinux`
+  is not present), `80-ras-microcode.sh` (the `microcode_ctl` install did not
+  upgrade anything on the refresh base) and `90-power-thermal.sh` (the bases ship
+  a power daemon).
+- By configuration the base excludes all of `$HOME` from file indexing, so the
+  local `baloofilerc` exclude filters likely do nothing. The indexer was not run.
+- In the built image the base's `ujust cockpit` recipe does not behave as written,
+  because the installed `cockpit.service` is static.
+- Unverified on hardware: whether the SOF back-off WirePlumber rule still matches
+  any node, and whether `ujust enable-waydroid` starts too early.
+
+**Done when:** the owner has decided on `enable-ssh`; the wrong comments are
+corrected; and each remaining point is checked, fixed or declined. Hardware tuning
+is not removed without the evidence `CLAUDE.md` requires. Any removal keeps the
+intent of `tests/smoke.sh` and `tests/boot-check.sh` and passes a build and
+`just smoke` for the affected profiles.
+
+**Needed from the owner:** the `enable-ssh` decision and the laptop readings for
+the two hardware points.
+
+---
+
+## 18. Suspend and discrete-GPU checklist — CANDIDATE
+
+**Evidence:** `docs/HARDWARE.md` marks longer or lid suspend and post-wake device
+behaviour as not verified. `scripts/tower-diagnostic.sh` looks at display resume;
+it does not record the discrete GPU's power state.
+
+**Done when:** a checklist, or a diagnostic section with its output documented,
+records resume time, post-wake devices and discrete GPU power state, and has been
+run once on the laptop.
+
+**Needed from the owner:** running it on the laptop.
+
+---
+
+## 19. Lint the workflows with zizmor and actionlint — CANDIDATE
+
+**Evidence:** `lint.yml` runs shellcheck and hadolint; no job lints the workflow
+files.
+
+**Done when:** `lint.yml` runs both tools at pinned versions, advisory at first,
+and their findings are triaged. Report security findings privately, not in this
+file.
+
+**Needed from the owner:** the merge.
+
+---
+
+## 20. Docker-forwarding trigger cleanup — ON HOLD (carried from item 9)
+
+No commit on `main` dated 2026-11-27 or later touches these triggers. The cleanup
+waits on **journal evidence from a Docker-enabled host** showing which triggers
+actually act. No tracked file records the exact change intended, so **confirm it with
+the owner before editing.** Docker stays.
+
+- Current callers of `docker-libvirt-forwarding`, read from the code: the
+  `docker.service` drop-in `libvirt-forwarding.conf`; the `.service` unit (which runs
+  the helper twice), activated by the `.path` and `.timer` units; and the
+  NetworkManager dispatcher `90-docker-libvirt-forwarding`.
+- The drop-in and dispatcher call the helper directly, skipping the service's
+  `virtnetworkd` condition. Since the helper calls `virsh`, they may wake
+  `virtnetworkd` (inferred from code, not observed).
+- Possibly related, also unconfirmed: `docs/RUNBOOK.md` describes a leftover
+  `/etc/libvirt/hooks/network` or `network.disabled` hook from the earlier trigger
+  that can survive the `/etc` merge.
+- `tests/test-docker-libvirt-forwarding-hooks.sh` and `tests/smoke.sh` assert these
+  hooks, and `tests/boot-check.sh` soft-checks the path and timer. Changing intent
+  means updating assertions explicitly, never silently dropping them.
+- Done when that journal evidence is recorded and the intended change is written
+  down and either implemented, with updated assertions and the `docs/RUNBOOK.md`
+  manual check run on hardware, or declined.
+
+**Needed from the owner:** journal output from a Docker-enabled host, and
+confirmation of the intended change.
+
+---
+
+# History
+
+Closed items, kept as written at the time.
 
 ---
 
@@ -171,6 +416,7 @@ untracked `.omc/results/item9-proposal-2026-11-27.md`.
 
 - The comparison of local code with what the pinned base provides: item 12.
 - The Docker-forwarding trigger cleanup, not started: the note under item 12.
+  (Since 2026-12-21 it is item 20.)
 - **Policy repin (resolved).** At closure, `f400b40f` omitted the #259 scanner
   stage fix, #260 stage tests and #261 NVIDIA driver and greenboot assertions.
   [PR #269](https://github.com/bearyjd/bazzite-tower/pull/269) selected
@@ -194,21 +440,118 @@ untracked `.omc/results/item9-proposal-2026-11-27.md`.
 
 ---
 
-## 10. Retire the legacy profile — SOURCE COMPLETE, CUTOVER PENDING
+## 11. Split the daemon patch into runtime and test-only patches — PUBLISHED
 
-PRs [#305](https://github.com/bearyjd/bazzite-tower/pull/305) and
-[#309](https://github.com/bearyjd/bazzite-tower/pull/309) removed the retired CI
-lanes and inert legacy source. PRs
-[#311](https://github.com/bearyjd/bazzite-tower/pull/311) through
-[#314](https://github.com/bearyjd/bazzite-tower/pull/314) added and verified the
-`none` profile, wired the owner-dispatched `:latest` publication, and removed
-the remaining legacy build support. Both current profiles retain firewalld.
-`:stable` stays frozen and `:latest-kernel` is retired. No successful
-`publish-none` run was recorded at this checkpoint. The owner must dispatch the
-cutover with `publish_latest=true` and verify the result before reviewing
-removal of the transition baseline.
+[#317](https://github.com/bearyjd/bazzite-tower/pull/317) merged the split. The
+production patch covered 31 files and the test patch 32 at merge (32 and 34 as
+of 2026-12-21). The PR passed
+the OpenSnitch Go/C race gate and image verification, including boot. The
+reviewed policy accepted the split runtime patch, and the signed system image
+was published in the [December 7 refresh](https://github.com/bearyjd/bazzite-tower/actions/runs/47762732285).
 
-### Original item 10 plan (2026-11-28, historical)
+### Original item 11 plan and source verification (historical)
+
+**Source split verification:** The shipped patch has 31 runtime files and the
+test-only patch under `tests/` has 32 Go/C test files. Applying both to the
+pinned upstream commit `a1353848` reproduces the original patch's Git tree
+`fdd48a34400122d2b611694f661bf28c414f8da4`, with all 63 post-apply file hashes
+preserved. The Go/C gate, installed binary comparison and later policy repin
+remain to be verified.
+
+**Problem:** `build_files/firewall/snitchwatch-system-daemon-shutdown.patch` previously mixed
+runtime and test code. Shipping the hash-pinned combined file made a
+test-only edit cost a daemon pin and policy repin. **Do not simply strip the
+tests:** that undoes item 7, whose reason is a stall that shipped in a reviewed patch
+and was caught only by a VM cold-boot gate.
+
+**Evidence** (measured on 2026-11-28; size counts remeasured on 2026-12-01):
+
+- 9,088 lines, 63 files, 41 of them new. Runtime (non-test Go and `queue.h`): 31
+  files, 3,784 lines. Go tests: 29 files, 5,151 lines. C harness
+  (`netfilter/testdata/*.c`): 3 files, 153 lines. A split would shrink the shipped
+  patch by about 58%.
+- It covers more than shutdown repair (for example `policy_journal.go`,
+  `requeue.go`, `operator_lists_confined.go`, `notification_policy.go`).
+- The `netfilter_test.go` hunk changes an upstream test file: it sets `verdictOnce`
+  in `TestSetRequeueVerdict` and `TestSetVerdictWithPacket`, which the gate does not
+  skip. It belongs in the test patch; that they fail without it is inferred.
+- The pins name upstream `a1353848` (item 7's `b404c4c` is history). That was
+  upstream `master` HEAD on 2026-11-28 (`gh api`). Whether upstream tests overlap the
+  modified runtime behaviour is unverified.
+- Consumers: `snitchwatch-system-daemon-build.sh` applies the patch and runs no
+  tests. `-daemon-stage.py` checks its hash, requires the changed files to equal
+  `patchedFiles` plus generated files, and ships the patch and provenance.
+  `-daemon-verify.py` pins the pins file (`EXPECTED_PINS_SHA256`).
+  `bazzite-tower-snitchwatch-common.py` readiness hashes the shipped patch.
+  `tests/test-snitchwatch-daemon-patch.sh` derives its gofmt and netfilter test lists
+  from `patchedFiles`; its workflow is path-filtered and not required.
+  `tests/test-snitchwatch-image-build-daemon.py` asserts the hash and 63 files.
+  `ci/base-refresh.py` compares the accepted source's patch hash with the policy's
+  `daemonPatchSha256`.
+
+**Repin order (owner chose this on 2026-12-01):** a PR may change the daemon patch
+and pins while the policy stays put, then one policy repin moves `sourceCommit`,
+`sourceTree`, `sourceCreated` and `daemonPatchSha256` together. Before that choice,
+`tests/test-base-refresh.py` copied the working tree's daemon pins into its
+accepted-source fixture, so a patch-only change failed with `accepted daemon
+source/patch differs from policy` (reproduced 2026-11-28). The fixture now takes the
+daemon source and patch hash from the policy, as it already did for the bridge pins,
+and a test covers the refusal for each of the three fields. `ci/repin-snitchwatch.py
+policy` sets `daemonPatchSha256` and refuses a `daemonSource` mismatch, a daemon
+verifier that does not hash those pins, a malformed patch hash or one the patch
+file does not hash to, or a commit outside the first-parent history of
+`origin/main`. `tests/test-base-refresh.py` compares the policy's daemon fields with
+the pins at `sourceCommit`, so a hand-edited mismatch there fails that test;
+`nativeSource` and trust-file differences are refused by `base-refresh`.
+`docs/RUNBOOK.md` describes the order; it has not yet been exercised in production.
+
+**A split is not a no-op**, even if the binary is identical: the shipped patch,
+manifest and provenance change, so there is a new image digest and readiness hashes
+new values. **Unverified:** whether the built binary is byte-identical.
+
+**Acceptance criteria:**
+
+1. A written, reviewed repin order that keeps every PR green and states any refresh
+   refusal window (see "Repin order" above).
+2. The split is produced by a tool or script, with no hand-edited hunks. Applying the
+   runtime then the test patch to the pinned commit gives the same `git write-tree`
+   as the combined patch. Keep the `snitchwatch-system-daemon-` name prefix, or
+   update the workflow path filter.
+3. Runtime pins: new `patchSha256`; `patchedFiles` goes from 63 to 31 with those 31
+   hashes unchanged; `EXPECTED_PINS_SHA256` in `-daemon-verify.py` is edited by hand
+   (`ci/repin-snitchwatch.py` updates only the bridge verifier); the test's count
+   becomes 31; `daemonPatchSha256` moves only in the later policy repin
+   (`ci/repin-snitchwatch.py policy`).
+4. Test patch pins live in a separate file, not in the shipped daemon pins, so a
+   test-only edit needs no daemon pin or policy repin. The gate
+   copies both new files (`FACTORY_FILES`), applies the test patch after both
+   `check-source --patched` calls, checks its file hashes, and builds its lists from
+   both file sets. It reports the same netfilter PASS count as before, and
+   reintroducing the item 7 `nfq_handle_packet` bug still exits 1. PR #205, still
+   open on 2026-11-28, edits the same script to require a PASS line from each upstream
+   `ui` config test: take the baseline from the `main` the work starts on, and if #205
+   has merged by then, keep that check.
+5. The system-profile CI build passes its double-build `cmp`, and the staged
+   `opensnitchd` sha256 equals the current image's.
+6. `docs/RUNBOOK.md`, `docs/CODEMAPS/image-build.md`, item 7 and `AGENTS.md` are
+   updated; `just lint` and `just check` pass; the next `base-refresh` after the
+   repin accepts. Rollback: revert, and repin to the revert commit with the old
+   `daemonPatchSha256`.
+
+**Needed from the owner:**
+
+- Timing. The recommendation is to bundle this with the next functional daemon patch
+  change; keeping one patch until then is acceptable.
+- Where the test patch lives: `build_files/firewall/` (matches the path filter) or
+  `tests/` (needs a filter change). Either way `build.yml` still runs: it ignores
+  neither path.
+
+---
+
+## 10. Original plan (2026-11-28, historical)
+
+> Note (2026-12-21): the `tests/fixtures/base-bump/` fixture named below was
+> removed with the bump automation (`865a4c8`, 2026-12-04).
 
 **Problem:** the image has two profiles, `legacy` and `system`
 (`SNITCHWATCH_BRIDGE`), and both are built, tested and published. The proposal is to
@@ -354,184 +697,16 @@ removal, repin through a policy PR and restore the required contexts.
 
 ---
 
-## 11. Split the daemon patch into runtime and test-only patches — PUBLISHED
-
-[#317](https://github.com/bearyjd/bazzite-tower/pull/317) merged the split. The
-production patch covers 31 files and the test patch covers 32. The PR passed
-the OpenSnitch Go/C race gate and image verification, including boot. The
-reviewed policy accepted the split runtime patch, and the signed system image
-was published in the [December 7 refresh](https://github.com/bearyjd/bazzite-tower/actions/runs/47762732285).
-
-### Original item 11 plan and source verification (historical)
-
-**Source split verification:** The shipped patch has 31 runtime files and the
-test-only patch under `tests/` has 32 Go/C test files. Applying both to the
-pinned upstream commit `a1353848` reproduces the original patch's Git tree
-`fdd48a34400122d2b611694f661bf28c414f8da4`, with all 63 post-apply file hashes
-preserved. The Go/C gate, installed binary comparison and later policy repin
-remain to be verified.
-
-**Problem:** `build_files/firewall/snitchwatch-system-daemon-shutdown.patch` previously mixed
-runtime and test code. Shipping the hash-pinned combined file made a
-test-only edit cost a daemon pin and policy repin. **Do not simply strip the
-tests:** that undoes item 7, whose reason is a stall that shipped in a reviewed patch
-and was caught only by a VM cold-boot gate.
-
-**Evidence** (measured on 2026-11-28; size counts remeasured on 2026-12-01):
-
-- 9,088 lines, 63 files, 41 of them new. Runtime (non-test Go and `queue.h`): 31
-  files, 3,784 lines. Go tests: 29 files, 5,151 lines. C harness
-  (`netfilter/testdata/*.c`): 3 files, 153 lines. A split would shrink the shipped
-  patch by about 58%.
-- It covers more than shutdown repair (for example `policy_journal.go`,
-  `requeue.go`, `operator_lists_confined.go`, `notification_policy.go`).
-- The `netfilter_test.go` hunk changes an upstream test file: it sets `verdictOnce`
-  in `TestSetRequeueVerdict` and `TestSetVerdictWithPacket`, which the gate does not
-  skip. It belongs in the test patch; that they fail without it is inferred.
-- The pins name upstream `a1353848` (item 7's `b404c4c` is history). That was
-  upstream `master` HEAD on 2026-11-28 (`gh api`). Whether upstream tests overlap the
-  modified runtime behaviour is unverified.
-- Consumers: `snitchwatch-system-daemon-build.sh` applies the patch and runs no
-  tests. `-daemon-stage.py` checks its hash, requires the changed files to equal
-  `patchedFiles` plus generated files, and ships the patch and provenance.
-  `-daemon-verify.py` pins the pins file (`EXPECTED_PINS_SHA256`).
-  `bazzite-tower-snitchwatch-common.py` readiness hashes the shipped patch.
-  `tests/test-snitchwatch-daemon-patch.sh` derives its gofmt and netfilter test lists
-  from `patchedFiles`; its workflow is path-filtered and not required.
-  `tests/test-snitchwatch-image-build-daemon.py` asserts the hash and 63 files.
-  `ci/base-refresh.py` compares the accepted source's patch hash with the policy's
-  `daemonPatchSha256`.
-
-**Repin order (owner chose this on 2026-12-01):** a PR may change the daemon patch
-and pins while the policy stays put, then one policy repin moves `sourceCommit`,
-`sourceTree`, `sourceCreated` and `daemonPatchSha256` together. Before that choice,
-`tests/test-base-refresh.py` copied the working tree's daemon pins into its
-accepted-source fixture, so a patch-only change failed with `accepted daemon
-source/patch differs from policy` (reproduced 2026-11-28). The fixture now takes the
-daemon source and patch hash from the policy, as it already did for the bridge pins,
-and a test covers the refusal for each of the three fields. `ci/repin-snitchwatch.py
-policy` sets `daemonPatchSha256` and refuses a `daemonSource` mismatch, a daemon
-verifier that does not hash those pins, a malformed patch hash or one the patch
-file does not hash to, or a commit outside the first-parent history of
-`origin/main`. `tests/test-base-refresh.py` compares the policy's daemon fields with
-the pins at `sourceCommit`, so a hand-edited mismatch there fails that test;
-`nativeSource` and trust-file differences are refused by `base-refresh`.
-`docs/RUNBOOK.md` describes the order; it has not yet been exercised in production.
-
-**A split is not a no-op**, even if the binary is identical: the shipped patch,
-manifest and provenance change, so there is a new image digest and readiness hashes
-new values. **Unverified:** whether the built binary is byte-identical.
-
-**Acceptance criteria:**
-
-1. A written, reviewed repin order that keeps every PR green and states any refresh
-   refusal window (see "Repin order" above).
-2. The split is produced by a tool or script, with no hand-edited hunks. Applying the
-   runtime then the test patch to the pinned commit gives the same `git write-tree`
-   as the combined patch. Keep the `snitchwatch-system-daemon-` name prefix, or
-   update the workflow path filter.
-3. Runtime pins: new `patchSha256`; `patchedFiles` goes from 63 to 31 with those 31
-   hashes unchanged; `EXPECTED_PINS_SHA256` in `-daemon-verify.py` is edited by hand
-   (`ci/repin-snitchwatch.py` updates only the bridge verifier); the test's count
-   becomes 31; `daemonPatchSha256` moves only in the later policy repin
-   (`ci/repin-snitchwatch.py policy`).
-4. Test patch pins live in a separate file, not in the shipped daemon pins, so a
-   test-only edit needs no daemon pin or policy repin. The gate
-   copies both new files (`FACTORY_FILES`), applies the test patch after both
-   `check-source --patched` calls, checks its file hashes, and builds its lists from
-   both file sets. It reports the same netfilter PASS count as before, and
-   reintroducing the item 7 `nfq_handle_packet` bug still exits 1. PR #205, still
-   open on 2026-11-28, edits the same script to require a PASS line from each upstream
-   `ui` config test: take the baseline from the `main` the work starts on, and if #205
-   has merged by then, keep that check.
-5. The system-profile CI build passes its double-build `cmp`, and the staged
-   `opensnitchd` sha256 equals the current image's.
-6. `docs/RUNBOOK.md`, `docs/CODEMAPS/image-build.md`, item 7 and `AGENTS.md` are
-   updated; `just lint` and `just check` pass; the next `base-refresh` after the
-   repin accepts. Rollback: revert, and repin to the revert commit with the old
-   `daemonPatchSha256`.
-
-**Needed from the owner:**
-
-- Timing. The recommendation is to bundle this with the next functional daemon patch
-  change; keeping one patch until then is acceptable.
-- Where the test patch lives: `build_files/firewall/` (matches the path filter) or
-  `tests/` (needs a filter change). Either way `build.yml` still runs: it ignores
-  neither path.
-
----
-
-## 12. Compare local build code and files with what the pinned base provides — OPEN
-
-**Problem:** item 9's scope included finding local code that upstream Bazzite or
-Fedora now covers, verified against the pinned base for both profiles. This file
-records no such verification, so redundant build steps or files may remain.
-
-**Evidence** (counted on 2026-11-28):
-
-- `build_files/build.d/` has 19 scripts and `system_files/` 67 tracked files.
-- Some comments make claims about the base: `95-firewall.sh`
-  (`libnetfilter_queue` absent; `nftables` and `libnfnetlink` present),
-  `70-guards-monitoring.sh` (most of Cockpit present, `cockpit-machines` absent) and
-  `05-pin-kde-packages.sh` (keeps the base's KDE package set). **All unverified**
-  against the current pin: no image was pulled for this entry.
-- `.github/workflows/base-watch.yml` lists packages of upstream `:stable`, not of the
-  pinned digest, and no `docs/manifests/` baseline is present in this checkout.
-- The `Containerfile` pin is not the base of published images: `base-refresh`
-  resolves upstream `:stable` itself.
-
-**Acceptance criteria:**
-
-- The report names each reference base by digest.
-- Every `build.d/` script and `system_files/` group has a row: purpose, command and
-  result on that digest, verdict (keep, redundant or unverified) and affected
-  profiles (`system` and `none`).
-- A package being present is not enough to call code redundant: version,
-  configuration and enablement must be covered too.
-- Hardware-specific tuning is not removed without the evidence `CLAUDE.md` requires.
-- The report is reviewed before implementation code changes. Each removal then keeps
-  `tests/smoke.sh` and `tests/boot-check.sh` intent and passes a build and
-  `just smoke` for the affected profiles.
-
-**Needed from the owner:** permission to pull the base image (and later build), the
-reference base (the pin, the latest accepted refresh base, or both).
-
-### Note: Docker-forwarding trigger cleanup, not started (carried from item 9)
-
-No commit on `main` dated 2026-11-27 or later touches these triggers. The cleanup
-waits on **journal evidence from a Docker-enabled host** showing which triggers
-actually act. No tracked file records the exact change intended, so **confirm it with
-the owner before editing.** Docker stays.
-
-- Current callers of `docker-libvirt-forwarding`, read from the code: the
-  `docker.service` drop-in `libvirt-forwarding.conf`; the `.service` unit (which runs
-  the helper twice), activated by the `.path` and `.timer` units; and the
-  NetworkManager dispatcher `90-docker-libvirt-forwarding`.
-- The drop-in and dispatcher call the helper directly, skipping the service's
-  `virtnetworkd` condition. Since the helper calls `virsh`, they may wake
-  `virtnetworkd` (inferred from code, not observed).
-- Possibly related, also unconfirmed: `docs/RUNBOOK.md` describes a leftover
-  `/etc/libvirt/hooks/network` or `network.disabled` hook from the earlier trigger
-  that can survive the `/etc` merge.
-- `tests/test-docker-libvirt-forwarding-hooks.sh` and `tests/smoke.sh` assert these
-  hooks, and `tests/boot-check.sh` soft-checks the path and timer. Changing intent
-  means updating assertions explicitly, never silently dropping them.
-- Done when that journal evidence is recorded and the intended change is written
-  down and either implemented, with updated assertions and the `docs/RUNBOOK.md`
-  manual check run on hardware, or declined.
-
----
+# Standing notes
 
 ## Items considered and deliberately not ranked above
 
 - **Base-image digest pinning:** no longer pending. The `Containerfile` default
-  `BASE_IMAGE` is pinned by digest, and `.github/workflows/base-bump.yml` (weekly,
-  plus dispatch) opens the bump PR, arming auto-merge only when its guard passes.
-  It replaces the Renovate variant sketched in Section 4 of
-  `docs/downstream-change-tracking.md`; `renovate.json` disables that package. The
-  pin does not decide every build: `base-refresh.yml` passes its own resolved
-  `BASE_IMAGE`. `base-bump.yml`
-  fails with HTTP 403 on its token (seen in the 2026-11-28 scheduled run log).
+  `BASE_IMAGE` is pinned by digest and moved by a hand-written, reviewed PR; the
+  weekly `base-bump.yml` automation was removed (`3ca543e`, 2026-12-04).
+  `renovate.json` disables that package. The pin does not decide every build:
+  `base-refresh.yml` and the upstream-`:stable` PR legs in `build.yml` pass their
+  own `BASE_IMAGE`.
 - **Splitting `docs/RUNBOOK.md`'s hardware facts into a machine-readable
   ledger:** genuinely nice-to-have (a single grep-able source for "what CPU/
   NVMe/codec is this box" instead of scattered prose), but it's information

@@ -17,14 +17,15 @@ provides (relied on, not installed here): the
 tailscale, distrobox, most of Cockpit, the KDE Plasma desktop (`kwin`,
 `kscreenlocker`, `libplasma`, ...).
 
-## Packages layered by build.sh
+## Packages layered by build.d
 
 virt stack (qemu-kvm, libvirt*, virt-*, edk2-ovmf, guestfs-tools, spice-gtk3),
 Docker CE, dev tooling (android-tools, ccache, flatpak-builder, podman-machine/tui,
 rclone, restic, zsh), the hardware/health additions (**smartmontools**,
 **cockpit** (no cockpit-machines: it pulls in libvirt-dbus, see RUNBOOK), **rasdaemon**, **microcode_ctl**, **thermald**),
 plus owner-invoked **bpftool**, **sysstat**, **igt-gpu-tools** and **trace-cmd**
-(r16.1 recipe additions, not yet built/installed; automatic collection/tracing off),
+(added in r16.1; automatic collection/tracing off), **python3-pyside6**, **rsyslog** with
+its mmjsonparse and gnutls modules (disabled),
 and the firewall selector (OpenSnitch for the system profile). The none profile omits OpenSnitch and
 Snitchwatch. Both profiles retain upstream firewalld.
 
@@ -46,10 +47,11 @@ and mold 2.40.4, and 657 lockfile-verified crate inputs. These test artifacts ar
 not image-consumed release pins; guest installation reported KDE 6.9 as
 end-of-life, so a supported SDK/runtime needs release validation. OpenSnitch's
 grpc-go 1.32.0 path still requires
-the relative Unix address workaround; default KDE startup, daemon shutdown
-and release/image integration remain gated. A fresh candidate GUI release
+the relative Unix address workaround; default KDE startup and daemon shutdown
+were still open at that point (both covered by the October 6–7 VM run in the
+RUNBOOK). A fresh candidate GUI release
 build at `5c2b44a` now passed on supported KDE 6.11 / Qt 6.11.2 with Rust
-1.98.1 and mold 2.42.0; actual default KDE behavior requires fresh VM proof.
+1.98.1 and mold 2.42.0.
 The GUI crate remains 0.1.0, separate from native bridge 0.1.1. See [system bridge research](../research/snitchwatch-system-bridge.md).
 
 Snitchwatch daemon build toolchain: 7 Fedora 45 RPMs pinned by sha256 in
@@ -144,11 +146,10 @@ reviewed immutable `@sha256:…` reference rather than a mutable tag.
 ## GitHub Actions (SHA-pinned, renovate-managed)
 
 `actions/checkout`, `ublue-os/remove-unwanted-software`,
-`redhat-actions/buildah-build` + `push-to-registry`, `docker/metadata-action` +
-`login-action`, `sigstore/cosign-installer`,
+`redhat-actions/buildah-build`, `docker/login-action`, `sigstore/cosign-installer`,
 `actions/attest-build-provenance`, `actions/github-script`,
-`actions/upload-artifact`,
-`ublue-os/titanoboa` (live-ISO build; pinned to `main`).
+`actions/upload-artifact`, `actions/download-artifact`,
+`ublue-os/titanoboa` (live-ISO build; pinned to a `main` commit SHA).
 
 ## Local-dev tooling
 
@@ -165,5 +166,6 @@ Extra **build-time** packages the `installer/` payload pulls (not in the OS imag
 
 ## Automation
 
-`renovate.json` — pins/updates Actions + base. No application dependency manifest
-(this is not an app).
+`renovate.json` — updates Actions and the bootc-image-builder digest; updates to the
+Bazzite base and the Fedora builder image are disabled, and cosign stays below 3.
+No application dependency manifest (this is not an app).

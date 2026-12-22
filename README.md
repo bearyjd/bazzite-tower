@@ -8,7 +8,7 @@
   </picture>
 </h1>
 
-[![Build](https://img.shields.io/github/actions/workflow/status/bearyjd/bazzite-tower/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build)](https://github.com/bearyjd/bazzite-tower/actions/workflows/build.yml)
+[![Publish](https://img.shields.io/github/actions/workflow/status/bearyjd/bazzite-tower/base-refresh.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=publish)](https://github.com/bearyjd/bazzite-tower/actions/workflows/base-refresh.yml)
 [![Boot test](https://img.shields.io/github/actions/workflow/status/bearyjd/bazzite-tower/boot-test.yml?branch=main&style=for-the-badge&logo=linuxcontainers&logoColor=white&label=boot%20test)](https://github.com/bearyjd/bazzite-tower/actions/workflows/boot-test.yml)
 [![License](https://img.shields.io/badge/license-Apache_2.0-4c8bf5?style=for-the-badge)](LICENSE)
 [![Image](https://img.shields.io/badge/ghcr.io-bazzite--tower-2496ED?style=for-the-badge&logo=podman&logoColor=white)](https://github.com/users/bearyjd/packages/container/package/bazzite-tower)
@@ -25,7 +25,7 @@
 
 A custom [bootc](https://github.com/bootc-dev/bootc) image derived from `ghcr.io/ublue-os/bazzite-nvidia-open`, tailored for an NVIDIA RTX-equipped desktop/laptop workstation that doubles as a virtualization host and developer machine. `:snitchwatch-system` is refreshed daily by `.github/workflows/base-refresh.yml`; `:latest` switches to the profile without OpenSnitch or Snitchwatch on the owner’s reviewed dispatch with `publish_latest=true`, `:stable` stays frozen on the legacy profile, and `:latest-kernel` is retired (`build.yml` only verifies pull requests); images are signed with cosign and published to `ghcr.io/bearyjd/bazzite-tower`.
 
-See the [changelog](CHANGELOG.md) for published image checkpoints and pending changes.
+See the [changelog](CHANGELOG.md) for published image checkpoints and pending changes, and the [roadmap](ROADMAP.md) for what is next.
 
 ## Why this exists
 
@@ -112,7 +112,7 @@ The image ships a Snitchwatch-tuned `/etc/opensnitchd/default-config.json` with 
 | Key | Value | Why |
 |---|---|---|
 | `Server.Address` | `unix:opensnitchd.sock` | The system Snitchwatch bridge’s gRPC socket under `/run/snitchwatch`. |
-| `ProcMonitorMethod` | `ebpf` | Default, with `Ebpf.ModulesPath` pinned to `/usr/lib/opensnitchd/ebpf` (per-kernel modules built at image build from the daemon's own commit). The daemon falls back to `/proc` silently if they fail to load, so `bazzite-tower-opensnitch-ebpf-check --runtime` (wired into readiness and `ujust tower-health`) decides; `proc` is the documented one-key [fallback](docs/RUNBOOK.md#opensnitch-ebpf-default-the-proc-fallback-and-the-resource-baseline). Loading on the laptop is not yet verified. |
+| `ProcMonitorMethod` | `ebpf` | Default, with `Ebpf.ModulesPath` pinned to `/usr/lib/opensnitchd/ebpf` (per-kernel modules built at image build from the daemon's own commit). The daemon falls back to `/proc` silently if they fail to load, so `bazzite-tower-opensnitch-ebpf-check --runtime` (wired into readiness and `ujust tower-health`) decides; `proc` is the documented one-key [fallback](docs/RUNBOOK.md#opensnitch-ebpf-default-the-proc-fallback-and-the-resource-baseline). Loading was observed on the laptop on 2026-12-18 ([changelog](CHANGELOG.md#2026-12-16--r172-tpm-unlock-and-game-software-clean-up)); newer images have not been checked there. |
 | `DefaultAction` | `allow` | Permanent default; deny enforcement always requires explicit operator opt-in. |
 
 The system profile permanently ships `DefaultAction: allow`: unanswered unruled connections use allow, so headless networking remains available. Deny enforcement is always an explicit operator opt-in, never a rollout end state. A local `DefaultAction: deny` can block every new unruled outbound connection when no decision client answers prompts. `DropWhileAsking` is not enabled by the image; explicitly opting into it can drop traffic while prompts are pending even with the allow default. Explicit firewall rules still apply.
@@ -125,9 +125,10 @@ retain Bazzite’s enabled firewalld service. The `none` profile is built
 and verified by the PR job `Verify image (latest-stable)`. The reviewed refresh dispatch
 can publish it as `:latest`. The system profile installs
 the pinned native bridge version 0.1.1, system socket/service units and immutable provenance.
-The [December 7 system image](CHANGELOG.md#2026-12-07--history-control-and-scanner-checks)
-uses Snitchwatch `b69e0429` with history schema v5, authenticated history
-preview, clear and delete, and new scanner checks. Host Firewall is implemented in the newer GUI source and
+The [December 21 publication](CHANGELOG.md#2026-12-21--snitchwatch-daemon-diagnostics-and-blocklist-recovery)
+uses Snitchwatch `10cfae30`. History schema v5, authenticated history preview,
+clear and delete, and the newer scanner checks date from the
+[December 7 image](CHANGELOG.md#2026-12-07--history-control-and-scanner-checks). Host Firewall is implemented in the newer GUI source and
 requires a separately built and installed system-profile Flatpak. The published
 r16.2 Flatpak predates Host Firewall.
 Tower also builds OpenSnitch 1.9.0 (upstream a1353848, matched per-kernel eBPF modules built from the same commit) from the reviewed upstream pin plus the downstream
@@ -148,7 +149,7 @@ image, use `just build-snitchwatch-system-vm`, then `just run-vm-ssh
 localhost/bazzite-tower snitchwatch-system-vm <unused-port>`; `VM_GATE_SSH=1`
 belongs only to this test image. Pull-request CI builds a local
 `verify-snitchwatch-system` candidate with read-only publishing permissions.
-Releases publish it as the opt-in `:snitchwatch-system` tag (see [Tags](#tags));
+`base-refresh.yml` publishes it as the `:snitchwatch-system` tag (see [Tags](#tags)).
 The frozen `:stable` image retains the legacy TCP bridge. Existing legacy
 installations can migrate to the system profile. Install the GUI separately as
 a per-user Flatpak.
@@ -158,9 +159,8 @@ including conditional rendered-GUI decisions and bounded request cleanup.
 Fresh native bridge reproducibility and the clean GUI release build from
 `5c2b44a` passed. The GUI uses KDE 6.11 / Qt 6.11.2 and Rust 1.98.1; its
 crate version remains 0.1.0. The accompanying archive supplies full project
-and dependency sources and license texts. Candidate image/first-boot, default
-KDE GUI decisions and repaired daemon shutdown/NFT behavior under enforcing
-SELinux still require fresh VM evidence. See the [candidate migration runbook](docs/RUNBOOK.md#opensnitch--snitchwatch-deployment-status)
+and dependency sources and license texts. Fresh VM results from October 6–7,
+under enforcing SELinux, are recorded in the runbook. See the [candidate migration runbook](docs/RUNBOOK.md#opensnitch--snitchwatch-deployment-status)
 and [system bridge evidence](docs/research/snitchwatch-system-bridge.md).
 
 **Run the system-profile preflight before trying `deny`.** The system image includes the bridge and ships with `DefaultAction: allow`.
@@ -185,7 +185,7 @@ Not available in Fedora or RPM Fusion (the one Fedora-44 COPR has zero builds), 
 
 | Recipe | What it does |
 |---|---|
-| `ujust vm-start` | Start the modular libvirt sockets (`virtqemud`, `virtnetworkd`, `virtstoraged`, `virtnodedevd`) |
+| `ujust vm-start` | Start the modular libvirt sockets (`virtqemud`, `virtnetworkd`, `virtnodedevd`, `virtnwfilterd`, `virtstoraged`, `virtproxyd`) |
 | `ujust vm-stop` | Stop those sockets |
 | `ujust vm-list` | `virsh -c qemu:///system list --all` |
 | `ujust vm-net-status` | `virsh -c qemu:///system net-list --all` |
@@ -198,6 +198,10 @@ Not available in Fedora or RPM Fusion (the one Fedora-44 COPR has zero builds), 
 | `ujust enable-docker` | Opt in to Docker socket activation and the root-equivalent Docker group (then log out/in) |
 | `ujust enable-cockpit` | Opt in to Cockpit bound only to loopback; prints the reviewed Tailscale Serve command to run separately |
 | `ujust enable-waydroid` | Opt in to the Waydroid service; Android initialisation remains separate |
+| `ujust enable-ssh` | Opt in to `sshd.service` on this host |
+| `ujust freeze-report [since]` | Summarise recorded desktop stalls and the kernel events around them |
+| `sudo ujust snitchwatch-system-readiness` | System profile only: read-only system-bridge check across all processes |
+| `ujust snitchwatch-system-migrate [check\|apply\|rollback]` | Migrate an existing host's `/etc` to the system bridge, with a rollback journal |
 
 The stack is socket-activated and enabled at boot, so `vm-start` is rarely needed — it's there for when you've manually stopped the daemons.
 
@@ -242,7 +246,7 @@ NetworkManager picks a Wi-Fi backend (`wpa_supplicant` by default, or `iwd`). Be
 
 Fedora 44+ defaults to modular libvirt: per-driver daemons (`virtqemud`, `virtnetworkd`, `virtnodedevd`, `virtnwfilterd`, `virtstoraged`) replace the monolithic `libvirtd`. `bazzite-tower` enables those modular sockets at build time (enabling each primary `.socket` also pulls in its `-ro`/`-admin` variants via the unit's `Also=` directive). The legacy `libvirtd.service` is masked so it can't race the modular daemons — that race is the root cause of broken `ujust setup-virtualization` on stock images.
 
-A container `dnf install` doesn't run `systemd-sysusers` the way an rpm-ostree compose does, so the `qemu` system user that the libvirt packages declare via `sysusers.d` is never created — and `virtqemud` then aborts at startup (`Failed to parse user 'qemu'`) and crash-loops, so `qemu:///system` would silently never come up. `build.sh` materializes that user at build time: it strips the orphan `qemu:` shadow/gshadow lines the base image ships (which otherwise make `systemd-sysusers` roll the whole transaction back and create nothing), runs `systemd-sysusers`, then falls back to a guarded `groupadd`/`useradd`. The [runtime boot test](#continuous-testing--upstream-tracking) connects to `qemu:///system` on every change to keep this honest.
+A container `dnf install` doesn't run `systemd-sysusers` the way an rpm-ostree compose does, so the `qemu` system user that the libvirt packages declare via `sysusers.d` is never created — and `virtqemud` then aborts at startup (`Failed to parse user 'qemu'`) and crash-loops, so `qemu:///system` would silently never come up. `build_files/build.d/40-sysusers-fixup.sh` materializes that user at build time: it strips the orphan `qemu:` shadow/gshadow lines the base image ships (which otherwise make `systemd-sysusers` roll the whole transaction back and create nothing), runs `systemd-sysusers`, then falls back to a guarded `groupadd`/`useradd`. The [runtime boot test](#continuous-testing--upstream-tracking) connects to `qemu:///system` on every change to keep this honest.
 
 For tooling that still expects the monolithic `/run/libvirt/libvirt-sock`, `virtproxyd.socket` is enabled. `virtproxyd` is the modular drop-in for that legacy path: it forwards to the per-driver daemons. It and `libvirtd.socket` both declare `Conflicts=` on the same socket path, so only `virtproxyd.socket` is enabled (`libvirtd.socket` would be inert anyway with its service masked).
 
@@ -332,8 +336,8 @@ This image rides upstream Bazzite's base and the laptop follows `:snitchwatch-sy
 
 | Layer | Where | What it does |
 |---|---|---|
-| **Smoke gate** | `base-refresh.yml` / `build.yml` → [`tests/smoke.sh`](./tests/smoke.sh) | Offline assertions against the freshly built image, run **before** push: qemu user resolves, the six `virt*.socket`s are enabled, `libvirtd` is masked, the Wi-Fi guard / first-boot units are enabled, Docker/Cockpit/Waydroid remain disabled, and the IOMMU / i915 / suspend kargs are present. A failure blocks the push and keeps the affected channel on its last-good image. |
-| **Runtime promotion gate** | `base-refresh.yml` / `build.yml` → [`tests/boot-check.sh`](./tests/boot-check.sh) | Boots each freshly built matrix candidate under `podman --systemd=always` before any registry login or tag promotion. It proves the stack *works*: socket-activates `virtqemud`, connects to `qemu:///system`, and confirms the Wi-Fi backend guard ran clean. `boot-test.yml` remains an independent scheduled diagnostic. |
+| **Smoke gate** | `base-refresh.yml` / `build.yml` → [`tests/smoke.sh`](./tests/smoke.sh) | Offline assertions against the freshly built image, run on each pull request and **before** publishing: qemu user resolves, the six `virt*.socket`s are enabled, `libvirtd` is masked, the Wi-Fi guard / first-boot units are enabled, Docker/Cockpit/Waydroid remain disabled, and the IOMMU / i915 / suspend kargs are present. A failure blocks the push and keeps the affected channel on its last-good image. |
+| **Runtime promotion gate** | `base-refresh.yml` / `build.yml` → [`tests/boot-check.sh`](./tests/boot-check.sh) | Boots each freshly built image under `podman --systemd=always`, on each pull request and before any registry login or tag promotion. It proves the stack *works*: socket-activates `virtqemud`, connects to `qemu:///system`, and confirms the Wi-Fi backend guard ran clean. `boot-test.yml` remains an independent scheduled diagnostic. |
 | **Upstream early warning** | `base-watch.yml` → [`ci/base-diff.py`](./ci/base-diff.py) | Daily, diffs the base image's package manifest against the last-seen one (kept on the `base-watch-state` branch, recorded from the first run), filtered to the blast-radius packages (qemu/libvirt/NetworkManager/Docker/kernel/systemd/polkit/bootc). A change opens a heads-up issue **before** the next build. |
 
 The boot-test and base-watch workflows maintain labelled tracking issues (`boot-test-failure`, `base-bump`). PR verification and automatic refresh failures appear in Actions. Reproduce the smoke gate locally with `just smoke`.
@@ -386,10 +390,10 @@ release path.
 - No longer built or published; existing `latest-kernel*` tags are left in place, unmaintained.
 - PR CI now verifies the system profile on upstream `bazzite-nvidia-open:stable` (`Verify image (system-stable)`) instead.
 
-**`snitchwatch-system` — automatic Bazzite refresh of the r16.1 system product**
+**`snitchwatch-system` — automatic Bazzite refresh of the accepted system product**
 
-- Remains a separate opt-in channel; it is not an alias for `stable`.
-- Uses the reviewed r16.1 system profile with `SNITCHWATCH_BRIDGE=system` and
+- The channel to install; it is not an alias for `stable`.
+- Uses the reviewed system profile with `SNITCHWATCH_BRIDGE=system` and
   `FIREWALL_DAEMON=opensnitch`, refreshed by `base-refresh.yml` against the same
   immutable upstream base. The system profile retains `DefaultAction: allow` and
   `ProcMonitorMethod: ebpf` (pinned `Ebpf.ModulesPath`); these gates do not establish host eBPF loading, which the runtime check (`bazzite-tower-opensnitch-ebpf-check --runtime`) reports on the host.
@@ -430,7 +434,8 @@ The open kernel modules are NVIDIA's default for Turing and newer — there's a 
 | `system_files/` | Static content copied verbatim into the image (systemd units, ujust recipes, bootc kargs) |
 | `disk_config/disk.toml` | qcow2 config for bootc-image-builder |
 | `installer/` | Live-ISO payload (live KDE session + Anaconda) built FROM bazzite-tower, fed to titanoboa by `build-iso.yml` / `just build-iso-live` |
-| `.github/workflows/build.yml` | CI: source contracts, build, **smoke and boot gates**; PR verification only (no publishing; `base-refresh.yml` publishes `:snitchwatch-system`) |
+| `.github/workflows/build.yml` | CI: source contracts, build, **smoke and boot gates**; PR verification only (no publishing) |
+| `.github/workflows/base-refresh.yml` | CI: the publisher; builds the policy-accepted source on the current upstream base, gates, signs, and publishes `:snitchwatch-system` |
 | `.github/workflows/build-disk.yml` | CI: produce a qcow2 disk image on demand (anaconda-iso disabled — upstream blockers) |
 | `.github/workflows/build-iso.yml` | CI: build a bootable, Secure-Boot live/installer ISO via titanoboa |
 | `.github/workflows/boot-test.yml` | CI: boot the image under systemd and check runtime behaviour |
@@ -475,7 +480,7 @@ The `build.yml` workflow verifies the OCI image on pull requests. `base-refresh.
 
 # Building Disk Images
 
-This template provides an out-of-the-box workflow for creating disk images (ISO, qcow, raw) for the custom OCI image, which can be used to directly install onto machines.
+This repository has a dispatch workflow that builds a qcow2 disk image from the published image; the live/installer ISO has its own workflow (below).
 
 This template provides a way to upload the disk images generated from the workflow to an S3 bucket. The disk images will also be available as artifacts from the job if you wish to use an alternate provider. To upload to S3 we use [rclone](https://rclone.org/), which supports [many S3 providers](https://rclone.org/s3/).
 
@@ -504,7 +509,7 @@ To use it you must have [just](https://just.systems/man/en/introduction.html) in
 
 - `image_name` — the name of the image (default: `bazzite-tower`)
 - `default_tag` — the default tag for the image (default: `latest`)
-- `bib_image` — the Bootc Image Builder image (default: digest-pinned `quay.io/centos-bootc/bootc-image-builder@sha256:2b52843ea2bfda73b0a08d97e76b734393b1d3a804681b9fabb26723bd3a2f0b`)
+- `bib_image` — the Bootc Image Builder image (default: `quay.io/centos-bootc/bootc-image-builder`, pinned by digest in the `Justfile`)
 
 ## Building The Image
 
@@ -532,7 +537,7 @@ It mounts a temporary copy of the script read-only (`-v <tmpdir>:/smoke:ro,z`) a
 
 ## Building and Running Virtual Machines and ISOs
 
-The commands below build QCOW2 images by default. To produce or use a different type of image, substitute `qcow2` with that type. Available types: `qcow2`, `iso`, `raw`.
+The commands below build QCOW2 images by default. qcow2 is the only disk type; the live/installer ISO is built by `just build-iso-live`.
 
 ### `just build-qcow2`
 
@@ -547,7 +552,7 @@ just build-qcow2 $target_image $tag
 Rebuilds a QCOW2 virtual machine image.
 
 ```bash
-just rebuild-vm $target_image $tag
+just rebuild-qcow2 $target_image $tag
 ```
 
 ### `just run-vm-qcow2`
@@ -578,7 +583,7 @@ just run-vm-ssh $target_image $tag $ssh_port
 ```
 
 Arguments:
-- `$target_image` — the tag to boot (default: `$image_name`)
+- `$target_image` — the image to boot (default: `localhost/$image_name`)
 - `$tag` — the tag to boot (default: `snitchwatch-system-vm`)
 - `$ssh_port` — host port to forward to the guest's `22` (default: `2222`)
 

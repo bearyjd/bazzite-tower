@@ -16,8 +16,8 @@
 | `docker-libvirt-forwarding.timer` | timer, `WantedBy=timers.target` | `OnBootSec=2min`, `OnUnitInactiveSec=10min` | the `.service` | self-heal if an event was missed |
 
 Docker, Cockpit, and Waydroid are explicitly disabled in the image; Tailscale
-is enabled without a node identity. Other listed services are enabled in
-build.sh.
+is enabled without a node identity. Other listed services are enabled by the
+`build_files/build.d/` scripts.
 
 The image-owned `/usr/lib/systemd/system/logrotate.service.d/20-boot-log-label.conf`
 adds only `ExecStartPre=bazzite-tower-boot-log-label`; it preserves the vendor
@@ -133,8 +133,9 @@ Wayland/X11 sandbox authority or runtime/release acceptance.
 ## ujust recipes (`/usr/share/ublue-os/just/60-custom.just`)
 
 - **Virtualization**: `vm-start`, `vm-stop`, `vm-list`, `vm-net-status`, `fix-vm-groups`
-- **Diagnostics**: `wifi-debug`, `tower-health`, `opensnitch-readiness` (selected-profile fail-open preflight)
-- **Host opt-ins**: `enable-docker` (root-equivalent group warning), `enable-cockpit` (loopback-only socket; prints a separate Tailscale Serve command), `enable-waydroid` (does not initialise Android)
+- **Diagnostics**: `wifi-debug`, `tower-health`, `tower-tpm-unlock`, `freeze-report`, `opensnitch-readiness` (selected-profile fail-open preflight), `snitchwatch-system-readiness`
+- **System bridge**: `snitchwatch-system-migrate`, `snitchwatch-deny`
+- **Host opt-ins**: `enable-ssh`, `enable-docker` (root-equivalent group warning), `enable-cockpit` (loopback-only socket; prints a separate Tailscale Serve command), `enable-waydroid` (does not initialise Android)
 
 ## bootc kargs (`/usr/lib/bootc/kargs.d/`, applied at install + every upgrade)
 

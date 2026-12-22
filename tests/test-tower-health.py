@@ -308,6 +308,11 @@ class Diagnostics(unittest.TestCase):
     def user_section(self, units=None, uid="1000", **env):
         self.env.update(MOCK_ID=uid, USER_UNITS=json.dumps(units or []), **env)
         output = self.health()
+        # a report must never change a user unit, including once units are listed
+        for call in self.calls():
+            if call[:2] == ["systemctl", "--user"]:
+                self.assertTrue(set(call[2:]) & {"list-units", "show"}, call)
+                self.assertFalse({"start", "stop", "restart", "reset-failed", "enable", "disable", "kill"} & set(call), call)
         return output.split("  User services (", 1)[1].split("\n", 1)[1].split("\n\n", 1)[0]
 
     def test_user_services_clean(self):

@@ -18,7 +18,7 @@ GitHub-issue notification the moment something does break.
 The image is a Bazzite base plus
 [`build_files/build.sh`](../build_files/build.sh). The `Containerfile` pins the
 default base by digest; the daily publisher resolves upstream `:stable` itself.
-CI checks each image it builds for four things:
+Pull-request and pre-publication builds are checked for four things:
 
 1. the container **builds**, and
 2. `bootc container lint` passes, and
@@ -238,7 +238,7 @@ eyes before it has a chance to bite.
 > by digest. Bumps are made by hand in a reviewed PR (the weekly bump automation was
 > removed); `renovate.json` disables that package. The
 > pin does not decide every build: `base-refresh.yml` resolves its own base and
-> the `system-stable` PR leg tracks the floating `:stable` tag. The original sketch,
+> the `system-stable` and `latest-stable` PR legs track the floating `:stable` tag. The original sketch,
 > written before the decision, is kept below for reference.
 
 The then-current approach floats the `:stable` tag and relies on the promotion

@@ -175,7 +175,7 @@ check_unit() { # unit
     elif [[ ! ${prop[NRestarts]:-} =~ ^[0-9]+$ ]]; then
         unknown "$unit: restart count not reported"
     elif ((prop[NRestarts] != 0)); then
-        fail "$unit: restarted ${prop[NRestarts]} times since boot; $state"
+        fail "$unit: systemd automatic restart count is ${prop[NRestarts]}; $state"
     else
         pass "$unit: $state restarts=0"
     fi

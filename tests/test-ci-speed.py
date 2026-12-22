@@ -44,7 +44,7 @@ ADDED_GATE = [
     'tests/test-base-diff.sh', 'tests/test-base-watch-state.sh',
     'tests/test-i915-drm-debug-capture.sh', 'tests/test-cloison-isolation.sh',
     'tests/test-cloison-isolation-mutations.sh',
-    'python3 tests/test-doc-references.py',
+    'python3 tests/test-doc-references.py', 'python3 tests/test-tower-acceptance.py',
 ]
 
 

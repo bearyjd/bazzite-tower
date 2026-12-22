@@ -17,6 +17,7 @@ python3 - "${policy}" "${registry}" "${repo_root}/Containerfile" "${repo_root}/c
 import json
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 policy_path, registry_path, containerfile_path, public_key_path, workflow_path, image_installer_path, bootstrap_installer_path, install_config_path = map(Path, sys.argv[1:])
@@ -73,9 +74,39 @@ for installer_path in (image_installer_path, bootstrap_installer_path):
         "transports": {"docker": {"": [{"type": "reject"}]}},
     })
     assert strict_fallback["transports"]["docker"][""] == [{"type": "reject"}]
+    # A fresh host and a host that already trusts this repository too widely
+    # must both end up with the signed rule, not keep or omit it.
+    for existing in ({}, {"transports": {"docker": {"ghcr.io/bearyjd/bazzite-tower": [{"type": "insecureAcceptAnything"}]}}}):
+        assert merge(existing)["transports"]["docker"]["ghcr.io/bearyjd/bazzite-tower"] == rules
 assert install_config_path.read_text(encoding="utf-8").strip().endswith(
     "enforce-container-sigpolicy = true"
 )
+# The suffix check above also passes for a commented-out or misplaced key.
+assert tomllib.loads(install_config_path.read_text(encoding="utf-8"))["install"]["enforce-container-sigpolicy"] is True
+# Attachments must be enabled for this repository, under docker. Compared as
+# whole uncommented lines so no YAML library is needed.
+assert [line.rstrip() for line in registry_path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")] == [
+    "docker:", "  ghcr.io/bearyjd/bazzite-tower:", "    use-sigstore-attachments: true"]
+# Where each file is installed: a moved destination leaves the host or the image
+# on whatever policy, key or attachment setting it already had.
+assert "COPY cosign.pub /usr/share/bazzite-tower/containers/bazzite-tower-cosign.pub" in containerfile_path.read_text(encoding="utf-8").splitlines()
+for installer_path, required in (
+    (image_installer_path, (
+        "install -D -m 0644 /usr/share/bazzite-tower/containers/bazzite-tower-cosign.pub /etc/pki/containers/bazzite-tower-cosign.pub",
+        'install -D -m 0644 "${registry_source}" /etc/containers/registries.d/bazzite-tower.yaml',
+        "policy_destination=/etc/containers/policy.json",
+    )),
+    (bootstrap_installer_path, (
+        'key_source="${repo_root}/cosign.pub"',
+        'install -D -m 0644 "${key_source}" /etc/pki/containers/bazzite-tower-cosign.pub',
+        'install -D -m 0644 "${registry_source}" /etc/containers/registries.d/bazzite-tower.yaml',
+        """python3 - "${policy_source}" /etc/containers/policy.json <<'PY'""",
+    )),
+):
+    lines = installer_path.read_text(encoding="utf-8").splitlines()
+    for line in required:
+        assert line in lines, (installer_path.name, line)
 key = public_key_path.read_text(encoding="utf-8")
 assert key.startswith("-----BEGIN PUBLIC KEY-----") and key.rstrip().endswith("-----END PUBLIC KEY-----")
 workflow = workflow_path.read_text(encoding="utf-8")

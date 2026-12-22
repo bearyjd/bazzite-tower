@@ -39,6 +39,14 @@ ORIGINAL_GATE = [
     'tests/test-docker-libvirt-forwarding-hooks.sh',
 ]
 
+# Wired after the move: these had no workflow caller before. Do not drop them.
+ADDED_GATE = [
+    'tests/test-base-diff.sh', 'tests/test-base-watch-state.sh',
+    'tests/test-i915-drm-debug-capture.sh', 'tests/test-cloison-isolation.sh',
+    'tests/test-cloison-isolation-mutations.sh',
+    'python3 tests/test-doc-references.py',
+]
+
 
 def gate_steps(job):
     return [s for s in JOBS[job]['steps'] if s.get('name') == GATE]
@@ -49,6 +57,7 @@ class SourceGatesJob(unittest.TestCase):
         self.assertIn('source-gates', JOBS)
         [step] = gate_steps('source-gates')
         self.assertTrue(set(ORIGINAL_GATE) <= set(step['run'].splitlines()))
+        self.assertTrue(set(ADDED_GATE) <= set(step['run'].splitlines()))
         self.assertNotIn('if', step)
         self.assertNotIn('continue-on-error', step)
 

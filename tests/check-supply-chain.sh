@@ -14,6 +14,7 @@ registry="${repo_root}/system_files/usr/share/bazzite-tower/containers/registrie
 jq -e '.transports.docker["ghcr.io/bearyjd/bazzite-tower"] | type == "array" and length == 1 and .[0].type == "sigstoreSigned" and .[0].keyPath == "/etc/pki/containers/bazzite-tower-cosign.pub" and .[0].signedIdentity == {"type":"matchRepository"}' "${policy}" >/dev/null
 
 python3 - "${policy}" "${registry}" "${repo_root}/Containerfile" "${repo_root}/cosign.pub" "${repo_root}/.github/workflows/build.yml" "${repo_root}/build_files/build.d/15-signature-policy.sh" "${repo_root}/scripts/install-signature-policy.sh" "${repo_root}/system_files/usr/lib/bootc/install/50-signature-policy.toml" <<'PY'
+import base64
 import json
 import sys
 import tempfile
@@ -109,6 +110,16 @@ for installer_path, required in (
         assert line in lines, (installer_path.name, line)
 key = public_key_path.read_text(encoding="utf-8")
 assert key.startswith("-----BEGIN PUBLIC KEY-----") and key.rstrip().endswith("-----END PUBLIC KEY-----")
+# A damaged key keeps its header and footer but verifies nothing, so every signed
+# pull would be refused. cosign keys are ECDSA P-256: check the encoded point is
+# on the curve. This does not pin which key is used.
+der = base64.b64decode("".join(line for line in key.splitlines() if not line.startswith("-----")), validate=True)
+spki_p256 = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d03010703420004")
+assert der.startswith(spki_p256) and len(der) == len(spki_p256) + 64
+x, y = int.from_bytes(der[-64:-32], "big"), int.from_bytes(der[-32:], "big")
+p = 2**256 - 2**224 + 2**192 + 2**96 - 1
+b = 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B
+assert (y * y - (x * x * x - 3 * x + b)) % p == 0
 workflow = workflow_path.read_text(encoding="utf-8")
 refresh = (workflow_path.parent / "base-refresh.yml").read_text(encoding="utf-8")
 # build.yml is pull-request verification only since the :latest-kernel release

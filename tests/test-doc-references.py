@@ -9,7 +9,8 @@ Checked:
   * relative Markdown links and images, and HTML src/href/srcset;
   * in inline code and fenced blocks, paths that start with a tracked top-level
     directory (tests/, docs/, system_files/, ...); a glob must match something;
-  * bare test-*.sh / test-*.py names, which must be some tracked file's name.
+  * bare test-*.sh / test-*.py and *.yml / *.yaml names (workflows are mostly
+    named that way), which must be some tracked file's name.
 
 Not checked: #anchors, URLs, other bare file names (the docs name units and
 runtime files that live in the base image, and abbreviate script names),
@@ -44,6 +45,14 @@ ALLOWED = {
     ('docs/downstream-change-tracking.md', 'ci/base-bump.sh'): 'removed bump automation; the doc says so',
     ('docs/RUNBOOK.md', 'docs/superpowers/specs/2026-10-26-vigie-endpoint-events.md'):
         'file in the Snitchwatch repository',
+    **{(doc, name): RETIRED_R13 for doc in (
+        'docs/CODEMAPS/ci-cd.md', 'docs/CODEMAPS/image-build.md', 'docs/release-playbook.md',
+    ) for name in ('r13-candidate.yml', 'release.yml')},
+    ('CLAUDE.md', 'release.yml'): RETIRED_R13,
+    ('docs/prp/cloison-kvm-compartments.md', 'release.yml'): RETIRED_R13,
+    ('docs/prp/cloison-kvm-compartments.md', 'build-cloison.yml'): CLOISON,
+    ('.agent_native/agent_roadmap.md', 'base-bump.yml'): 'removed bump automation; the doc says so',
+    ('docs/downstream-change-tracking.md', 'base-bump.yml'): 'removed bump automation; the doc says so',
     **{('docs/prp/cloison-kvm-compartments.md', path): CLOISON for path in (
         '.github/workflows/guest-templates.yml',
         'docs/CODEMAPS/cloison.md',
@@ -130,7 +139,7 @@ def scan(root):
                 continue
             if '/' in token and token.split('/')[0] in tops:
                 ok = found(token.rstrip('/'))
-            elif re.fullmatch(r'test-[\w.*-]+\.(sh|py)', token):
+            elif re.fullmatch(r'test-[\w.*-]+\.(sh|py)|[\w.-]+\.ya?ml', token):
                 ok = any(fnmatch.fnmatchcase(name, token) for name in basenames)
             else:
                 continue
@@ -191,6 +200,7 @@ class PlantedReferences(unittest.TestCase):
             ('```sh\nbash scripts/no-such.sh\n```', 'scripts/no-such.sh'),
             ('See `build_files/no-such.d/*.sh`.', 'build_files/no-such.d/*.sh'),
             ('See `test-no-such.sh`.', 'test-no-such.sh'),
+            ('See `no-such.yml`.', 'no-such.yml'),
         ]
         original = (self.copy / 'README.md').read_bytes()
         for text, reference in cases:

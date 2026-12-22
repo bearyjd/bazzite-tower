@@ -12,6 +12,8 @@
 # Python test framework to declare/install, matching the pattern of
 # tests/smoke.sh and tests/boot-check.sh.
 set -uo pipefail
+# keep fixture reports out of the CI step outputs
+unset GITHUB_OUTPUT
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 script="${here}/../ci/base-diff.py"

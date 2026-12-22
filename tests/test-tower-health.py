@@ -12,6 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 HEALTH = ROOT / "system_files/usr/libexec/bazzite-tower-health"
 REPAIR = ROOT / "system_files/usr/libexec/bazzite-tower-boot-log-label"
+RECIPES = ROOT / "system_files/usr/share/ublue-os/just/60-custom.just"
 
 MOCK = r'''#!/usr/bin/python3
 import json, os, pathlib, sys
@@ -26,6 +27,12 @@ if name == "rpm-ostree":
             print("Permission denied", file=sys.stderr); sys.exit(1)
         if mode == "invalid":
             print("{}"); sys.exit()
+        if mode == "two-booted":
+            print(json.dumps({"deployments": [{"booted": True, "version": "one"}, {"booted": True, "version": "two"}]})); sys.exit()
+        if mode == "none-booted":
+            print(json.dumps({"deployments": [{"booted": False, "version": "idle"}]})); sys.exit()
+        if mode == "dirty":
+            print(json.dumps({"deployments": [{"booted": True, "version": "v\x1b[2J" + "z" * 1000}]})); sys.exit()
         if mode == "huge":
             sys.stdout.write("x" * 2200000); sys.exit()
         print(json.dumps({"deployments": [
@@ -37,6 +44,8 @@ if name == "rpm-ostree":
     else: print("rpm-ostree fixture")
 elif name == "systemctl":
     if args[0] == "--user":
+        if os.environ.get("USER_MGR") == "hang":
+            import time; time.sleep(15)
         if os.environ.get("USER_MGR") == "down":
             print("Failed to connect to bus: No medium found", file=sys.stderr); sys.exit(1)
         units = json.loads(os.environ.get("USER_UNITS", "[]"))
@@ -50,14 +59,14 @@ elif name == "systemctl":
                 if u[0] not in wanted: continue
                 # Real shape: blank-line separated Id/ActiveState/SubState/NRestarts blocks;
                 # NRestarts is absent (None) on older systemd. The extra lines were never requested.
-                lines = ["Id=" + u[0], "ActiveState=" + u[1], "SubState=" + u[2]]
+                lines = ["Id=" + os.environ.get("REPORTED_ID", u[0]), "ActiveState=" + u[1], "SubState=" + u[2]]
                 if u[3] is not None: lines.append("NRestarts=" + str(u[3]))
                 lines += ["Environment=LEAK_ENV_MARKER=1", "ExecStart=/leak/exec-marker --secret"]
                 print("\n".join(lines))
                 print()
         sys.exit(0)
-    if args[0] == "is-enabled": print("disabled"); sys.exit(1)
-    if args[0] == "is-active": print("inactive"); sys.exit(3)
+    if args[0] == "is-enabled": print(os.environ.get("UNIT_ENABLED", "disabled")); sys.exit(1)
+    if args[0] == "is-active": print(os.environ.get("UNIT_ACTIVE", "inactive")); sys.exit(3)
     if args[0] == "--failed": print("broken.service loaded failed failed Fixture")
     if args[0] == "show": print("ActiveState=inactive\nResult=success\nExecMainStatus=0")
 elif name == "journalctl":
@@ -80,7 +89,11 @@ elif name == "matchpathcon": print("system_u:object_r:plymouthd_var_log_t:s0")
 elif name == "ras-mc-ctl": print("Corrected error fixture")
 elif name == "mokutil": print("SecureBoot enabled")
 elif name == "uname":
-    if os.environ.get("BUFFERED_EXCESS"):
+    if os.environ.get("UNAME_SLEEP"):
+        import time; time.sleep(15)
+    if "UNAME_OUT" in os.environ:
+        sys.stdout.write(os.environ["UNAME_OUT"]); sys.exit(int(os.environ.get("UNAME_RC", "0")))
+    elif os.environ.get("BUFFERED_EXCESS"):
         os.write(1, b"x" * 12290)
     elif os.environ.get("LONG_LINE"):
         print("y" * 241)
@@ -88,7 +101,9 @@ elif name == "uname":
 elif name == "stat":
     path = pathlib.Path(args[-1])
     print(os.environ.get("MOCK_UID", "0") + ":" + str(path.stat().st_nlink))
-elif name == "id": print(os.environ.get("MOCK_USER", "alice") if "-nu" in args else os.environ.get("MOCK_ID", "1000"))
+elif name == "id":
+    if os.environ.get("MOCK_ID") == "unreadable": sys.exit(1)
+    print(os.environ.get("MOCK_USER", "alice") if "-nu" in args else os.environ.get("MOCK_ID", "1000"))
 elif name == "selinuxenabled": sys.exit(int(os.environ.get("SELINUX_RC", "0")))
 elif name == "restorecon": pass
 else: raise SystemExit("unexpected command: " + name)
@@ -409,6 +424,118 @@ class Diagnostics(unittest.TestCase):
                 section = self.user_section([["a.service", "failed", "failed", 0]], uid="0", SUDO_USER=bad)
                 self.assertIn("UNKNOWN (no invoking non-root user", section)
                 self.assertEqual(self.user_calls(), [])
+
+    def kernel_probe(self, **env):
+        """The body of one generic probe, fed by the uname stub."""
+        self.env.update(env)
+        return self.health().split("  Running kernel:\n", 1)[1].split("  Loaded NVIDIA", 1)[0]
+
+    def test_every_denial_phrase_is_unknown_even_with_status_zero(self):
+        for phrase in ("Permission denied", "permission denied", "Access denied", "Operation not permitted",
+                       "You are not seeing messages", "No journal files were found"):
+            with self.subTest(phrase=phrase):
+                section = self.kernel_probe(UNAME_OUT=phrase + "\n")
+                self.assertIn("UNKNOWN (probe failed, denied, timed out or truncated; status=0)", section)
+
+    def test_a_failed_probe_is_unknown_whatever_it_printed(self):
+        section = self.kernel_probe(UNAME_OUT="plausible\n", UNAME_RC="3")
+        self.assertIn("UNKNOWN (probe failed, denied, timed out or truncated; status=3)", section)
+
+    def test_a_hung_probe_is_cut_off(self):
+        self.assertIn("status=124", self.kernel_probe(UNAME_SLEEP="1"))
+
+    def test_an_empty_probe_says_so(self):
+        self.assertIn("no entries returned (successful query)", self.kernel_probe(UNAME_OUT=""))
+
+    def test_probe_output_is_stripped_of_control_characters(self):
+        section = self.kernel_probe(UNAME_OUT="a\x1b[31mred\x07\x7f\n")
+        self.assertIn("a[31mred", section)
+        for char in ("\x1b", "\x07", "\x7f"):
+            self.assertNotIn(char, section)
+
+    def test_probe_output_stops_at_twenty_lines(self):
+        section = self.kernel_probe(UNAME_OUT="".join("row%02d\n" % i for i in range(40)))
+        self.assertIn("row19", section)
+        self.assertNotIn("row20", section)
+        self.assertIn("[display truncated]", section)
+
+    def test_unrecognized_unit_states_are_unknown(self):
+        self.env.update(UNIT_ENABLED="Failed to connect to bus", UNIT_ACTIVE="maintenance?")
+        line = next(l for l in self.health().splitlines() if l.startswith("  docker.socket "))
+        self.assertEqual(line.split(), ["docker.socket", "enabled=UNKNOWN", "active=UNKNOWN"])
+
+    def test_two_booted_deployments_are_not_guessed_between(self):
+        self.env["IDENTITY"] = "two-booted"
+        output = self.health()
+        self.assertIn("UNKNOWN (unrecognized rpm-ostree status)", output)
+        self.assertNotIn("version=one", output)
+
+    def test_no_booted_deployment_is_unknown_not_none(self):
+        self.env["IDENTITY"] = "none-booted"
+        output = self.health()
+        self.assertIn("booted: UNKNOWN (not reported)", output)
+        self.assertIn("staged: none reported", output)
+
+    def test_identity_fields_are_printable_and_bounded(self):
+        self.env["IDENTITY"] = "dirty"
+        output = self.health()
+        self.assertIn("version=v[2J", output)
+        self.assertNotIn("\x1b", output)
+        self.assertNotIn("z" * 401, output)
+
+    def test_ebpf_result_line_is_sanitised_and_bounded(self):
+        output = self.health_with_ebpf_check("print('RESULT: FAIL: \\x1b[31m' + 'q' * 500)\n", "0")
+        line = next(l for l in output.splitlines() if "RESULT:" in l)
+        self.assertNotIn("\x1b", output)
+        self.assertEqual(len(line), 4 + 240)
+
+    def test_an_unrecognized_marker_does_not_hide_the_ebpf_check(self):
+        output = self.health_with_marker("something-else\n", "1000")
+        self.assertIn("UNKNOWN (needs root; run", output)
+        self.assertNotIn("N/A (OpenSnitch", output)
+
+    def test_an_unreadable_uid_is_not_root(self):
+        self.env["MOCK_ID"] = "unreadable"
+        output = self.health("--diagnostics")
+        self.assertIn(self.NOTICE, output)
+        self.assertNotIn(["ras-mc-ctl", "--summary"], self.calls())
+
+    def test_extra_arguments_are_refused(self):
+        result = subprocess.run(["/bin/bash", str(HEALTH), "--diagnostics", "extra"], env=self.env,
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(self.calls(), [])
+
+    def test_unit_ids_are_sanitised(self):
+        section = self.user_section([["a.service", "failed", "failed", 0]], REPORTED_ID="a\x1b]0;x\x07.service")
+        self.assertIn("PROBLEM a??0?x?.service:", section)
+        self.assertNotIn("\x1b", section)
+
+    def test_user_manager_hang_is_reported_as_a_timeout(self):
+        self.assertIn("UNKNOWN (user manager timed out)", self.user_section([], USER_MGR="hang"))
+
+    def test_labels_are_read_without_listing_contents(self):
+        self.health()
+        self.assertIn(["ls", "-Zd", "--", "/var/log/boot.log"], self.calls())
+        self.assertEqual([c[1] for c in self.calls() if c[0] == "ls"], ["-Zd"])
+
+    def test_local_configuration_path_is_unknown_when_the_parent_is_missing(self):
+        parent = self.base / "etc"
+        script = self.base / "health-path"
+        script.write_text(HEALTH.read_text().replace("path=/etc/systemd/system/logrotate.service.d",
+                                                     "path=" + str(parent / "logrotate.service.d")))
+        def run():
+            return subprocess.run(["/bin/bash", str(script)], env=self.env, capture_output=True, text=True, timeout=20).stdout
+        self.assertIn("Local configuration path UNKNOWN (parent inaccessible/missing)", run())
+        parent.mkdir()
+        self.assertIn("Local configuration path absent", run())
+        (parent / "logrotate.service.d").mkdir()
+        self.assertIn("Local configuration path present", run())
+
+    def test_the_recipe_quotes_the_mode_it_passes_on(self):
+        lines = [line.strip() for line in RECIPES.read_text().splitlines()
+                 if "/usr/libexec/bazzite-tower-health" in line]
+        self.assertEqual(lines, ["@/usr/libexec/bazzite-tower-health {{ quote(mode) }}"])
 
     def repair(self):
         # Rewrite fixed absolute paths in a throwaway COPY. Production helper has

@@ -554,6 +554,7 @@ getent() { return 2; }
             argv = run.call_args.args[0]
             self.assertEqual(argv[-2:], ['--', profile])
             script = fixture + argv[-3]
+            flags = argv[argv.index('fixture-image') + 1:-3]
             for state, status, path, success in [
                 ('enabled', 0, '', True),
                 ('enabled', 1, '', False),
@@ -563,7 +564,7 @@ getent() { return 2; }
             ]:
                 env = {**os.environ, 'FIREWALLD_STATE': state, 'FIREWALLD_STATUS': str(status), 'SNITCH_PATH': path}
                 with self.subTest(profile=profile, state=state, status=status, path=path):
-                    result = subprocess.run(['bash', '-eu', '-c', script, '--', profile], env=env, capture_output=True)
+                    result = subprocess.run(['bash', *flags, script, '--', profile], env=env, capture_output=True)
                     self.assertEqual(result.returncode == 0, success, result.stderr.decode())
 
     def test_partial_alias_failure_has_recovery_summary(self):
@@ -692,6 +693,262 @@ getent() { return 2; }
             self.assertNotIn('stable latest', text)
             attest = next(s for s in steps if s.get('name') == 'Publish GitHub build provenance for exact image digest')
             self.assertEqual(attest['with']['subject-name'], r.DEST)
+
+
+class RefreshRefusals(unittest.TestCase):
+    """Each refusal alone, asserted by message so that a later guard cannot stand in for a removed one."""
+    setUp = RefreshTests.setUp
+    native_manifests = RefreshTests.native_manifests
+    merged_policy = RefreshTests.merged_policy
+    installed_files = RefreshTests.installed_files
+    extract_fixture = RefreshTests.extract_fixture
+    valid = RefreshTests.valid
+
+    def installed(self):
+        return json.loads((self.data / 'installed.json').read_bytes())
+
+    def reseal(self, installed=None):
+        """Make provenance agree with a tampered artifact, leaving only the guard under test to refuse it."""
+        if installed is not None:
+            write(self.data / 'installed.json', installed)
+        proof = copy.deepcopy(self.proof)
+        proof['installedSha256'] = r.pub.file_sha(self.data / 'installed.json')
+        proof['sbomSha256'] = r.pub.file_sha(self.data / 'sbom.json')
+        write(self.data / 'build-provenance.json', proof)
+
+    def test_host_trust_policy_rejects_everything_but_the_signed_destination(self):
+        out = Path(self.tmp.name) / 'trust'
+        r.trust(self.root, out)
+        rule = {'type': 'sigstoreSigned', 'keyPath': str(out / 'cosign.pub'), 'signedIdentity': {'type': 'matchRepository'}}
+        self.assertEqual(json.loads((out / 'policy.json').read_bytes()),
+                         {'default': [{'type': 'reject'}], 'transports': {'docker': {r.DEST: [rule]}}})
+        self.assertEqual((out / 'cosign.pub').read_bytes(), (self.root / 'cosign.pub').read_bytes())
+        self.assertEqual((out / 'registries.d/bazzite-tower.yaml').read_bytes(), (self.root / r.TRUST['bazzite-tower.yaml']).read_bytes())
+        path = self.root / r.TRUST['policy.json']; original = json.loads(path.read_bytes())
+        for number, mutate in enumerate([lambda p: p.update(default=[{'type': 'insecureAcceptAnything'}]),
+                                         lambda p: p['transports']['docker'].update({r.DEST: [{'type': 'insecureAcceptAnything'}]})]):
+            value = copy.deepcopy(original); mutate(value); write(path, value)
+            with self.subTest(number=number), self.assertRaisesRegex(ValueError, 'host trust policy mismatch'):
+                r.trust(self.root, Path(self.tmp.name) / ('refused-%d' % number))
+
+    def test_artifact_guards_refuse_tampering_that_provenance_agrees_with(self):
+        original = self.installed()
+        def active(value):
+            current = json.loads(value['activePolicy']); current['default'] = [{'type': 'insecureAcceptAnything'}]
+            value['activePolicy'] = json.dumps(current); value['activePolicySha256'] = r.pub.sha(value['activePolicy'].encode())
+        for message, mutate in [
+                ('installed profile/trust mismatch', lambda v: v['trust'].update({'cosign.pub': '0' * 64})),
+                ('active installed policy hash mismatch', lambda v: v.update(activePolicySha256='0' * 64)),
+                ('active policy global default substitution', active),
+                ('installed native source substitution', lambda v: v['bridge'].update(profile='legacy')),
+                ('installed native source substitution', lambda v: v['daemon'].update(source={**v['daemon']['source'], 'commit': '0' * 40})),
+                ('installed native binary path substitution', lambda v: v['bridge']['binary'].update(path='/usr/local/bin/other')),
+                ('invalid hash', lambda v: v['daemon']['binary'].update(sha256='none')),
+                ('installed daemon patch substitution', lambda v: v['daemon']['patch'].update(sha256='0' * 64))]:
+            value = copy.deepcopy(original); mutate(value); self.reseal(value)
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                self.valid()
+        self.reseal(original); self.valid()
+        sbom = json.loads((self.data / 'sbom.json').read_bytes()); sbom['packages'][0]['versionInfo'] = '0:99.0.0-fake.x86_64'
+        write(self.data / 'sbom.json', sbom); self.reseal()
+        with self.assertRaisesRegex(ValueError, 'RPM/SPDX substitution'):
+            self.valid()
+
+    def test_artifact_member_that_is_a_symlink_or_oversized_is_refused_as_unsafe(self):
+        path = self.data / 'rpms.tsv'; outside = Path(self.tmp.name) / 'outside.tsv'
+        path.rename(outside); path.symlink_to(outside)
+        with self.assertRaisesRegex(ValueError, 'unsafe/oversized artifact'):
+            self.valid()
+        path.unlink(); outside.rename(path)
+        with (self.data / 'installed.json').open('r+b') as stream:
+            stream.truncate(16 * 1024 ** 2 + 1)
+        with self.assertRaisesRegex(ValueError, 'unsafe/oversized artifact'):
+            self.valid()
+
+    def test_candidate_execution_must_reproduce_identity_profile_and_inventory(self):
+        records = r.rpm.parse_inventory(self.data / 'rpms.tsv'); installed = self.installed()
+        digest = self.proof['image']['manifestDigest']
+        for message, loaded, extracted, queried in [
+                ('loaded image identity mismatch', 'sha256:' + '0' * 64, installed, records),
+                ('actual installed profile/trust/native source mismatch', digest, {**installed, 'profile': 'none'}, records),
+                ('actual installed RPM inventory mismatch', digest, installed, [])]:
+            with self.subTest(message=message), patch.object(r.subprocess, 'run'), patch.object(r, 'command', return_value=loaded), \
+                    patch.object(r, 'installed_profile', return_value=extracted), patch.object(r, 'actual_inventory', return_value=queried), \
+                    self.assertRaisesRegex(ValueError, message):
+                r.validate(self.root, self.data, 'system', self.base, self.version, execute=True)
+
+    def test_installed_native_binary_must_match_its_manifest(self):
+        originals = self.installed_files()
+        for binary in ('/usr/bin/snitchwatch-bridge-cli', '/usr/bin/opensnitchd'):
+            files = dict(originals); files[binary] = originals[binary] + b' changed'
+            with self.subTest(binary=binary), self.assertRaisesRegex(ValueError, 'installed native binary/manifest mismatch'):
+                self.extract_fixture(files)
+
+    def test_each_policy_field_is_refused_by_its_own_check(self):
+        for message, mutate in [
+                ('invalid refresh policy schema', lambda p: p.update(schemaVersion=2)),
+                ('policy destination/upstream substitution', lambda p: p.update(upstream='ghcr.io/attacker/base')),
+                ('policy destination/upstream substitution', lambda p: p.update(upstreamTag='testing')),
+                ('invalid native source policy', lambda p: p['nativeSource'].pop('submoduleCommit')),
+                ('invalid native source policy', lambda p: p['daemonSource'].update(extra='a' * 40)),
+                ('invalid hash', lambda p: p['nativeSource'].update(commit='HEAD')),
+                ('invalid hash', lambda p: p['daemonSource'].update(tree='HEAD')),
+                ('invalid hash', lambda p: p.update(daemonPatchSha256='none')),
+                ('invalid Bazzite version', lambda p: p.update(minimumBaseVersion='latest')),
+                ('invalid/unreviewed kernel version', lambda p: p.update(minimumKernel='7.2')),
+                ('invalid source timestamp', lambda p: p.update(sourceCreated='2026-10-24T01:20:24+00:00'))]:
+            value = copy.deepcopy(self.policy); mutate(value); write(self.path, value)
+            with self.subTest(message=message, value=value), self.assertRaisesRegex(ValueError, message):
+                r.policy(self.root)
+
+    def test_accepted_source_trust_files_must_equal_the_control_copies(self):
+        outputs = [self.policy['sourceCommit'], self.policy['sourceTree'], '', self.policy['sourceCreated']]
+        for name in r.TRUST.values():
+            path = self.accepted / name; original = path.read_bytes(); path.write_bytes(original + b'\n')
+            with self.subTest(path=name), patch.object(r, 'command', side_effect=list(outputs)), \
+                    self.assertRaisesRegex(ValueError, 'accepted source trust policy/key differs from control'):
+                r.source(self.root, self.accepted)
+            path.write_bytes(original)
+
+    def test_evidence_and_revalidation_refuse_each_substitution(self):
+        rest = (self.proof['image'], self.proof['sbomSha256'], self.proof['kernel'])
+        with self.assertRaisesRegex(ValueError, 'wrong profile'):
+            r.evidence(self.policy, 'legacy', self.base, self.version, *rest)
+        with self.assertRaisesRegex(ValueError, 'mutable/wrong upstream base'):
+            r.evidence(self.policy, 'system', self.policy['upstream'] + ':stable', self.version, *rest)
+        for digest in ['z' * 64, 'b' * 63, 'b' * 64 + '\n', 'B' * 64]:
+            with self.subTest(digest=digest), self.assertRaises(ValueError):
+                r.immutable_base(self.policy['upstream'] + '@sha256:' + digest, self.policy)
+        proof, hashes = self.valid()
+        with patch.dict(os.environ, {'VALIDATED_HASHES': json.dumps(hashes), 'VALIDATED_DIGEST': 'sha256:' + '0' * 64}), \
+                self.assertRaisesRegex(ValueError, 'validated digest changed'):
+            r.revalidate(self.root, self.data, 'system', self.base, self.version)
+
+    def test_resolve_refuses_an_upstream_version_below_the_floor(self):
+        info = {'Digest': 'sha256:' + 'c' * 64, 'Labels': {'org.opencontainers.image.version': '10.20200101'}}
+        out = Path(self.tmp.name) / 'out'
+        with patch.dict(os.environ, {'GITHUB_OUTPUT': str(out)}), patch.object(r, 'command', return_value=json.dumps(info)), \
+                patch.object(sys, 'argv', ['base-refresh.py', 'resolve', '--control', str(self.root)]), \
+                self.assertRaisesRegex(ValueError, 'upstream Bazzite downgrade'):
+            r.main()
+        self.assertFalse(out.exists())
+
+    def test_collect_refuses_an_existing_artifact_directory(self):
+        with patch.object(r, 'installed_profile') as build, self.assertRaisesRegex(ValueError, 'new artifact directory required'):
+            r.collect(self.root, self.data, 'system', self.base, self.version)
+        build.assert_not_called()
+
+    def test_refresh_actions_check_the_workflow_context_first(self):
+        out = Path(self.tmp.name) / 'trust'
+        with patch.dict(os.environ, {'GITHUB_REF': 'refs/heads/feature'}), \
+                patch.object(sys, 'argv', ['base-refresh.py', 'trust', '--control', str(self.root), '--data', str(out)]), \
+                self.assertRaisesRegex(ValueError, 'main-only refresh'):
+            r.main()
+        self.assertFalse(out.exists())
+
+    def test_active_policy_needs_a_rejecting_default_and_the_exact_rule_even_when_control_agrees(self):
+        path = self.root / r.TRUST['policy.json']; original = json.loads(path.read_bytes())
+        for message, mutate in [
+                ('active policy global default substitution', lambda p: p.update(default=[{'type': 'insecureAcceptAnything'}])),
+                ('active policy repository identity substitution', lambda p: p['transports']['docker'].update({r.DEST: [{'type': 'insecureAcceptAnything'}]}))]:
+            value = copy.deepcopy(original); mutate(value); write(path, value)
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                r.active_policy(self.root, r.pub.canonical(value))
+
+    def firewall_script(self, profile):
+        with patch.object(r.subprocess, 'run') as run:
+            r.check_image_firewall('fixture-image', profile)
+        argv = run.call_args.args[0]
+        # the shell options the real call passes, so dropping -e is caught
+        return argv[argv.index('fixture-image') + 1:-3], argv[-3]
+
+    def test_image_without_a_firewall_daemon_holds_no_leftovers_or_accounts(self):
+        stubs = """
+systemctl() { echo enabled; }
+getent() { [[ " $ACCOUNTS " == *" $1:$2 "* ]] && { echo "$2:x:1:"; return 0; }; return 2; }
+find() {
+    local arg args=()
+    for arg in "$@"; do
+        case "$arg" in /usr|/etc|/usr/*|/etc/*) args+=("$ROOT$arg") ;; *) args+=("$arg") ;; esac
+    done
+    command find "${args[@]}"
+}
+"""
+        for number, (leftover, accounts, clean) in enumerate([
+                (None, '', True),
+                ('usr/share/bazzite-tower/snitchwatch-bridge-profile', '', True),
+                ('usr/bin/opensnitchd', '', False),
+                ('etc/opensnitchd/default-config.json', '', False),
+                ('usr/bin/snitchwatch-bridge-cli', '', False),
+                ('etc/snitchwatch.conf', '', False),
+                (None, 'passwd:snitchwatch', False),
+                (None, 'group:snitchwatch-ui', False)]):
+            root = Path(self.tmp.name) / ('root-%d' % number)
+            (root / 'usr').mkdir(parents=True); (root / 'etc').mkdir()
+            if leftover:
+                (root / leftover).parent.mkdir(parents=True, exist_ok=True); (root / leftover).write_text('x')
+            for profile in ('none', 'system'):
+                flags, script = self.firewall_script(profile)
+                result = subprocess.run(['bash', *flags, stubs + script, '--', profile],
+                                        env={**os.environ, 'ROOT': str(root), 'ACCOUNTS': accounts}, capture_output=True, text=True)
+                with self.subTest(profile=profile, leftover=leftover, accounts=accounts):
+                    self.assertEqual(result.returncode == 0, clean or profile == 'system', result.stderr)
+
+    def test_inventory_query_is_isolated_and_needs_exactly_one_kernel(self):
+        def query(argv, **kwargs):
+            kwargs['stdout'].write((self.data / 'rpms.tsv').read_text())
+        with patch.object(r.subprocess, 'run', side_effect=query) as run:
+            r.actual_inventory('fixture-image', Path(self.tmp.name) / 'queried.tsv')
+        for option in ('--network=none', '--read-only'):
+            self.assertIn(option, run.call_args.args[0])
+        self.assertTrue(run.call_args.kwargs['check'])
+        records = r.rpm.parse_inventory(self.data / 'rpms.tsv')
+        for count, value in ((0, []), (2, records * 2)):
+            with self.subTest(count=count), self.assertRaisesRegex(ValueError, 'one installed x86_64 kernel required'):
+                r.inventory_kernel(value)
+
+    def test_attestations_need_both_statements_bound_by_type_predicate_and_digest(self):
+        verified = Path(self.tmp.name) / 'verified'; verified.mkdir()
+        digest = self.proof['image']['manifestDigest']
+        files = {'sbom': ('https://spdx.dev/Document', json.loads((self.data / 'sbom.json').read_bytes())),
+                 'provenance': (r.PREDICATE, self.proof)}
+        def publish(name, kind, predicate, value=digest[7:]):
+            statement = {'predicateType': kind, 'predicate': predicate, 'subject': [{'name': r.DEST, 'digest': {'sha256': value}}]}
+            write(verified / (name + '.json'), {'payload': base64.b64encode(r.pub.canonical(statement)).decode()})
+        for name, (kind, predicate) in files.items():
+            publish(name, kind, predicate)
+        r.attestations(self.data, verified, digest)
+        for name, (kind, predicate) in files.items():
+            for label, wrong in [('predicate', (kind, {'other': True})), ('type', ('https://example.com/other', predicate)),
+                                 ('digest', (kind, predicate, 'f' * 64))]:
+                publish(name, *wrong)
+                with self.subTest(name=name, wrong=label), self.assertRaisesRegex(ValueError, 'signed predicate/subject substitution: ' + name):
+                    r.attestations(self.data, verified, digest)
+                publish(name, kind, predicate)
+
+    def test_baseline_of_another_kind_is_refused_and_queried_by_type_and_key(self):
+        with self.assertRaisesRegex(ValueError, 'previous refresh provenance identity mismatch'):
+            r.monotonic(self.policy, self.proof, {**self.proof, 'kind': 'release'})
+        digest = 'sha256:' + r.pub.sha(b'manifest')
+        statement = {'predicateType': r.PREDICATE, 'predicate': self.proof, 'subject': [{'name': r.DEST, 'digest': {'sha256': digest[7:]}}]}
+        envelope = {'payload': base64.b64encode(r.pub.canonical(statement)).decode()}
+        with patch.object(r.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, b'manifest', b'')), \
+                patch.object(r.subprocess, 'check_output', return_value=r.pub.canonical(envelope)) as verify:
+            r.baseline(self.root, self.data, 'system', self.root)
+        self.assertEqual(verify.call_args.args[0], ['timeout', '180', 'cosign', 'verify-attestation', '--new-bundle-format',
+                         '--key', str(self.root / 'cosign.pub'), '--type', r.PREDICATE, r.DEST + '@' + digest])
+
+    def test_gh_sees_none_of_the_other_secrets_in_the_environment(self):
+        calls = []
+        def run(argv, **kwargs):
+            calls.append(kwargs['env'])
+            return subprocess.CompletedProcess(argv, 1, '', 'no attestations')
+        env = {'GH_TOKEN': 'ghs_' + 'T' * 36, 'PATH': '/usr/bin', 'COSIGN_PRIVATE_KEY': 'fixture', 'SIGNING_SECRET': 'fixture',
+               'GH_ENTERPRISE_TOKEN': 'fixture', 'GITHUB_TOKEN': 'fixture', 'AWS_SECRET_ACCESS_KEY': 'fixture'}
+        r.upstream_check('ghcr.io/ublue-os/bazzite-nvidia-open@sha256:' + 'c' * 64, run=run, env=env)
+        # An allow list, not a deny list: nothing else may reach gh, whatever it is called.
+        self.assertEqual(calls[0], {'PATH': '/usr/bin', 'GH_TOKEN': env['GH_TOKEN'], 'GH_HOST': 'github.com',
+                                    'GH_PROMPT_DISABLED': '1', 'GH_NO_UPDATE_NOTIFIER': '1', 'NO_COLOR': '1'})
 
 
 class PolicySourceIdentity(unittest.TestCase):

@@ -58,6 +58,8 @@ elif name == "journalctl":
             print("Failed to open journal", file=sys.stderr); sys.exit(1)
         elif mode == "unrelated":
             print("something else entirely")
+        elif mode == "text":
+            print(os.environ["FINALIZE_TEXT"]); sys.exit(int(os.environ.get("FINALIZE_RC", "0")))
     else:
         print("mce: [Hardware Error]: Corrected cache error")
 elif name == "skopeo":
@@ -168,6 +170,30 @@ class UpdatePipeline(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][1:3], ["-b", "-1"])
         self.assertIn("-n", calls[0])
+
+    SUCCESS = "ostree-finalize-staged.service: Deactivated successfully."
+
+    def finalize(self, text, **env):
+        return self.run_health(FINALIZE="text", FINALIZE_TEXT=text, **env)["Last finalize"]
+
+    def test_each_failure_message_warns_even_beside_a_success_line(self):
+        for message in ("Failed to set up mount namespacing: /etc", "Failed at step EXEC spawning",
+                        "Failed with result 'signal'.", "status=226/NAMESPACE",
+                        "/usr/bin/ostree: No such file or directory", "failed with result 'timeout'."):
+            value = self.finalize(message + "\n" + self.SUCCESS)
+            self.assertTrue(value.startswith("WARN"), message + ": " + value)
+
+    def test_partial_journal_evidence_is_unknown_even_with_a_success_line(self):
+        for message in ("Permission denied", "Access denied", "Hint: You are currently not seeing messages",
+                        "No journal files were found."):
+            value = self.finalize(message + "\n" + self.SUCCESS)
+            self.assertTrue(value.startswith("UNKNOWN"), message + ": " + value)
+        value = self.finalize(self.SUCCESS, FINALIZE_RC="1")
+        self.assertTrue(value.startswith("UNKNOWN"), value)
+
+    def test_a_staged_marker_from_the_future_is_unknown(self):
+        self.stage(-1)
+        self.assertTrue(self.run_health()["Staged deployment"].startswith("UNKNOWN"))
 
     # Contract
     def test_default_run_never_uses_the_network_tools(self):

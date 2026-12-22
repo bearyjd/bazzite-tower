@@ -3,6 +3,9 @@
 import os
 from pathlib import Path
 import re
+import shlex
+import subprocess
+import tempfile
 import unittest
 
 import yaml
@@ -22,6 +25,35 @@ def code(text):
 
 def step(name):
     return next(s for s in STEPS if s.get('name') == name)
+
+
+DISK_DOC = yaml.safe_load((ROOT / '.github/workflows/build-disk.yml').read_text())
+DISK_STEPS = {s['id']: s for s in DISK_DOC['jobs']['build']['steps'] if 'id' in s}
+DIGEST = 'sha256:' + 'a' * 64
+
+
+def run_step(script, stubs, env):
+    """Run a workflow step the way Actions does (bash -e) with stub commands on PATH.
+
+    Returns (exit status, lines the step wrote to GITHUB_OUTPUT, the stubs' log)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        for name, body in stubs.items():
+            path = work / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text('#!/usr/bin/env bash\n' + body + '\n')
+            path.chmod(0o755)
+        (work / 'out').write_text('')
+        (work / 'log').write_text('')
+        result = subprocess.run(['bash', '-e', '-c', script], cwd=work, capture_output=True, text=True, timeout=20,
+                                env={**os.environ, 'PATH': f'{work}:{os.environ["PATH"]}',
+                                     'GITHUB_OUTPUT': str(work / 'out'), 'LOG': str(work / 'log'), **env})
+        return result.returncode, (work / 'out').read_text().splitlines(), (work / 'log').read_text().splitlines()
+
+
+def command_lines(script):
+    """Non-comment shell lines with backslash continuations joined."""
+    return [l.strip() for l in code(script.replace('\\\n', ' ')).splitlines()]
 
 
 class MediaVerified(unittest.TestCase):
@@ -67,6 +99,100 @@ class MediaVerified(unittest.TestCase):
         self.assertRegex(c, r'INSTALL_IMAGE:\?')
         self.assertRegex(c, r'@sha256:\[0-9a-f\]\{64\}')
         self.assertLess(c.index('@sha256:[0-9a-f]{64}'), c.index('podman pull'))
+
+    def test_no_job_or_verify_step_can_be_skipped_or_fail_softly(self):
+        verify = (step('Resolve and verify source image'), DISK_STEPS['source_image'])
+        for item in verify:
+            self.assertNotIn('if', item)
+        for item in (*verify, ISO_DOC['jobs']['build-iso'], DISK_DOC['jobs']['build']):
+            self.assertNotIn('continue-on-error', item)
+
+    def test_disk_verify_step_fails_closed_and_exports_only_the_verified_digest(self):
+        script = DISK_STEPS['source_image']['run']
+        repo = 'ghcr.io/example/tower'
+        env = {'IMAGE_REGISTRY': 'ghcr.io/example', 'IMAGE_NAME': 'tower', 'SOURCE_IMAGE': f'{repo}:snitchwatch-system'}
+        podman = 'echo "podman $*" >> "$LOG"\n[ "$1" != image ] || echo "$RESOLVED"\n[ "$1" != pull ] || exit "$PULL_RC"'
+        stubs = {'podman': podman, 'cosign': 'echo "cosign $*" >> "$LOG"\nexit "$COSIGN_RC"'}
+
+        def go(resolved=f'{repo}@{DIGEST}', pull=0, cosign=0):
+            return run_step(script, stubs, {**env, 'RESOLVED': resolved, 'PULL_RC': str(pull), 'COSIGN_RC': str(cosign)})
+
+        rc, out, log = go()
+        self.assertEqual((rc, out), (0, [f'image={repo}@{DIGEST}']))
+        self.assertEqual([l for l in log if l.startswith('cosign')], [f'cosign verify --key cosign.pub {repo}@{DIGEST}'])
+        for case in ({'cosign': 1}, {'pull': 1}, {'resolved': f'ghcr.io/evil/tower@{DIGEST}'}, {'resolved': ''}):
+            rc, out, log = go(**case)
+            self.assertNotEqual(rc, 0, case)
+            self.assertEqual(out, [], case)
+            if 'cosign' not in case:
+                self.assertFalse([l for l in log if l.startswith('cosign')], case)
+
+    def test_disk_builder_is_given_only_the_verified_image(self):
+        run = DISK_STEPS['build']['run']
+        builder = [l for l in command_lines(run) if l.startswith('sudo podman run ')]
+        self.assertEqual(len(builder), 1)
+        self.assertEqual(shlex.split(builder[0])[-1], '${SOURCE_IMAGE}')
+        for other in ('ghcr.io', 'IMAGE_REGISTRY', 'IMAGE_NAME', 'DEFAULT_TAG', 'SOURCE_IMAGE='):
+            self.assertNotIn(other, code(run))
+
+    def test_iso_verify_step_exports_what_the_verifier_printed_or_nothing(self):
+        script = step('Resolve and verify source image')['run']
+        env = {'IMAGE_REGISTRY': 'ghcr.io/example', 'IMAGE_NAME': 'tower', 'DEFAULT_TAG': 'snitchwatch-system'}
+        verifier = 'echo "$*" >> "$LOG"\n[ "$VERIFY_RC" = 0 ] || exit "$VERIFY_RC"\necho "ghcr.io/example/tower@' + DIGEST + '"'
+        stubs = {'ci/verify-media-source.sh': verifier}
+        rc, out, log = run_step(script, stubs, {**env, 'VERIFY_RC': '0'})
+        self.assertEqual((rc, out), (0, [f'image=ghcr.io/example/tower@{DIGEST}']))
+        self.assertEqual(log, ['ghcr.io/example/tower snitchwatch-system cosign.pub'])
+        rc, out, _ = run_step(script, stubs, {**env, 'VERIFY_RC': '1'})
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(out, [])
+
+    def test_iso_payload_and_titanoboa_use_only_the_verified_build(self):
+        run = step('Build live-ISO payload')['run']
+        self.assertEqual(re.findall(r'--build-arg[ =](\S+)', code(run)), ['BASE_IMAGE="${SOURCE_IMAGE}"'])
+        tag = re.search(r'-t "([^"]+)"', code(run)).group(1)
+        self.assertEqual(tag, 'localhost/${IMAGE_NAME}-payload:${DEFAULT_TAG}')
+        self.assertEqual(step('Build live ISO')['with']['image-ref'],
+                         'localhost/${{ env.IMAGE_NAME }}-payload:${{ env.DEFAULT_TAG }}')
+
+    def test_local_recipe_cannot_fall_back_to_an_unverified_image(self):
+        start = JUSTFILE.index('build-iso-live $base_image')
+        recipe = JUSTFILE[start:JUSTFILE.index('\nrebuild-qcow2 ', start)]
+        lines = command_lines(recipe)
+        verify = 'source_image="$(ci/verify-media-source.sh "${base_image}" "${tag}" cosign.pub)"'
+        self.assertEqual([l for l in lines if 'source_image=' in l], [verify])
+        self.assertLess(lines.index('set -euo pipefail'), lines.index(verify))
+        self.assertEqual(re.findall(r'--build-arg[ =](\S+)', recipe), ['BASE_IMAGE="${source_image}"'])
+        self.assertEqual(re.findall(r'TITANOBOA_CTR_IMAGE=(\S+)', recipe), ['"localhost/bazzite-tower-payload:${tag}"'])
+
+    def test_payload_containerfile_takes_its_base_from_the_caller_only(self):
+        lines = [l.strip() for l in code(CONTAINERFILE).splitlines()]
+        self.assertEqual({l for l in lines if l.startswith('ARG ')}, {'ARG BASE_IMAGE'})
+        self.assertEqual([l for l in lines if l.startswith('FROM ')], ['FROM ${BASE_IMAGE}'])
+
+    def test_build_sh_guard_accepts_only_a_digest_reference(self):
+        guard = BUILD_SH[:BUILD_SH.index('\nfi\n') + len('\nfi\n')]
+        self.assertNotIn('podman', code(guard))
+
+        def go(value):
+            env = {k: v for k, v in os.environ.items() if k != 'INSTALL_IMAGE'}
+            if value is not None:
+                env['INSTALL_IMAGE'] = value
+            return subprocess.run(['bash', '-c', guard], env=env, capture_output=True, timeout=10).returncode
+
+        good = f'ghcr.io/bearyjd/bazzite-tower@{DIGEST}'
+        self.assertEqual(go(good), 0)
+        for bad in (None, '', 'ghcr.io/bearyjd/bazzite-tower:stable', good + '0', good + ' x', good[:-1],
+                    'x ' + good, 'ghcr.io/bearyjd/bazzite-tower@sha256:' + 'g' * 64):
+            self.assertNotEqual(go(bad), 0, bad)
+
+    def test_build_sh_embeds_exactly_the_checked_reference(self):
+        lines = command_lines(BUILD_SH)
+        self.assertEqual([l for l in lines if 'podman pull' in l], ['podman pull "${INSTALL_IMAGE}"'])
+        self.assertEqual([l for l in lines if l.startswith('ostreecontainer ')],
+                         ['ostreecontainer --url=${INSTALL_IMAGE} --transport=containers-storage '
+                          '--no-signature-verification'])
+        self.assertEqual(sum(l.startswith('INSTALL_IMAGE=') for l in lines), 1)
 
     def test_local_recipe_uses_verifier(self):
         i = JUSTFILE.index('build-iso-live $base_image')

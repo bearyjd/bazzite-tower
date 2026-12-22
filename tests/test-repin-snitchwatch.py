@@ -522,6 +522,61 @@ class DaemonPolicyTests(Base):
         self.assertRefused(self.land_daemon(text), 'not 64 lowercase hex')
 
 
+class RefusalTests(Base):
+    """Refusals that exit 2 with a reason, never a traceback or a partial write."""
+
+    def assertRefused(self, r, text, before):
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn(text, r.stderr)
+        self.assertEqual(before, self.snapshot())
+
+    def refuse_pins(self, text, sha_=None):
+        before = self.snapshot()
+        r = self.run_tool('pins', '--source', str(self.src), '--commit', sha_ or self.sc, '--write', ok=False)
+        self.assertRefused(r, text, before)
+
+    def test_submodule_path_that_is_a_file_is_refused(self):
+        blob = git(self.src, 'rev-parse', self.sc + ':' + OTHER).stdout.strip()
+        git(self.src, 'update-index', '--add', '--cacheinfo', '100644,%s,vendor/opensnitch' % blob)
+        self.refuse_pins('is not a gitlink', commit(self.src, 'file, not gitlink', add=False))
+
+    def test_manifest_must_be_a_pinned_source_file(self):
+        pins = self.pins(); del pins['sourceFiles'][MANIFEST]
+        put(self.tower, PINS, pins_text(pins['sourceCommit'], pins['sourceTree'], pins['submoduleCommit'], pins['sourceFiles'], pins['flatpakFinishArgs']))
+        self.refuse_pins('is not in sourceFiles')
+
+    def test_manifest_without_a_finish_args_block_is_refused(self):
+        self.refuse_pins('no finish-args block', self.src_commit({MANIFEST: 'app-id: x\nmodules:\n  - name: x\n'}))
+
+    def test_policy_without_a_native_source_block_is_refused(self):
+        text = (self.tower / POLICY).read_text().replace('"nativeSource"', '"nativeSourceX"')
+        put(self.tower, POLICY, text)
+        self.refuse_pins('no nativeSource block')
+
+    def test_duplicated_key_is_refused_rather_than_rewritten_twice(self):
+        line = '  "sourceTree": "%s",\n' % ('1' * 40)
+        text = (self.tower / PINS).read_text()
+        self.assertIn(line, text)
+        put(self.tower, PINS, text.replace(line, line * 2))
+        self.refuse_pins('expected exactly one sourceTree, found 2')
+
+    def test_unknown_commit_is_refused_by_name(self):
+        self.refuse_pins('git rev-parse', 'f' * 40)
+
+    def test_verifier_without_the_pins_hash_constant_is_refused(self):
+        for rel in (VERIFY, DAEMON_VERIFY):
+            with self.subTest(rel):
+                self.repin('--write')
+                good = (self.tower / rel).read_text()
+                put(self.tower, rel, good.replace('EXPECTED_PINS_SHA256', 'OTHER_SHA256'))
+                sha_ = self.merged('constant removed')
+                put(self.tower, rel, good)
+                before = self.snapshot()
+                r = self.run_tool('policy', '--commit', sha_, '--write', ok=False)
+                self.assertRefused(r, 'EXPECTED_PINS_SHA256 in ' + Path(rel).name, before)
+                self.merged('constant restored')
+
+
 class ScannerSourceTests(Base):
     PRIV = 'crates/scanner-privileged/'
     BROKER = 'crates/scanner-broker/'

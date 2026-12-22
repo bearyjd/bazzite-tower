@@ -184,8 +184,10 @@ identity. No legacy release-install/global-user-enable script runs.
 
 Tower builds the native bridge from Snitchwatch
 `2a34dfb6ae14e8b3985b25eefa216c86bc609f12`. The bridge can report evidence
-about a rule's host executable: whether it is missing and whether it differs
-from a session baseline. It keeps monitor fallback alerts tied to their daemon
+for rules that match an exact `process.path` directly under `/usr/bin`:
+whether the host file is missing, or its metadata differs from a baseline held
+for one bridge connection. It does not compare contents, and a program that
+exists only in a container can read as missing. It keeps monitor fallback alerts tied to their daemon
 process when notification streams overlap.
 The bridge negotiates optional daemon evidence without changing the protobuf
 schema. The service keeps its clock guard without waiting for `time-sync.target`.

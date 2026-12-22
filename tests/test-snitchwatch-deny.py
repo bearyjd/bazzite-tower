@@ -328,6 +328,22 @@ class GuardedInputs(DenyBase):
         with self.assertRaisesRegex(common.Refusal, "deny backup must be"):
             self.deny.private_bytes(self.ctx, BACKUP, "deny backup")
 
+    def test_restore_does_not_publish_a_backup_that_is_not_private(self):
+        self.ok("on")
+        state = self.deny.load_state(self.ctx)
+        for owner, mode in (((1000, 1000), 0o600), (None, 0o644)):
+            with self.subTest(owner=owner, mode=mode):
+                denied = self.config_path.read_bytes()
+                if owner:
+                    self.ctx.owners[BACKUP] = owner
+                self.ctx.path(BACKUP).chmod(mode)
+                self.assertEqual(self.deny.restore_allow(self.ctx, state), "key-edit")
+                self.ctx.owners.pop(BACKUP, None)
+                self.ctx.path(BACKUP).chmod(0o600)
+                self.config_path.write_bytes(denied)
+        self.assertEqual(self.deny.restore_allow(self.ctx, state), "backup")
+        self.assertEqual(self.config_path.read_bytes(), self.original)
+
     def test_foreign_state_directory_blocks_opt_in(self):
         self.ctx.owners[STATE_DIR] = (1000, 1000)
         self.refused("on", text="state directory")

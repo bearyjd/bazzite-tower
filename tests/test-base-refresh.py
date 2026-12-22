@@ -944,10 +944,11 @@ find() {
             calls.append(kwargs['env'])
             return subprocess.CompletedProcess(argv, 1, '', 'no attestations')
         env = {'GH_TOKEN': 'ghs_' + 'T' * 36, 'PATH': '/usr/bin', 'COSIGN_PRIVATE_KEY': 'fixture', 'SIGNING_SECRET': 'fixture',
-               'GH_ENTERPRISE_TOKEN': 'fixture'}
+               'GH_ENTERPRISE_TOKEN': 'fixture', 'GITHUB_TOKEN': 'fixture', 'AWS_SECRET_ACCESS_KEY': 'fixture'}
         r.upstream_check('ghcr.io/ublue-os/bazzite-nvidia-open@sha256:' + 'c' * 64, run=run, env=env)
-        for name in ('COSIGN_PRIVATE_KEY', 'SIGNING_SECRET', 'GH_ENTERPRISE_TOKEN'):
-            self.assertNotIn(name, calls[0])
+        # An allow list, not a deny list: nothing else may reach gh, whatever it is called.
+        self.assertEqual(calls[0], {'PATH': '/usr/bin', 'GH_TOKEN': env['GH_TOKEN'], 'GH_HOST': 'github.com',
+                                    'GH_PROMPT_DISABLED': '1', 'GH_NO_UPDATE_NOTIFIER': '1', 'NO_COLOR': '1'})
 
 
 class PolicySourceIdentity(unittest.TestCase):

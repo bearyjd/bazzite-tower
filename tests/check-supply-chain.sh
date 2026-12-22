@@ -50,7 +50,8 @@ for installer_path in (image_installer_path, bootstrap_installer_path):
             source = Path(tmp) / "source.json"
             destination = Path(tmp) / "policy.json"
             source.write_text(json.dumps(policy), encoding="utf-8")
-            destination.write_text(json.dumps(existing), encoding="utf-8")
+            if existing is not None:
+                destination.write_text(json.dumps(existing), encoding="utf-8")
             argv = sys.argv
             try:
                 sys.argv = ["policy-merge", str(source), str(destination)]
@@ -77,7 +78,7 @@ for installer_path in (image_installer_path, bootstrap_installer_path):
     assert strict_fallback["transports"]["docker"][""] == [{"type": "reject"}]
     # A fresh host and a host that already trusts this repository too widely
     # must both end up with the signed rule, not keep or omit it.
-    for existing in ({}, {"transports": {"docker": {"ghcr.io/bearyjd/bazzite-tower": [{"type": "insecureAcceptAnything"}]}}}):
+    for existing in (None, {}, {"transports": {"docker": {"ghcr.io/bearyjd/bazzite-tower": [{"type": "insecureAcceptAnything"}]}}}):
         assert merge(existing)["transports"]["docker"]["ghcr.io/bearyjd/bazzite-tower"] == rules
 assert install_config_path.read_text(encoding="utf-8").strip().endswith(
     "enforce-container-sigpolicy = true"
@@ -108,6 +109,11 @@ for installer_path, required in (
     lines = installer_path.read_text(encoding="utf-8").splitlines()
     for line in required:
         assert line in lines, (installer_path.name, line)
+    assigned = [line.strip() for line in lines if line.strip().startswith("registry_source=")]
+    assert assigned == [{
+        image_installer_path: "registry_source=/usr/share/bazzite-tower/containers/registries.d/bazzite-tower.yaml",
+        bootstrap_installer_path: 'registry_source="${repo_root}/system_files/usr/share/bazzite-tower/containers/registries.d/bazzite-tower.yaml"',
+    }[installer_path]], (installer_path.name, assigned)
 key = public_key_path.read_text(encoding="utf-8")
 assert key.startswith("-----BEGIN PUBLIC KEY-----") and key.rstrip().endswith("-----END PUBLIC KEY-----")
 # A damaged key keeps its header and footer but verifies nothing, so every signed

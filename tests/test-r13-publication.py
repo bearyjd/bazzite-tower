@@ -139,6 +139,19 @@ class OciRefusals(unittest.TestCase):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 pub.image_identity(self.path)
 
+    def test_the_inventory_cap_is_exactly_ten_thousand_entries(self):
+        layout(self.path)
+        with tarfile.open(self.path) as tar:
+            base = len(tar.getnames())
+
+        def pad(total):
+            return [('blobs/sha256/%064x' % n, b'') for n in range(total - base)]
+
+        layout(self.path, extra=pad(10000)); pub.image_identity(self.path)
+        layout(self.path, extra=pad(10001))
+        with self.assertRaisesRegex(ValueError, 'oversized OCI inventory'):
+            pub.image_identity(self.path)
+
     def test_oversized_json_is_refused_before_parsing(self):
         with self.assertRaisesRegex(ValueError, 'oversized JSON'):
             pub.decode(b'"' + b'a' * (16 * 1024 * 1024) + b'"')

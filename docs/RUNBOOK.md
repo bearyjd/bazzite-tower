@@ -892,6 +892,14 @@ Use a disposable Tower VM with the system daemon and matching bridge and GUI
 builds. Record the image digest and all source revisions. These checks require
 the daemon’s negotiated evidence support. The legacy daemon lacks it.
 
+To record a machine’s state first, run `scripts/tower-acceptance.sh` from a
+checkout on the host, without sudo. It is read-only and prints the booted and
+staged image digests, source revisions, both installed-file verifiers, unit and
+socket state and the daemon-to-bridge connection. Anything it cannot read is
+`UNKNOWN`. Exit status is 0 when every check passes, 1 on any `FAIL` and 2 on
+`UNKNOWN` or `WARN`; the eBPF runtime check needs root, so a run without sudo
+does not exit 0. It only lists the checks below: they stay manual.
+
 - Trigger a refused update to a confined test list. Check
   `/var/log/opensnitchd.log` for the refusal and confirm that Blocklists and
   Daemon Health both show the aggregate warning. “Rule installed” confirms

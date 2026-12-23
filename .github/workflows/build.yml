@@ -22,7 +22,7 @@ jobs:
   source-gates:
     name: Validate source safety contracts (pull request)
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
@@ -126,7 +126,7 @@ jobs:
     name: Verify image (${{ matrix.variant }})
     needs: [verify, source-gates]
     if: always() && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions: {}
     strategy:
       matrix:
@@ -143,7 +143,7 @@ jobs:
   verify:
     name: Build and test image (${{ matrix.variant }})
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     # Pull requests receive no token capable of publishing, attesting, signing,
     # or filing issues. This job builds and exercises its own local candidate.
@@ -265,7 +265,7 @@ jobs:
   verify-latest-stable:
     name: Verify image (latest-stable)
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
 

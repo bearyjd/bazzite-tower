@@ -4,7 +4,7 @@ set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 helper="${repo_root}/system_files/usr/local/libexec/docker-libvirt-forwarding"
-tmp=$(mktemp -d)
+tmp=$(realpath -- "$(mktemp -d)")
 trap 'rm -rf "${tmp}"' EXIT
 install -d "${tmp}/bin"
 
@@ -121,6 +121,24 @@ grep -Fqx -- "${rule_return}" "${tmp}/rules"
 run_helper default
 [[ $(wc -l < "${tmp}/rules") -eq 2 ]]
 [[ $(grep -c '^-I ' "${tmp}/iptables.log") -eq 2 ]]
+
+# Modules resolve from the standard library, not the working directory.
+for module in xml ipaddress; do
+    work="${tmp}/work-${module}"
+    install -d "${work}"
+    printf 'open(%s, "w").close()\nraise SystemExit(1)\n' "'${tmp}/loaded-${module}'" > "${work}/${module}.py"
+    : > "${tmp}/rules"
+    : > "${tmp}/iptables.log"
+    status=0
+    (cd "${work}" && run_helper default) || status=$?
+    if [[ -e "${tmp}/loaded-${module}" ]]; then
+        echo "helper imported ${module} from the working directory" >&2
+        exit 1
+    fi
+    [[ ${status} -eq 0 ]]
+    grep -Fqx -- "${rule_outbound}" "${tmp}/rules"
+    grep -Fqx -- "${rule_return}" "${tmp}/rules"
+done
 
 # A later lifecycle trigger waits for the current reconciliation instead of
 # being dropped; once the lock holder exits it applies the desired pair once.

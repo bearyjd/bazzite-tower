@@ -246,6 +246,22 @@ org.kde.StatusNotifierWatcher=talk
         return subprocess.CompletedProcess(argv, code, out, err)
 
 
+class OperatorOutput(unittest.TestCase):
+    def test_refusals_are_printed_with_control_characters_escaped(self):
+        # The copied common module refuses at the first check, before any host access.
+        stub = "\n\ndef require(condition, message):\n    raise Refusal('name \\x1b[2K\\r\\x9b end')\n"
+        source = (LIBEXEC/"bazzite-tower-snitchwatch-common.py").read_text() + stub
+        for helper, args, prefix in (("readiness", [], b"NOT READY: "), ("migrate", ["check"], b"REFUSED: ")):
+            with self.subTest(helper=helper), tempfile.TemporaryDirectory() as tmp:
+                name = "bazzite-tower-snitchwatch-" + helper
+                (Path(tmp)/name).write_text((LIBEXEC/name).read_text())
+                (Path(tmp)/"bazzite-tower-snitchwatch-common.py").write_text(source)
+                result = subprocess.run([sys.executable, "-I", "-B", str(Path(tmp)/name), *args], capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, b"")
+                self.assertEqual(result.stderr, prefix + rb"name \x1b[2K\r\x9b end" + b"\n")
+
+
 class SystemBehavior(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="sw-fixture-")

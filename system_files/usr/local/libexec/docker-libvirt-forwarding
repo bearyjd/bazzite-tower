@@ -112,7 +112,7 @@ while IFS= read -r network; do
         echo "docker-libvirt-forwarding: unable to inspect libvirt network ${network}" >&2
         exit 1
     fi
-    if ! bridge=$(printf '%s' "${network_xml}" | "${python_bin}" -c '
+    if ! bridge=$(printf '%s' "${network_xml}" | "${python_bin}" -I -c '
 import sys
 import xml.etree.ElementTree as ET
 
@@ -140,7 +140,7 @@ if forward is not None and forward.get("mode") == "nat" and bridge is not None:
     fi
     while IFS= read -r address; do
         [[ -n "${address}" ]] || continue
-        cidr=$("${python_bin}" -c 'import ipaddress, sys; print(ipaddress.ip_interface(sys.argv[1]).network)' "${address}")
+        cidr=$("${python_bin}" -I -c 'import ipaddress, sys; print(ipaddress.ip_interface(sys.argv[1]).network)' "${address}")
         comment="${comment_prefix}:${bridge}:${cidr}:${default_interface}"
         desired_comments["${comment}"]=1
         # Guest-originated traffic is allowed toward the current uplink. Only

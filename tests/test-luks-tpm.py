@@ -328,7 +328,7 @@ class StatusDetail(Fixture):
             ['cryptsetup', 'luksDump', '--dump-json-metadata', f'{by_uuid}/{A}'],
             ['cryptsetup', 'isLuks', '--type', 'luks2', f'{by_uuid}/{B}'],
             ['cryptsetup', 'luksDump', '--dump-json-metadata', f'{by_uuid}/{B}'],
-            ['journalctl', '-b', '-t', 'systemd-cryptsetup', '-o', 'cat', '--no-pager'],
+            ['journalctl', '-b', '-t', 'systemd-cryptsetup', '_UID=0', '-o', 'cat', '--no-pager'],
         ])
 
     def test_default_action_as_root_is_status_and_changes_nothing(self):

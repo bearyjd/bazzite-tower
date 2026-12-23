@@ -92,7 +92,7 @@ def inspect(dev):
 
 
 def refused_this_boot():
-    out = run(['journalctl', '-b', '-t', 'systemd-cryptsetup', '-o', 'cat', '--no-pager'],
+    out = run(['journalctl', '-b', '-t', 'systemd-cryptsetup', '_UID=0', '-o', 'cat', '--no-pager'],
               capture_output=True)
     return out.returncode == 0 and 'TPM policy does not match' in out.stdout
 

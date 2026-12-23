@@ -467,7 +467,11 @@ Readiness runs its helpers (`flatpak`, `systemctl`, `ss`, `busctl`, `getent`, `p
 The installed GUI's `filesystems=` must hold `/run/snitchwatch:ro`, `/run/snitchwatch-auth:ro` and `xdg-config/snitchwatch:create` and may add only `xdg-config/kdeglobals:ro` plus exact `--filesystem=` entries of the image's pinned `flatpakFinishArgs` (the four read-only icon exports); anything else, including a `:rw`/`:create` variant or `home`/`host-os`, prints `NOT READY: same-ID Flatpak filesystem profile mismatch`. Compare with `grep ^filesystems= ~/.local/share/flatpak/app/org.snitchwatch.Snitchwatch/x86_64/*/active/metadata` (every installed branch is checked).
 It is read-only and cannot prove a GUI answers prompts. Migration and rollback
 must preserve the recorded legacy baseline and reject unexpected live `/etc`
-policy/address drift or user-unit/Flatpak overrides. Do not activate the system
+policy/address drift or user-unit/Flatpak overrides (one exception: `rollback`
+ignores per-user Flatpak override files, so they cannot block recovery; `check`,
+`apply` and readiness still refuse them). SIGHUP, SIGTERM, SIGINT (Ctrl-C) or
+SIGQUIT during `apply` restores the recorded baseline like any other failure, and
+the restore step of `rollback` ignores them. Do not activate the system
 profile while a legacy bridge process or listener remains. Use
 `ujust snitchwatch-system-migrate check` to inspect the current deployment,
 `ujust snitchwatch-system-migrate apply` for the explicit transaction (it
@@ -505,7 +509,11 @@ recovery. Helper: `/usr/libexec/bazzite-tower-snitchwatch-deny` (root).
    `sudo /usr/libexec/bazzite-tower-snitchwatch-readiness` then reports
    `deny (operator opt-in)`.
 4. `ujust snitchwatch-deny off` - restores `allow` (exact backup if untouched,
-   otherwise only the one key) and removes the marker.
+   otherwise only the one key), removes the marker and restarts
+   `opensnitch.service`, even when the file already said `allow`. A hangup or
+   SIGTERM does not stop it midway. Until a restart succeeds, `status` lists a
+   blocker, `on` refuses and the revert timer is kept: run `off` again (the timer
+   also retries if it has not fired yet).
 
 GUI status snapshot (display only): after every state change (`on`, `confirm`,
 `off`, every revert incl. the expiry timer, `revert-if-pending --boot` and the
@@ -540,7 +548,10 @@ boot, so right after a boot-time revert the file may be missing or carry an olde
 
 Recovery: an unconfirmed trial reverts at its deadline, and
 `bazzite-tower-snitchwatch-deny-guard.service` reverts it at boot before
-`opensnitch.service` starts. If the network is already unusable: wait out the
+`opensnitch.service` starts. The guard leaves a trial of the current boot alone
+only while it is unexpired and its revert timer is active. It runs before every
+start of the daemon; for a trial of the current boot it never waits for the policy
+lock (the holder owns the trial). If the network is already unusable: wait out the
 timer, or from a TTY run `sudo /usr/libexec/bazzite-tower-snitchwatch-deny off`
 (or `revert-if-pending`), or `rpm-ostree rollback`. `opensnitch.service` `Requires=`/`After=` the guard, so if the guard fails the
 firewall does not start (network open, not locked). A lock held by another policy

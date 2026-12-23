@@ -1162,6 +1162,155 @@ class SystemBehavior(unittest.TestCase):
         self.assertEqual(operator.rollback()["status"],"rolled-back")
         self.assertEqual(self.ctx.path(common.CONFIG).read_bytes(),original);self.assertEqual(self.ctx.states,states)
 
+    def test_hangup_or_term_during_apply_restores_the_baseline(self):
+        for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT, signal.SIGQUIT):
+            for point in ("stop", "exchange", "start"):
+                with self.subTest(sig=sig, point=point), tempfile.TemporaryDirectory(prefix="sw-signal-") as root:
+                    ctx = Fixture(Path(root))
+                    try:
+                        original = ctx.path(common.CONFIG).read_bytes();states = copy.deepcopy(ctx.states)
+                        operator = migration.Migration(ctx)
+                        fired = [];handler = signal.getsignal(sig)
+                        def fire():
+                            # Fail instead of killing the test runner when unhandled.
+                            self.assertNotIn(signal.getsignal(sig), (signal.SIG_DFL, signal.default_int_handler))
+                            fired.append(1);signal.raise_signal(sig)
+                        real_run, real_exchange = ctx.runner, migration.exchange_files
+                        def runner(argv, **kwargs):
+                            result = real_run(argv, **kwargs)
+                            if argv[:2] == ["systemctl", point] and not fired:
+                                fire()
+                            elif argv[:2] == ["systemctl", "stop"] and fired:
+                                signal.raise_signal(sig)  # a repeat while restoring is ignored
+                            return result
+                        def exchange(left, right):
+                            real_exchange(left, right)
+                            if point == "exchange" and not fired:
+                                fire()
+                        ctx.runner = runner
+                        with mock.patch.object(migration, "exchange_files", side_effect=exchange), \
+                                self.assertRaisesRegex(common.Refusal, "status=failed-restored: terminated by signal"):
+                            operator.apply()
+                        self.assertEqual(ctx.path(common.CONFIG).read_bytes(), original)
+                        self.assertEqual(ctx.states, states)
+                        self.assertEqual(json.loads(operator.current.read_text())["status"], "failed-restored")
+                        self.assertIs(signal.getsignal(sig), handler)
+                    finally:
+                        ctx.close()
+
+    def test_a_signal_while_the_journal_is_published_still_restores(self):
+        original = self.ctx.path(common.CONFIG).read_bytes();states = copy.deepcopy(self.ctx.states)
+        operator = migration.Migration(self.ctx)
+        real = operator.save
+        fired = []
+        def save(record):
+            real(record)
+            if not fired:
+                fired.append(1)
+                # Fail instead of killing the test runner when not held.
+                self.assertIn(signal.SIGTERM, signal.pthread_sigmask(signal.SIG_BLOCK, []))
+                signal.raise_signal(signal.SIGTERM)
+        with mock.patch.object(operator, "save", side_effect=save), \
+                self.assertRaisesRegex(common.Refusal, "status=failed-restored"):
+            operator.apply()
+        self.assertEqual(self.ctx.path(common.CONFIG).read_bytes(), original)
+        self.assertEqual(self.ctx.states, states)
+        self.assertNotIn(signal.SIGTERM, signal.pthread_sigmask(signal.SIG_BLOCK, []))
+        self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
+
+    def test_signals_during_rollback_do_not_interrupt_the_restore(self):
+        original = self.ctx.path(common.CONFIG).read_bytes();states = copy.deepcopy(self.ctx.states)
+        real_run = self.ctx.runner
+        for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT, signal.SIGQUIT):
+            with self.subTest(sig=sig):
+                operator = migration.Migration(self.ctx)
+                operator.apply()
+                handler = signal.getsignal(sig)
+                def runner(argv, **kwargs):
+                    result = real_run(argv, **kwargs)
+                    if argv[:2] == ["systemctl", "stop"]:
+                        # Fail instead of killing the test runner when unhandled.
+                        self.assertEqual(signal.getsignal(sig), signal.SIG_IGN)
+                        signal.raise_signal(sig)
+                    return result
+                self.ctx.runner = runner
+                try:
+                    self.assertEqual(operator.rollback()["status"], "rolled-back")
+                finally:
+                    self.ctx.runner = real_run
+                self.assertEqual(self.ctx.path(common.CONFIG).read_bytes(), original)
+                self.assertEqual(self.ctx.states, states)
+                self.assertIs(signal.getsignal(sig), handler)
+
+    def test_hangup_and_term_together_during_apply_still_restore(self):
+        original = self.ctx.path(common.CONFIG).read_bytes();states = copy.deepcopy(self.ctx.states)
+        operator = migration.Migration(self.ctx)
+        real_exchange = migration.exchange_files
+        fired = []
+        def exchange(left, right):
+            real_exchange(left, right)
+            if not fired:
+                fired.append(1)
+                for sig in (signal.SIGHUP, signal.SIGTERM):
+                    self.assertNotEqual(signal.getsignal(sig), signal.SIG_DFL)
+                    signal.raise_signal(sig)
+        with mock.patch.object(migration, "exchange_files", side_effect=exchange), \
+                self.assertRaisesRegex(common.Refusal, "status=failed-restored"):
+            operator.apply()
+        self.assertEqual(self.ctx.path(common.CONFIG).read_bytes(), original)
+        self.assertEqual(self.ctx.states, states)
+
+    def test_signal_during_a_drifted_publication_keeps_manual_recovery(self):
+        operator = migration.Migration(self.ctx)
+        real_exchange = migration.exchange_files
+        def exchange(left, right):
+            self.ctx.path(common.CONFIG).write_text("operator edit")
+            real_exchange(left, right)
+            self.assertNotEqual(signal.getsignal(signal.SIGHUP), signal.SIG_DFL)
+            signal.raise_signal(signal.SIGHUP)
+        with mock.patch.object(migration, "exchange_files", side_effect=exchange), \
+                self.assertRaisesRegex(common.Refusal, "status=recovery-required"):
+            operator.apply()
+        record = json.loads(operator.current.read_text())
+        self.assertEqual(Path(record["recoveryFile"]).read_text(), "operator edit")
+        self.assertEqual(self.ctx.states["opensnitch.service"]["active"], "inactive")
+
+    def test_rollback_alone_tolerates_a_per_user_flatpak_override(self):
+        original = self.ctx.path(common.CONFIG).read_bytes()
+        for name in ("global", common.APP):
+            with self.subTest(override=name):
+                operator = migration.Migration(self.ctx)
+                self.assertEqual(operator.apply()["status"], "applied")
+                override = self.ctx.write("/var/home/gate/.local/share/flatpak/overrides/"+name, "[Context]\nshared=network;\n")
+                with self.assertRaisesRegex(common.Refusal, "Flatpak overrides"):
+                    common.flatpak_profiles(self.ctx)
+                with self.assertRaisesRegex(common.Refusal, "Flatpak overrides"):
+                    operator.check()
+                self.assertEqual(operator.rollback()["status"], "rolled-back")
+                self.assertEqual(self.ctx.path(common.CONFIG).read_bytes(), original)
+                with self.assertRaisesRegex(common.Refusal, "Flatpak overrides"):
+                    operator.apply()
+                override.unlink()
+
+    def test_rollback_keeps_every_other_check_beside_a_user_override(self):
+        operator = migration.Migration(self.ctx)
+        operator.apply()
+        self.ctx.write("/var/home/gate/.local/share/flatpak/overrides/global", "[Context]\n")
+        def refused(text):
+            count = len(self.ctx.commands)
+            with self.assertRaisesRegex(common.Refusal, text):
+                operator.rollback()
+            self.assertFalse(any(cmd[:2] in (["systemctl","start"], ["systemctl","stop"]) for cmd in self.ctx.commands[count:]))
+        self.ctx.tcp = "LISTEN 127.0.0.1:50051"
+        refused("port50051")
+        self.ctx.tcp = ""
+        system = self.ctx.write("/var/lib/flatpak/overrides/"+common.APP, "[Context]\n")
+        refused("Flatpak overrides")
+        system.unlink()
+        metadata = self.ctx.flatpak()
+        metadata.write_text(metadata.read_text().replace("SNITCHWATCH_SYSTEM_BRIDGE=1", "SNITCHWATCH_SYSTEM_BRIDGE=0"))
+        refused("bridge profile")
+
     def test_corrupt_recorded_config_refuses_recovery(self):
         operator=migration.Migration(self.ctx);record=operator.apply();record["configSha256"]="0"*64;operator.save(record)
         count=len(self.ctx.commands)

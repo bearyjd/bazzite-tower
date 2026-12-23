@@ -13,6 +13,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -26,6 +27,21 @@ spec = importlib.util.spec_from_file_location("snitchwatch_common", Path(__file_
 common = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(common)
 STATE = "/var/lib/bazzite-tower/snitchwatch-migration"
+SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT)
+
+
+class Interrupted(BaseException):
+    """Not an Exception: no narrower handler may mistake a signal for a failed check."""
+
+
+def interrupted(signum, frame):
+    ignore_signals()  # a second signal must not interrupt the restore this one starts
+    raise Interrupted("terminated by signal "+str(signum))
+
+
+def ignore_signals():
+    for sig in SIGNALS:
+        signal.signal(sig, signal.SIG_IGN)
 
 
 def encoded(data):
@@ -214,6 +230,17 @@ class Migration:
         for unit, baseline in record["services"].items():
             common.require(actual[unit]["enabled"] == baseline["enabled"] and (actual[unit]["active"] == "active") == (baseline["active"] == "active"), "baseline service state restoration failed: "+unit)
 
+    def publish_config(self, data, metadata, expected):
+        # A signal inside the exchange would look like displaced operator data: hold it until done.
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+        try:
+            conditional_config_write(self.ctx, data, metadata, expected, self.directory)
+        except BaseException:
+            ignore_signals()  # discards a held signal, so it cannot replace this error
+            raise
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+
     def apply(self):
         manifest, config, states = self.check()
         common.require(config["Server"]["Address"] == "127.0.0.1:50051", "already system-configured; use the read-only readiness helper")
@@ -238,13 +265,23 @@ class Migration:
                       manifestSha256=common.digest(self.ctx.path(common.MANIFEST)), configBytes=encoded(original),
                       configMetadata=metadata, configSha256=hashlib.sha256(original).hexdigest(),
                       appliedConfigSha256=hashlib.sha256(replacement).hexdigest(), services=states)
-        self.save(record)
+        previous = {sig: signal.getsignal(sig) for sig in SIGNALS}
+        # Held until the handlers are in place and the restore path covers them.
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
         try:
+            self.save(record)
+            for sig in SIGNALS:
+                signal.signal(sig, interrupted)
+        except BaseException:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+            raise
+        try:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
             self.mutate("stop", "opensnitch.service")
             # Repeat global absence after stopping the daemon, before any activation.
             common.legacy_absent(self.ctx, int(common.unit_contract(self.ctx)["MainPID"]))
             common.require(self.ctx.path(common.CONFIG).read_bytes() == original and config_metadata(self.ctx) == record["configMetadata"], "config changed during transaction; nothing overwritten")
-            conditional_config_write(self.ctx, replacement, record["configMetadata"], original, self.directory)
+            self.publish_config(replacement, record["configMetadata"], original)
             common.require(self.ctx.path(common.CONFIG).read_bytes() == replacement and config_metadata(self.ctx) == record["configMetadata"], "config changed before activation; manual recovery required")
             self.mutate("start", *common.SOCKETS)
             self.mutate("start", common.SERVICE)
@@ -255,6 +292,7 @@ class Migration:
             record["status"] = "applied"
             self.save(record)
         except BaseException as error:
+            ignore_signals()  # let the restore run to the end
             # Refuse restoring a concurrent operator edit, including changes after write.
             current_hash = common.digest(self.ctx.path(common.CONFIG))
             try:
@@ -272,6 +310,9 @@ class Migration:
             record["error"] = str(error)
             self.save(record)
             raise common.Refusal("migration failed; journal status="+record["status"]+": "+str(error)) from error
+        finally:
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
         return record
 
     def rollback(self):
@@ -290,10 +331,13 @@ class Migration:
         common.local_conflicts(self.ctx)
         props = common.unit_contract(self.ctx)
         common.legacy_absent(self.ctx, int(props["MainPID"]))
-        common.flatpak_profiles(self.ctx)
+        # A per-user override does not decide who the daemon talks to and must not block recovery.
+        common.flatpak_profiles(self.ctx, user_overrides=False)
         actual = common.service_state(self.ctx)
         common.require(all(actual[unit]["enabled"] == saved["enabled"] for unit, saved in record["services"].items()), "unit enablement changed after migration; rollback requires explicit review")
+        previous = {sig: signal.getsignal(sig) for sig in SIGNALS}
         try:
+            ignore_signals()  # a dropped session must not leave the services stopped
             self.restore(record)
         except BaseException as error:
             record["status"] = "recovery-required"
@@ -302,6 +346,9 @@ class Migration:
                 record["recoveryFile"] = error.recovery_file
             self.save(record)
             raise
+        finally:
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
         record["status"] = "rolled-back"
         self.save(record)
         return record

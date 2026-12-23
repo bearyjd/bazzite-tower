@@ -54,6 +54,9 @@ class DenyFixture(system_tests.Fixture):
         self.after_systemd_run = None
         self.during_systemd_run = None
         self.leftover_unit = False
+        self.timer_active = False
+        self.timer_query_fails = False
+        self.timer_stop_hangs = False
 
     def run(self, argv, **kwargs):
         if argv[:2] in (["systemctl", "restart"], ["systemctl", "try-restart"]):
@@ -69,10 +72,19 @@ class DenyFixture(system_tests.Fixture):
             failed = self.systemd_run_fails or (self.leftover_unit and "--collect" not in argv)
             if not failed and self.after_systemd_run:
                 self.after_systemd_run()
+            self.timer_active = self.timer_active or not failed
             return subprocess.CompletedProcess(argv, 1 if failed else 0, "", "injected systemd-run failure" if failed else "")
         if argv[:2] == ["systemctl", "stop"] and argv[2].startswith(TIMER):
             self.commands.append(argv)
+            if self.timer_stop_hangs:
+                raise subprocess.TimeoutExpired(argv, 20)
+            self.timer_active = False
             return subprocess.CompletedProcess(argv, 0, "", "")
+        if argv[:2] == ["systemctl", "is-active"] and argv[2].startswith(TIMER):
+            self.commands.append(argv)
+            if self.timer_query_fails:
+                raise subprocess.TimeoutExpired(argv, 5)
+            return subprocess.CompletedProcess(argv, 0 if self.timer_active else 3, "active\n" if self.timer_active else "inactive\n", "")
         return super().run(argv, **kwargs)
 
     def mutating(self):
@@ -570,8 +582,9 @@ class Transactions(DenyBase):
         # /var must be mounted or ConditionPathExists silently skips the guard.
         self.assertRegex(text, r"(?m)^After=local-fs\.target$")
         self.assertRegex(text, r"(?m)^DefaultDependencies=no$")
-        # Once run it stays active, so a firewall restart does not run it again.
-        self.assertRegex(text, r"(?m)^RemainAfterExit=yes$")
+        # It must run again before every later start of the firewall, without a rate limit.
+        self.assertNotRegex(text, r"(?m)^RemainAfterExit=")
+        self.assertRegex(text.split("[Service]")[0], r"(?m)^StartLimitIntervalSec=0$")
         self.assertRegex(text, r"(?m)^WantedBy=multi-user\.target$")
 
     def test_failure_after_write_restores_backup(self):
@@ -884,6 +897,218 @@ class Transactions(DenyBase):
         self.assertIn("allow", out)
         self.ok("on")
         self.assertIn("pending", self.ok("status"))
+
+
+class InterruptedRecovery(DenyBase):
+    RESTART = ["systemctl", "restart", "opensnitch.service"]
+
+    def restarts(self):
+        return self.ctx.commands.count(self.RESTART)
+
+    def assert_reverted(self):
+        self.assertEqual(self.config_path.read_bytes(), self.original)
+        self.assertFalse(self.ctx.path(STATE).exists())
+        self.assertFalse(self.ctx.path(BACKUP).exists())
+        self.assertFalse(self.ctx.path(MARKER).exists())
+
+    def test_guard_reverts_a_same_boot_trial_that_has_no_live_revert(self):
+        for label in ("timer gone", "timer query fails", "expired"):
+            with self.subTest(label=label):
+                self.setUp_clean()
+                self.now, self.ctx.timer_query_fails = NOW, False
+                self.ok("on", "--revert-after", "5")
+                if label == "timer gone":
+                    self.ctx.timer_active = False
+                elif label == "timer query fails":
+                    self.ctx.timer_query_fails = True
+                else:
+                    self.now = NOW+timedelta(minutes=6)
+                restarts = self.restarts()
+                self.ok("revert-if-pending", "--boot")
+                self.assert_reverted()
+                self.assertEqual(self.restarts(), restarts)
+
+    def test_guard_decides_again_once_it_holds_the_lock(self):
+        # The unlocked look can fall between saving the trial and arming its timer.
+        self.ok("on")
+        with mock.patch.object(self.deny, "timer_active", side_effect=[False, True], create=True):
+            self.ok("revert-if-pending", "--boot")
+        self.assertEqual(self.config_path.read_bytes(), self.deny_bytes())
+
+    def test_failed_restore_in_on_keeps_the_revert_timer(self):
+        self.ctx.restart_fails = True
+        with mock.patch.object(self.deny, "restore_allow", side_effect=common.Refusal("injected restore failure")):
+            self.refused("on", text="restore failed")
+        self.assertNotIn(["systemctl", "stop", TIMER+".timer"], self.ctx.commands)
+        self.assertTrue(self.ctx.timer_active)
+
+    def test_off_restarts_even_if_the_timer_cannot_be_stopped(self):
+        self.ok("on")
+        self.ctx.timer_stop_hangs = True
+        restarts = self.restarts()
+        self.refused("off", text="revert timer")
+        self.assertEqual(self.restarts(), restarts+1)
+        self.assert_reverted()
+
+    def test_off_after_a_failed_restart_restarts_again(self):
+        for confirmed in (False, True):
+            with self.subTest(confirmed=confirmed):
+                self.setUp_clean()
+                self.ok("on")
+                if confirmed:
+                    self.ok("confirm")
+                self.ctx.restart_fails = True
+                self.refused("off", text="restarting opensnitch.service failed")
+                self.assertEqual(self.config_path.read_bytes(), self.original)
+                self.assertFalse(self.ctx.path(MARKER).exists())
+                self.assertFalse(self.status()["pending"])
+                self.ctx.restart_fails = False
+                restarts = self.restarts()
+                self.ok("off")
+                self.assertEqual(self.restarts(), restarts+1)
+                self.assert_reverted()
+                self.assertIn("nothing", self.ok("off"))
+
+    def test_off_restarts_when_the_file_is_already_allow_but_a_record_remains(self):
+        self.ok("on")
+        self.ok("confirm")
+        self.ctx.write(common.CONFIG, self.original.decode())
+        restarts = self.restarts()
+        self.ok("off")
+        self.assertEqual(self.restarts(), restarts+1)
+        self.assert_reverted()
+
+    def test_guard_run_by_the_restart_inside_off_does_not_wait_for_the_lock(self):
+        self.ok("on")
+        self.deny.LOCK_TIMEOUT = 5
+        self.ctx.timer_stop_hangs = True
+        results = []
+        def systemd_runs_guard():
+            started = time.monotonic()
+            results.append((self.deny.main(["revert-if-pending", "--boot"], ctx=self.ctx), time.monotonic()-started))
+        self.ctx.on_restart = systemd_runs_guard
+        self.refused("off", text="revert timer")
+        self.assertEqual(results[0][0], 0)
+        self.assertLess(results[0][1], 1.0)
+
+    def test_hangup_or_term_during_off_still_restores_and_restarts(self):
+        import signal
+        for sig in (signal.SIGHUP, signal.SIGTERM):
+            with self.subTest(sig=sig):
+                self.setUp_clean()
+                self.ok("on")
+                restarts = self.restarts()
+                real = self.deny.restore_allow
+                def interrupted(ctx, state, sig=sig, real=real):
+                    result = real(ctx, state)
+                    # Fail instead of killing the test runner when unhandled.
+                    self.assertNotEqual(signal.getsignal(sig), signal.SIG_DFL)
+                    signal.raise_signal(sig)
+                    return result
+                with mock.patch.object(self.deny, "restore_allow", side_effect=interrupted):
+                    self.ok("off")
+                self.assertEqual(self.restarts(), restarts+1)
+                self.assert_reverted()
+                self.assertIs(signal.getsignal(sig), signal.SIG_DFL)
+
+
+    def test_guard_never_waits_on_a_lock_holder_for_a_trial_of_this_boot(self):
+        for label in ("timer gone", "expired"):
+            with self.subTest(label=label):
+                self.setUp_clean()
+                self.now = NOW
+                self.ok("on", "--revert-after", "5")
+                if label == "expired":
+                    self.now = NOW+timedelta(minutes=6)
+                else:
+                    self.ctx.timer_active = False
+                fd = self.hold_lock()
+                try:
+                    started = time.monotonic()
+                    self.assertIn("this boot", self.ok("revert-if-pending", "--boot"))
+                    self.assertLess(time.monotonic()-started, 0.3)
+                finally:
+                    os.close(fd)
+                self.assertEqual(self.config_path.read_bytes(), self.deny_bytes())
+
+    def test_guard_does_not_wait_if_the_trial_ends_while_it_is_deciding(self):
+        self.ok("on")
+        def ended(ctx):
+            state = json.loads(self.ctx.path(STATE).read_text())
+            self.ctx.write(STATE, json.dumps(dict(state, pending=False)), 0o600)
+            return False
+        fd = self.hold_lock()
+        try:
+            with mock.patch.object(self.deny, "timer_active", side_effect=ended):
+                self.ok("revert-if-pending", "--boot")
+        finally:
+            os.close(fd)
+
+    def no_space(self):
+        return mock.patch.object(self.deny, "save_state", side_effect=OSError(28, "No space left on device"))
+
+    def test_off_that_cannot_record_still_leaves_something_to_retry(self):
+        for label in ("pending", "confirmed", "marker only"):
+            with self.subTest(label=label):
+                self.setUp_clean()
+                self.ctx.restart_fails = False
+                self.ok("on")
+                if label != "pending":
+                    self.ok("confirm")
+                if label == "marker only":
+                    self.ctx.path(STATE).unlink()
+                self.ctx.restart_fails = True
+                with self.no_space():
+                    self.refused("off", text="restarting opensnitch.service failed")
+                self.ctx.restart_fails = False
+                restarts = self.restarts()
+                self.ok("off")
+                self.assertEqual(self.restarts(), restarts+1)
+                self.assert_reverted()
+
+    def test_state_directory_symlink_is_refused_before_any_mode_change(self):
+        target = self.ctx.path("/var/elsewhere")
+        target.mkdir(parents=True)
+        target.chmod(0o755)
+        link = self.ctx.path(STATE_DIR)
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target)
+        with self.assertRaisesRegex(common.Refusal, "state directory"):
+            self.deny.state_dir(self.ctx)
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o755)
+
+    def fail_off(self):
+        self.ok("on")
+        self.ctx.restart_fails = True
+        self.refused("off", text="restarting opensnitch.service failed")
+        self.ctx.restart_fails = False
+
+    def test_status_reports_an_owed_restart_and_on_refuses(self):
+        self.fail_off()
+        report = self.status()
+        self.assertFalse(report["canEnable"])
+        self.assertTrue(any("has not restarted" in b for b in report["blockers"]), report["blockers"])
+        self.refused("on", text="has not restarted")
+        self.assertTrue(json.loads(self.ctx.path(STATE).read_text())["restartOwed"])
+        self.reboot("boot-B")  # a fresh daemon reads the restored file
+        self.assertTrue(self.status()["canEnable"], self.status()["blockers"])
+
+    def test_the_timer_is_kept_and_retries_an_owed_restart(self):
+        self.fail_off()
+        self.assertNotIn(["systemctl", "stop", TIMER+".timer"], self.ctx.commands)
+        self.assertTrue(self.ctx.timer_active)
+        restarts = self.restarts()
+        self.ok("revert-if-pending")
+        self.assertEqual(self.restarts(), restarts+1)
+        self.assertFalse(self.ctx.timer_active)
+        self.assert_reverted()
+
+    def test_refusals_are_printed_with_control_characters_escaped(self):
+        with mock.patch.object(self.deny, "turn_off", side_effect=common.Refusal("bad\x1b[2J\rname")):
+            err = self.refused("off", text="bad")
+        self.assertNotIn("\x1b", err)
+        self.assertNotIn("\r", err)
+        self.assertIn("bad\\x1b[2J\\rname", err)
 
 
 class StatusSchema(DenyBase):

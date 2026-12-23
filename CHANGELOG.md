@@ -12,6 +12,24 @@ r16.1 are historical names used in the project documentation.
   `publish-none` run has been recorded. `:stable` remains frozen.
   [Source](https://github.com/bearyjd/bazzite-tower/pull/311) · [Publisher](https://github.com/bearyjd/bazzite-tower/pull/313) · [Legacy retirement](https://github.com/bearyjd/bazzite-tower/pull/314)
 
+## 2026-12-23 · Snitchwatch rule evidence bridge
+
+- `:snitchwatch-system` published from Tower source `9b10fb8c` with
+  Snitchwatch `2a34dfb6`. The image digest is
+  `sha256:715c9b5263cb212ded154f4ee6c344993416ab3be6ac7b9d81452a588ec42aa0`, on
+  Bazzite `45.20261221` with kernel `7.3.9-ogc1.1.fc45`. All release jobs passed.
+  [Publish run](https://github.com/bearyjd/bazzite-tower/actions/runs/51225436658) ·
+  [Tower #353](https://github.com/bearyjd/bazzite-tower/pull/353) · [Tower #354](https://github.com/bearyjd/bazzite-tower/pull/354)
+- The bridge can report read-only evidence about rules that name an exact path
+  under `/usr/bin`, and compare an executable with a baseline kept for the
+  current connection. [Snitchwatch #530](https://github.com/bearyjd/snitchwatch/pull/530) · [Snitchwatch #533](https://github.com/bearyjd/snitchwatch/pull/533)
+- Import preview also lists live rules that the saved file lacks. Applying an
+  import is unchanged. [Snitchwatch #530](https://github.com/bearyjd/snitchwatch/pull/530)
+- The matching GUI is the separately installed
+  [r18 candidate Flatpak](https://github.com/bearyjd/snitchwatch/releases/tag/r18-candidate),
+  a prerelease built from Snitchwatch `2059616d`. Laptop runtime acceptance of
+  the image and the GUI is pending.
+
 ## 2026-12-21 · Snitchwatch daemon diagnostics and blocklist recovery
 
 - `:snitchwatch-system` published from Tower source `38da2059` with

@@ -1,5 +1,5 @@
 ---
-# Advisory lint gate: runs the existing Justfile recipes (`just lint` =
+# Advisory lint gate: actionlint and zizmor on the workflows, plus the Justfile recipes (`just lint` =
 # shellcheck, `just lint-containerfile` = hadolint pinned by digest in the
 # Justfile). continue-on-error keeps findings from blocking merges until the
 # baseline is confirmed stable across a hadolint repin; flip to blocking later.
@@ -13,7 +13,7 @@ on:
       - 'Containerfile*'
       - '**.sh'
       - 'Justfile'
-      - '.github/workflows/lint.yml'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:
@@ -30,6 +30,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install just
         env:
@@ -55,6 +57,22 @@ jobs:
           rm shellcheck.tar.xz
           shellcheck --version
 
+      - name: Install actionlint and zizmor
+        env:
+          ACTIONLINT_VERSION: "1.7.12"
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          ZIZMOR_VERSION: "1.33.1"
+          ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
+        run: |
+          set -euo pipefail
+          curl -fsSL -o actionlint.tar.gz "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum -c -
+          sudo tar -xzf actionlint.tar.gz -C /usr/local/bin actionlint
+          curl -fsSL -o zizmor.tar.gz "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ZIZMOR_SHA256}  zizmor.tar.gz" | sha256sum -c -
+          sudo tar -xzf zizmor.tar.gz -C /usr/local/bin zizmor
+          rm actionlint.tar.gz zizmor.tar.gz
+
       - name: shellcheck (just lint)
         id: shellcheck
         continue-on-error: true
@@ -65,6 +83,16 @@ jobs:
         continue-on-error: true
         run: just lint-containerfile
 
+      - name: actionlint (workflows)
+        id: actionlint
+        continue-on-error: true
+        run: actionlint
+
+      - name: zizmor (workflow security)
+        id: zizmor
+        continue-on-error: true
+        run: zizmor --offline .github/
+
       # continue-on-error makes a failed step report success, so surface the
       # advisory result explicitly (annotation + job summary).
       - name: Report advisory results
@@ -72,8 +100,11 @@ jobs:
         env:
           SHELLCHECK_OUTCOME: ${{ steps.shellcheck.outcome }}
           HADOLINT_OUTCOME: ${{ steps.hadolint.outcome }}
+          ACTIONLINT_OUTCOME: ${{ steps.actionlint.outcome }}
+          ZIZMOR_OUTCOME: ${{ steps.zizmor.outcome }}
         run: |
-          for pair in "shellcheck:${SHELLCHECK_OUTCOME}" "hadolint:${HADOLINT_OUTCOME}"; do
+          for pair in "shellcheck:${SHELLCHECK_OUTCOME}" "hadolint:${HADOLINT_OUTCOME}" \
+            "actionlint:${ACTIONLINT_OUTCOME}" "zizmor:${ZIZMOR_OUTCOME}"; do
             name="${pair%%:*}"; outcome="${pair#*:}"
             if [ "${outcome}" = "failure" ]; then
               echo "::warning title=Advisory lint::${name} reported findings (advisory, not blocking)"

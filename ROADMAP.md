@@ -23,14 +23,14 @@ In priority order. "Proposed" items have not been accepted yet.
 | # | Item | State |
 |---|---|---|
 | 13 | Accept the current system image on the laptop: unlock, health, firewall prompts, suspend | open |
-| 14 | Decide the dependency updates [#345](https://github.com/bearyjd/bazzite-tower/pull/345) (disk image builder) and [#346](https://github.com/bearyjd/bazzite-tower/pull/346) (CI runners) | open |
+| 14 | Decide the CI runner update [#346](https://github.com/bearyjd/bazzite-tower/pull/346) (the disk image builder update, #345, merged 2026-12-23) | open |
 | 10 | Publish the profile without OpenSnitch and Snitchwatch to `:latest`, which still holds the frozen legacy image | open |
 | 15 | Try a new image on the laptop before the followed tag moves to it | proposed |
 | 16 | Compress the published image layers | proposed |
 | 17 | Off-device backup recipe and a restore drill | proposed |
 | 12 | Follow up the audit of local customizations against the base image | open |
 | 18 | Suspend and discrete-GPU power checklist | proposed |
-| 19 | Lint the CI workflows with zizmor and actionlint | proposed |
+| 19 | Lint the CI workflows with zizmor and actionlint | advisory job added |
 
 ## On hold
 

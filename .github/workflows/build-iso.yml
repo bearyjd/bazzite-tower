@@ -54,8 +54,8 @@ jobs:
       - name: Prepare environment
         run: |
           # Lowercase the image uri (GitHub usernames can be capitalized).
-          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> ${GITHUB_ENV}
-          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> ${GITHUB_ENV}
+          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> "${GITHUB_ENV}"
+          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> "${GITHUB_ENV}"
 
       - name: Maximize build space
         uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
@@ -64,6 +64,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # Root cause of the 2026-08-16 deterministic failure (issue #47 / PR #48):
       # the ubuntu-24.04 runner's podman bundle rework (the same one behind
@@ -158,10 +160,12 @@ jobs:
       # resolves; the action then moves the built ISO over it. (Local
       # `just build-iso-live` avoids this — it captures main.sh stdout directly.)
       - name: Prepare ISO destination
+        env:
+          ISO_DEST: ${{ github.workspace }}/output/${{ env.IMAGE_NAME }}-${{ env.DEFAULT_TAG }}-live-amd64.iso
         run: |
           set -euo pipefail
           mkdir -p "${{ github.workspace }}/output"
-          : > "${{ github.workspace }}/output/${{ env.IMAGE_NAME }}-${{ env.DEFAULT_TAG }}-live-amd64.iso"
+          : > "${ISO_DEST}"
 
       # Disk has been fine on the hosted runner so far; if a future build runs
       # out, add bazzite's 70G btrfs loopback at /var/lib/containers/storage
@@ -175,9 +179,10 @@ jobs:
 
       - name: Stage ISO + checksum
         id: stage
+        env:
+          ISO_PATH: ${{ steps.build.outputs.iso-dest }}
         run: |
           set -euo pipefail
-          ISO_PATH="${{ steps.build.outputs.iso-dest }}"
           UPLOAD_DIR="${{ github.workspace }}/upload"
           mkdir -p "${UPLOAD_DIR}"
           mv "${ISO_PATH}" "${UPLOAD_DIR}/"

@@ -4,7 +4,7 @@ set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 helper="${repo_root}/system_files/usr/local/libexec/docker-libvirt-forwarding"
-tmp=$(mktemp -d)
+tmp=$(realpath -- "$(mktemp -d)")
 trap 'rm -rf "${tmp}"' EXIT
 install -d "${tmp}/bin"
 

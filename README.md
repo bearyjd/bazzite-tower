@@ -125,8 +125,8 @@ retain Bazzite’s enabled firewalld service. The `none` profile is built
 and verified by the PR job `Verify image (latest-stable)`. The reviewed refresh dispatch
 can publish it as `:latest`. The system profile installs
 the pinned native bridge version 0.1.1, system socket/service units and immutable provenance.
-The [December 21 publication](CHANGELOG.md#2026-12-21--snitchwatch-daemon-diagnostics-and-blocklist-recovery)
-uses Snitchwatch `10cfae30`. History schema v5, authenticated history preview,
+The [December 23 publication](CHANGELOG.md#2026-12-23--snitchwatch-rule-evidence-bridge)
+uses Snitchwatch `2a34dfb6`. History schema v5, authenticated history preview,
 clear and delete, and the newer scanner checks date from the
 [December 7 image](CHANGELOG.md#2026-12-07--history-control-and-scanner-checks). Host Firewall is implemented in the newer GUI source and
 requires a separately built and installed system-profile Flatpak. The published

@@ -69,7 +69,7 @@ disposable VM; say whether a laptop run is also wanted.
 
 ---
 
-## 14. Decide pull requests #345 and #346 — OPEN
+## 14. Decide pull request #346 — OPEN
 
 **2026-12-23:** #345 merged after `build-disk.yml` run 51388238544 passed. Only
 #346 is left.

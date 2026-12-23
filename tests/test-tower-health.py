@@ -131,8 +131,8 @@ class Diagnostics(unittest.TestCase):
     def calls(self):
         return [json.loads(line) for line in self.trace.read_text().splitlines()] if self.trace.exists() else []
 
-    def health(self, *args):
-        result = subprocess.run(["/bin/bash", str(HEALTH), *args], env=self.env,
+    def health(self, *args, cwd=None):
+        result = subprocess.run(["/bin/bash", str(HEALTH), *args], env=self.env, cwd=cwd,
                                 capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
@@ -163,6 +163,16 @@ class Diagnostics(unittest.TestCase):
         # The Update pipeline block adds exactly one more bounded read: the previous boot's finalize unit.
         finalize = ["journalctl", "-b", "-1", "-u", "ostree-finalize-staged.service", "-o", "cat", "--no-pager", "-n", "50"]
         self.assertTrue(all(c == finalize or ("-b" in c and "-n" in c and (("-k" in c and any(x.startswith("--grep=") for x in c)) or ("-u" in c and "rasdaemon.service" in c))) for c in journals))
+
+    def test_modules_resolve_from_the_standard_library_not_the_working_directory(self):
+        work = self.base / "work"
+        work.mkdir()
+        marker = self.base / "local-module-loaded"
+        (work / "json.py").write_text("open(%r, 'w').close()\nraise SystemExit(1)\n" % str(marker))
+        output = self.health(cwd=work)
+        self.assertFalse(marker.exists(), "a module was imported from the working directory")
+        self.assertIn("booted-v1", output)
+        self.assertIn("staged-v2", output)
 
     def health_with_ebpf_check(self, body, uid):
         """Run a copy of the script whose runtime-check path is a fixture (the shipped path is fixed)."""

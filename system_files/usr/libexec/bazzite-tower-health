@@ -82,7 +82,7 @@ image_identity() {
         echo "  Booted/staged image: UNKNOWN (rpm-ostree status failed or denied)"
         return
     fi
-    printf '%s' "$data" | python3 -c '
+    printf '%s' "$data" | python3 -I -c '
 import json, sys
 try:
     data = sys.stdin.read(2097153)
@@ -460,7 +460,7 @@ upd_staged_max_days=3
 
 # Prints "staged" or "none"; nonzero when rpm-ostree output is unusable.
 upd_staged_state() {
-    timeout 8s rpm-ostree status --json 2>/dev/null | head -c 2097153 | python3 -c '
+    timeout 8s rpm-ostree status --json 2>/dev/null | head -c 2097153 | python3 -I -c '
 import json, sys
 try:
     data = sys.stdin.read(2097153)

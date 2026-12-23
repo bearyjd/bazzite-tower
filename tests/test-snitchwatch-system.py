@@ -1147,17 +1147,17 @@ class SystemBehavior(unittest.TestCase):
         self.assertEqual(self.ctx.path(common.CONFIG).read_bytes(),original);self.assertEqual(self.ctx.states,states)
 
     def test_hangup_or_term_during_apply_restores_the_baseline(self):
-        for sig in (signal.SIGHUP, signal.SIGTERM):
+        for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT, signal.SIGQUIT):
             for point in ("stop", "exchange", "start"):
                 with self.subTest(sig=sig, point=point), tempfile.TemporaryDirectory(prefix="sw-signal-") as root:
                     ctx = Fixture(Path(root))
                     try:
                         original = ctx.path(common.CONFIG).read_bytes();states = copy.deepcopy(ctx.states)
                         operator = migration.Migration(ctx)
-                        fired = []
+                        fired = [];handler = signal.getsignal(sig)
                         def fire():
                             # Fail instead of killing the test runner when unhandled.
-                            self.assertNotEqual(signal.getsignal(sig), signal.SIG_DFL)
+                            self.assertNotIn(signal.getsignal(sig), (signal.SIG_DFL, signal.default_int_handler))
                             fired.append(1);signal.raise_signal(sig)
                         real_run, real_exchange = ctx.runner, migration.exchange_files
                         def runner(argv, **kwargs):
@@ -1178,9 +1178,53 @@ class SystemBehavior(unittest.TestCase):
                         self.assertEqual(ctx.path(common.CONFIG).read_bytes(), original)
                         self.assertEqual(ctx.states, states)
                         self.assertEqual(json.loads(operator.current.read_text())["status"], "failed-restored")
-                        self.assertIs(signal.getsignal(sig), signal.SIG_DFL)
+                        self.assertIs(signal.getsignal(sig), handler)
                     finally:
                         ctx.close()
+
+    def test_a_signal_while_the_journal_is_published_still_restores(self):
+        original = self.ctx.path(common.CONFIG).read_bytes();states = copy.deepcopy(self.ctx.states)
+        operator = migration.Migration(self.ctx)
+        real = operator.save
+        fired = []
+        def save(record):
+            real(record)
+            if not fired:
+                fired.append(1)
+                # Fail instead of killing the test runner when not held.
+                self.assertIn(signal.SIGTERM, signal.pthread_sigmask(signal.SIG_BLOCK, []))
+                signal.raise_signal(signal.SIGTERM)
+        with mock.patch.object(operator, "save", side_effect=save), \
+                self.assertRaisesRegex(common.Refusal, "status=failed-restored"):
+            operator.apply()
+        self.assertEqual(self.ctx.path(common.CONFIG).read_bytes(), original)
+        self.assertEqual(self.ctx.states, states)
+        self.assertNotIn(signal.SIGTERM, signal.pthread_sigmask(signal.SIG_BLOCK, []))
+        self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
+
+    def test_signals_during_rollback_do_not_interrupt_the_restore(self):
+        original = self.ctx.path(common.CONFIG).read_bytes();states = copy.deepcopy(self.ctx.states)
+        real_run = self.ctx.runner
+        for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT, signal.SIGQUIT):
+            with self.subTest(sig=sig):
+                operator = migration.Migration(self.ctx)
+                operator.apply()
+                handler = signal.getsignal(sig)
+                def runner(argv, **kwargs):
+                    result = real_run(argv, **kwargs)
+                    if argv[:2] == ["systemctl", "stop"]:
+                        # Fail instead of killing the test runner when unhandled.
+                        self.assertEqual(signal.getsignal(sig), signal.SIG_IGN)
+                        signal.raise_signal(sig)
+                    return result
+                self.ctx.runner = runner
+                try:
+                    self.assertEqual(operator.rollback()["status"], "rolled-back")
+                finally:
+                    self.ctx.runner = real_run
+                self.assertEqual(self.ctx.path(common.CONFIG).read_bytes(), original)
+                self.assertEqual(self.ctx.states, states)
+                self.assertIs(signal.getsignal(sig), handler)
 
     def test_hangup_and_term_together_during_apply_still_restore(self):
         original = self.ctx.path(common.CONFIG).read_bytes();states = copy.deepcopy(self.ctx.states)

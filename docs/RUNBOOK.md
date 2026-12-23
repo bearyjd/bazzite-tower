@@ -469,8 +469,9 @@ It is read-only and cannot prove a GUI answers prompts. Migration and rollback
 must preserve the recorded legacy baseline and reject unexpected live `/etc`
 policy/address drift or user-unit/Flatpak overrides (one exception: `rollback`
 ignores per-user Flatpak override files, so they cannot block recovery; `check`,
-`apply` and readiness still refuse them). A SIGHUP or SIGTERM during `apply`
-restores the recorded baseline like any other failure. Do not activate the system
+`apply` and readiness still refuse them). SIGHUP, SIGTERM, SIGINT (Ctrl-C) or
+SIGQUIT during `apply` restores the recorded baseline like any other failure, and
+the restore step of `rollback` ignores them. Do not activate the system
 profile while a legacy bridge process or listener remains. Use
 `ujust snitchwatch-system-migrate check` to inspect the current deployment,
 `ujust snitchwatch-system-migrate apply` for the explicit transaction (it
@@ -509,9 +510,10 @@ recovery. Helper: `/usr/libexec/bazzite-tower-snitchwatch-deny` (root).
    `deny (operator opt-in)`.
 4. `ujust snitchwatch-deny off` - restores `allow` (exact backup if untouched,
    otherwise only the one key), removes the marker and restarts
-   `opensnitch.service`, even when the file already said `allow` or the revert
-   timer could not be stopped. If the restart fails, run `off` again: it retries
-   until a restart succeeds. A hangup or SIGTERM does not stop it midway.
+   `opensnitch.service`, even when the file already said `allow`. A hangup or
+   SIGTERM does not stop it midway. Until a restart succeeds, `status` lists a
+   blocker, `on` refuses and the revert timer is kept: run `off` again (the timer
+   also retries if it has not fired yet).
 
 GUI status snapshot (display only): after every state change (`on`, `confirm`,
 `off`, every revert incl. the expiry timer, `revert-if-pending --boot` and the
@@ -547,7 +549,9 @@ boot, so right after a boot-time revert the file may be missing or carry an olde
 Recovery: an unconfirmed trial reverts at its deadline, and
 `bazzite-tower-snitchwatch-deny-guard.service` reverts it at boot before
 `opensnitch.service` starts. The guard leaves a trial of the current boot alone
-only while it is unexpired and its revert timer is active. If the network is already unusable: wait out the
+only while it is unexpired and its revert timer is active. It runs before every
+start of the daemon; for a trial of the current boot it never waits for the policy
+lock (the holder owns the trial). If the network is already unusable: wait out the
 timer, or from a TTY run `sudo /usr/libexec/bazzite-tower-snitchwatch-deny off`
 (or `revert-if-pending`), or `rpm-ostree rollback`. `opensnitch.service` `Requires=`/`After=` the guard, so if the guard fails the
 firewall does not start (network open, not locked). A lock held by another policy

@@ -27,7 +27,7 @@ spec = importlib.util.spec_from_file_location("snitchwatch_common", Path(__file_
 common = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(common)
 STATE = "/var/lib/bazzite-tower/snitchwatch-migration"
-SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT)
 
 
 class Interrupted(BaseException):
@@ -265,11 +265,18 @@ class Migration:
                       manifestSha256=common.digest(self.ctx.path(common.MANIFEST)), configBytes=encoded(original),
                       configMetadata=metadata, configSha256=hashlib.sha256(original).hexdigest(),
                       appliedConfigSha256=hashlib.sha256(replacement).hexdigest(), services=states)
-        self.save(record)
         previous = {sig: signal.getsignal(sig) for sig in SIGNALS}
+        # Held until the handlers are in place and the restore path covers them.
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
         try:
+            self.save(record)
             for sig in SIGNALS:
                 signal.signal(sig, interrupted)
+        except BaseException:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+            raise
+        try:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
             self.mutate("stop", "opensnitch.service")
             # Repeat global absence after stopping the daemon, before any activation.
             common.legacy_absent(self.ctx, int(common.unit_contract(self.ctx)["MainPID"]))
@@ -328,7 +335,9 @@ class Migration:
         common.flatpak_profiles(self.ctx, user_overrides=False)
         actual = common.service_state(self.ctx)
         common.require(all(actual[unit]["enabled"] == saved["enabled"] for unit, saved in record["services"].items()), "unit enablement changed after migration; rollback requires explicit review")
+        previous = {sig: signal.getsignal(sig) for sig in SIGNALS}
         try:
+            ignore_signals()  # a dropped session must not leave the services stopped
             self.restore(record)
         except BaseException as error:
             record["status"] = "recovery-required"
@@ -337,6 +346,9 @@ class Migration:
                 record["recoveryFile"] = error.recovery_file
             self.save(record)
             raise
+        finally:
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
         record["status"] = "rolled-back"
         self.save(record)
         return record

@@ -6,11 +6,17 @@ Production pin/patch bytes are checked independently below without an override.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import runpy
 import subprocess
 import tempfile
 import unittest
+
+# Hooks and `git rebase -x` export GIT_DIR and friends, which override -C and would
+# send the fixture commits below to the real repository.
+for _name in [k for k in os.environ if k.startswith('GIT_')]:
+    del os.environ[_name]
 
 ROOT = Path(__file__).resolve().parents[1]
 FACTORY = ROOT / 'build_files/firewall'

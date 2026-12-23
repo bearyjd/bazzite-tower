@@ -18,6 +18,11 @@ import unittest
 from unittest.mock import patch
 import yaml
 
+# Hooks and `git rebase -x` export GIT_DIR and friends, which override -C and would
+# send the fixture commits below to the real repository.
+for _name in [k for k in os.environ if k.startswith('GIT_')]:
+    del os.environ[_name]
+
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('refresh', ROOT / 'ci/base-refresh.py')
 r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r)

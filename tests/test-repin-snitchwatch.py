@@ -6,11 +6,17 @@ source repo and a fake tower tree. The real repos are never touched.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+
+# Hooks and `git rebase -x` export GIT_DIR and friends, which override -C and would
+# send the fixture commits below to the real repository.
+for _name in [k for k in os.environ if k.startswith('GIT_')]:
+    del os.environ[_name]
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / 'ci/repin-snitchwatch.py'

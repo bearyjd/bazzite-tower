@@ -183,8 +183,12 @@ separate installed-overlay manifest hashes immutable files and records their
 identity. No legacy release-install/global-user-enable script runs.
 
 Tower builds the native bridge from Snitchwatch
-`10cfae30e2c60692d6134821e3d4b481dd89d258`. The bridge keeps monitor fallback
-alerts tied to their daemon process when notification streams overlap.
+`2a34dfb6ae14e8b3985b25eefa216c86bc609f12`. The bridge can report evidence
+for rules that match an exact `process.path` directly under `/usr/bin`:
+whether the host file is missing, or its metadata differs from a baseline held
+for one bridge connection. It does not compare contents, and a program that
+exists only in a container can read as missing. It keeps monitor fallback alerts tied to their daemon
+process when notification streams overlap.
 The bridge negotiates optional daemon evidence without changing the protobuf
 schema. The service keeps its clock guard without waiting for `time-sync.target`.
 Only Clear can remove all history. Range deletion preserves events above
@@ -193,8 +197,8 @@ the preview’s ID ceiling.
 The matching GUI shows aggregate list load failures in both Blocklists and
 Daemon Health and drops stale session evidence on disconnect. See the
 [VM checks](../RUNBOOK.md#system-daemon-evidence-checks).
-The `nativeSource` entry in `.github/base-refresh-policy.json` pins this
-same Snitchwatch commit and tree for base refresh.
+Base refresh still uses `10cfae30` in `.github/base-refresh-policy.json`
+until a separate policy repin.
 The GUI Flatpak has its own release process. Its system manifest permits D-Bus
 calls to firewalld for Host Firewall.
 

@@ -7,7 +7,7 @@
 ## Accepted products and upstream base refresh
 
 `.github/base-refresh-policy.json` pins both accepted product profiles to
-`38da20591873df85f429cf224b89d52d04b65cea`. The scheduled system refresh publishes
+`9b10fb8c0c163c170d6843ec22211aeed39eec89`. The scheduled system refresh publishes
 `:snitchwatch-system`. Only the owner’s reviewed dispatch with `publish_latest=true`
 can publish the `none` profile as `:latest`. Legacy `:stable` stays frozen. Historically, the r16.1 policy transition followed protected
 promotion and independent destination signature/SPDX checks. Host runtime
@@ -197,8 +197,8 @@ the preview’s ID ceiling.
 The matching GUI shows aggregate list load failures in both Blocklists and
 Daemon Health and drops stale session evidence on disconnect. See the
 [VM checks](../RUNBOOK.md#system-daemon-evidence-checks).
-Base refresh still uses `10cfae30` in `.github/base-refresh-policy.json`
-until a separate policy repin.
+The `nativeSource` entry in `.github/base-refresh-policy.json` pins this
+same Snitchwatch commit and tree for base refresh.
 The GUI Flatpak has its own release process. Its system manifest permits D-Bus
 calls to firewalld for Host Firewall.
 

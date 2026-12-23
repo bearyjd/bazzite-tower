@@ -214,6 +214,14 @@ def stop_timer(ctx):
     ctx.command(["systemctl", "stop", TIMER+".timer"], okay=(0, 1, 5), timeout=20)
 
 
+def timer_active(ctx):
+    """Whether the revert timer is armed; a failed query counts as not armed."""
+    try:
+        return ctx.command(["systemctl", "is-active", TIMER+".timer"], okay=(0, 1, 3, 4)).stdout.strip() == "active"
+    except (common.Refusal, OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def restart_daemon(ctx):
     ctx.command(["systemctl", "restart", "opensnitch.service"], timeout=60)
 
@@ -391,15 +399,17 @@ def turn_on(ctx, minutes):
         for sig in previous:
             signal.signal(sig, signal.SIG_IGN)
         notes = []
+        restored = False
         try:
             method = restore_allow(ctx, state)
             discard(ctx)
             notes.append("DefaultAction restored to allow ("+method+")")
             changed = method != "already-allow"
+            restored = True
         except BaseException as recovery:
             changed = True
             notes.append("RESTORE FAILED ("+str(recovery)+"); trial left pending so the timer/boot guard retries")
-        if invoked:
+        if invoked and restored:  # otherwise the timer is what retries the revert
             with contextlib.suppress(Exception):
                 stop_timer(ctx)
         if changed:
@@ -437,6 +447,34 @@ def confirm(ctx):
     print("deny confirmed and persistent; undo with: ujust snitchwatch-deny off")
 
 
+def restart_after_off(ctx, state, method):
+    """Restart the daemon, keeping a record until that succeeds so a later `off` retries.
+
+    The record is not pending: the boot guard, re-queued by the restart, must
+    not wait for the lock held here.
+    """
+    try:
+        if ctx.present(MARKER):
+            os.unlink(ctx.path(MARKER))
+        state_dir(ctx)
+        save_state(ctx, dict(state or {"schema": 1}, pending=False, restartOwed=True))
+    except (common.Refusal, OSError):
+        discard(ctx)  # never leave a pending trial across the restart
+    problems = []
+    try:
+        stop_timer(ctx)
+    except Exception as error:
+        problems.append("stopping the revert timer failed: "+str(error))
+    try:
+        restart_daemon(ctx)
+    except Exception as error:
+        problems.append("restarting opensnitch.service failed: "+str(error)+"; run: ujust snitchwatch-deny off")
+    else:
+        discard(ctx)
+    if problems:
+        raise common.Refusal("DefaultAction restored to allow ("+method+") but "+"; ".join(problems))
+
+
 def turn_off(ctx, boot=False):
     state = load_state(ctx)
     data, _ = read_config(ctx)
@@ -446,18 +484,24 @@ def turn_off(ctx, boot=False):
         return
     # The boot guard (boot=True) never publishes or adds systemctl calls: its time
     # budget gates the firewall. deny-status.service regenerates the file after boot.
+    # An operator or timer revert runs to the end despite a hangup or SIGTERM;
+    # the boot guard stays terminable by systemd.
+    previous = {} if boot else {sig: signal.signal(sig, signal.SIG_IGN) for sig in (signal.SIGTERM, signal.SIGHUP)}
     try:
         method = restore_allow(ctx, state)
-        discard(ctx)
-        stop_timer(ctx)
-        if not boot and method != "already-allow":
-            try:
-                restart_daemon(ctx)
-            except Exception as error:
-                raise common.Refusal("DefaultAction restored to allow ("+method+") but restarting opensnitch.service failed: "+str(error)+"; run: systemctl restart opensnitch.service") from error
+        if boot:
+            discard(ctx)
+            stop_timer(ctx)
+        else:
+            # Restart even if the file already said allow: that does not show what the running daemon uses.
+            restart_after_off(ctx, state, method)
     finally:
-        if not boot:
-            publish_snapshot(ctx)
+        try:
+            if not boot:
+                publish_snapshot(ctx)
+        finally:
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
     print("DefaultAction restored to allow ("+method+"); opt-in removed"+("" if not boot else "; daemon not restarted (boot guard)"))
 
 
@@ -467,7 +511,9 @@ def pending_state(ctx):
 
 
 def guard_should_revert(ctx):
-    """Unlocked pre-check for the boot guard: only a trial left by an EARLIER boot is its business.
+    """Boot guard pre-check: leave a trial alone only while its own revert is still due.
+
+    That is a trial of this boot, unexpired, with an armed timer.
 
     A restart of opensnitch.service during `on` re-queues the guard while `on`
     holds the policy lock; waiting there would deadlock the restart.
@@ -478,8 +524,13 @@ def guard_should_revert(ctx):
         return False
     current = boot_id(ctx)
     if current and state.get("bootId") == current:
-        print("pending trial belongs to this boot; the guard leaves it to its timer")
-        return False
+        try:
+            expired = is_expired(state)
+        except (KeyError, TypeError, ValueError):
+            expired = True
+        if not expired and timer_active(ctx):
+            print("pending trial belongs to this boot; the guard leaves it to its timer")
+            return False
     return True
 
 
@@ -541,7 +592,9 @@ def boot_guard(ctx):
         return
     if guard_should_revert(ctx):
         with policy_lock(ctx, wait=True):
-            revert_if_pending(ctx, True)
+            # Decide again: the holder may have armed the timer or ended the trial.
+            if guard_should_revert(ctx):
+                revert_if_pending(ctx, True)
 
 
 def revert_if_pending(ctx, boot):

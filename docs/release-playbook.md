@@ -17,7 +17,7 @@ explicit owner instruction.
 
 `base-refresh.yml` runs daily and by dispatch on `main`, without a per-base owner
 approval. `.github/base-refresh-policy.json` pins accepted product source
-`38da20591873df85f429cf224b89d52d04b65cea`. The system profile publishes `:snitchwatch-system` on schedule or dispatch.
+`9b10fb8c0c163c170d6843ec22211aeed39eec89`. The system profile publishes `:snitchwatch-system` on schedule or dispatch.
 The owner can publish the profile without OpenSnitch or Snitchwatch as `:latest`
 by dispatching with `publish_latest=true`. No successful `publish-none` run was
 recorded at this checkpoint. The default dispatch runs the system lane alone.
@@ -167,7 +167,7 @@ Never force-push (including `--force-with-lease`); to update a branch, merge mai
 Optional: not a gate before a policy repin (owner decision 2026-11-27). Use it to
 confirm what base-refresh published. The `r13-candidate` registry package is
 retired; the image is `ghcr.io/bearyjd/bazzite-tower:snitchwatch-system`
-(bridge pin PR #349, accepted Tower source `38da2059`).
+(bridge pin PR #353, accepted Tower source `9b10fb8c`).
 
 Find the digest from the latest successful `base-refresh` run (`publish-system`
 job summary) or with `skopeo inspect docker://ghcr.io/bearyjd/bazzite-tower:snitchwatch-system`.

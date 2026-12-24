@@ -24,7 +24,7 @@ Two lessons from the completed items still apply:
 | Priority | Item | State |
 |---|---|---|
 | 1 | 13 Accept the current system image on the laptop | open |
-| 2 | 14 Decide pull requests #345 and #346 | open |
+| 2 | 14 Decide pull request #346 (#345 merged) | open |
 | 3 | 10 Publish the `none` profile to `:latest` | open (source merged) |
 | 4 | 15 Test on the laptop before the followed tag moves | candidate |
 | 5 | 16 Compress the published layers | candidate |
@@ -69,7 +69,10 @@ disposable VM; say whether a laptop run is also wanted.
 
 ---
 
-## 14. Decide pull requests #345 and #346 — OPEN
+## 14. Decide pull request #346 — OPEN
+
+**2026-12-23:** #345 merged after `build-disk.yml` run 51388238544 passed. Only
+#346 is left.
 
 **Evidence** (read 2026-12-21; both mergeable):
 
@@ -228,10 +231,11 @@ run once on the laptop.
 
 ---
 
-## 19. Lint the workflows with zizmor and actionlint — CANDIDATE
+## 19. Lint the workflows with zizmor and actionlint — ADVISORY
 
-**Evidence:** `lint.yml` runs shellcheck and hadolint; no job lints the workflow
-files.
+**Evidence:** `lint.yml` runs actionlint and zizmor at checksum-pinned versions
+beside shellcheck and hadolint, advisory. Findings from the first run were triaged
+on 2026-12-23.
 
 **Done when:** `lint.yml` runs both tools at pinned versions, advisory at first,
 and their findings are triaged. Report security findings privately, not in this

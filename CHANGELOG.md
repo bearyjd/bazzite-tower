@@ -12,6 +12,24 @@ r16.1 are historical names used in the project documentation.
   `publish-none` run has been recorded. `:stable` remains frozen.
   [Source](https://github.com/bearyjd/bazzite-tower/pull/311) · [Publisher](https://github.com/bearyjd/bazzite-tower/pull/313) · [Legacy retirement](https://github.com/bearyjd/bazzite-tower/pull/314)
 
+## 2026-12-24 · Recovery helper hardening and compressed layers
+
+- `:snitchwatch-system` published from Tower source `35031cda` with
+  Snitchwatch `2a34dfb6` (unchanged). The image digest is
+  `sha256:d6552ff96c698c15aab6e1d3d088dfa2f2210b3ba94aec06ea27b86bfe263bcf`, on
+  Bazzite `45.20261221` with kernel `7.3.9-ogc1.1.fc45`. All release jobs for
+  this image passed and its build attestation verified.
+  [Publish run](https://github.com/bearyjd/bazzite-tower/actions/runs/51521459620) · [Tower #361](https://github.com/bearyjd/bazzite-tower/pull/361)
+- Published layers are now zstd-compressed: about 5.3 GB to download in full,
+  down from about 13.9 GB. The first upgrade to a compressed image fetches every
+  layer again. [Tower #360](https://github.com/bearyjd/bazzite-tower/pull/360)
+- The firewall `migrate` and `deny off` helpers finish or record their recovery
+  when interrupted, and the boot guard runs on each daemon start. Checked with
+  fixture tests only. [Tower #358](https://github.com/bearyjd/bazzite-tower/pull/358)
+- Helpers run inline Python in isolated mode and escape refusal messages.
+  [Tower #357](https://github.com/bearyjd/bazzite-tower/pull/357)
+- Laptop runtime acceptance of this image is pending.
+
 ## 2026-12-23 · Snitchwatch rule evidence bridge
 
 - `:snitchwatch-system` published from Tower source `9b10fb8c` with

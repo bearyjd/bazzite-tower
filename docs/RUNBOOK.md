@@ -570,8 +570,8 @@ valid marker, as drift. Not yet exercised on real hardware/systemd.
 
 ### Current Snitchwatch source and GUI
 
-The [December 23 publication](../CHANGELOG.md#2026-12-23--snitchwatch-rule-evidence-bridge)
-was built from Tower source `9b10fb8c` with Snitchwatch `2a34dfb6`. The base-tree
+The [December 24 publication](../CHANGELOG.md#2026-12-24--recovery-helper-hardening-and-compressed-layers)
+was built from Tower source `35031cda` with Snitchwatch `2a34dfb6`. The base-tree
 and file-drift Deep Scan checks, authenticated history preview, clear and delete,
 and history schema v5 arrived with the
 [December 7 image](../CHANGELOG.md#2026-12-07--history-control-and-scanner-checks).

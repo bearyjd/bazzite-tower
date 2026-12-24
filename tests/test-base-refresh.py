@@ -838,6 +838,22 @@ class RefreshRefusals(unittest.TestCase):
             r.main()
         self.assertFalse(out.exists())
 
+    def test_collect_compresses_the_layers_it_publishes(self):
+        data = Path(self.tmp.name) / 'collected'
+
+        def copy(argv, **kwargs):
+            (data / 'image.oci.tar').write_bytes(b'archive')
+        records = [('kernel-core', '0', '7.3.9', 'ogc1.1.fc45', 'x86_64')]
+        with patch.object(r, 'installed_profile', return_value={'profile': 'system'}), \
+                patch.object(r, 'actual_inventory', return_value=records), patch.object(r.rpm, 'make_document', return_value={}), \
+                patch.object(r.pub, 'image_identity', return_value=self.proof['image']), \
+                patch.object(r.subprocess, 'run', side_effect=copy) as run:
+            r.collect(self.root, data, 'system', self.base, self.version)
+        argv = run.call_args.args[0]
+        # Preserving digests would keep the uncompressed layers of local storage.
+        self.assertNotIn('--preserve-digests', argv)
+        self.assertEqual(argv[argv.index('--dest-compress-format') + 1], 'zstd')
+
     def test_collect_refuses_an_existing_artifact_directory(self):
         with patch.object(r, 'installed_profile') as build, self.assertRaisesRegex(ValueError, 'new artifact directory required'):
             r.collect(self.root, self.data, 'system', self.base, self.version)

@@ -574,7 +574,11 @@ def flatpak_profiles(ctx, user_overrides=True):
             required = {"/run/snitchwatch:ro", "/run/snitchwatch-auth:ro", "xdg-config/snitchwatch:create"}
             require(required <= values("filesystems") <= required|{"xdg-config/kdeglobals:ro"}|pinned_filesystems, "same-ID Flatpak filesystem profile mismatch")
             require(values("persistent") == {".local/share/snitchwatch", ".local/state/snitchwatch"}, "same-ID Flatpak app-state persistence mismatch")
-            require(not meta.has_section("System Bus Policy") or not dict(meta["System Bus Policy"]), "same-ID Flatpak has system bus authority")
+            system_policy = dict(meta["System Bus Policy"]) if meta.has_section("System Bus Policy") else {}
+            require(not system_policy or (
+                system_policy == {"org.fedoraproject.FirewallD1": "talk"}
+                and "--system-talk-name=org.fedoraproject.FirewallD1" in finish_args
+            ), "same-ID Flatpak has system bus authority")
             policies = dict(meta["Session Bus Policy"]) if meta.has_section("Session Bus Policy") else {}
             allowed_names = {"org.freedesktop.Notifications", "org.kde.StatusNotifierWatcher", "com.canonical.AppMenu.Registrar", "org.kde.kconfig.notify", "org.kde.KGlobalSettings", "org.kde.kdeconnect"}
             if "--talk-name=org.snitchwatch.Scanner" in finish_args:

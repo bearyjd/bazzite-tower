@@ -30,7 +30,7 @@
     "path": "/usr/share/pki/rpm-gpg/RPM-GPG-KEY-fedora-45-primary",
     "sha256": "846912c73a910dab32da8ef0c0d68cb89d11ff514f598d2d1dd96d04d58b2425"
   },
-  "rustVersion": "1.100.0",
+  "rustVersion": "1.100.1",
   "schemaVersion": 1,
   "sourceCommit": "2a34dfb6ae14e8b3985b25eefa216c86bc609f12",
   "sourceFiles": {
@@ -102,28 +102,28 @@
   "submoduleCommit": "a1353848ba1b660320e90cefea782c3fba272c00",
   "toolchainRpms": [
     {
-      "file": "rust-1.100.0-1.fc45.x86_64.rpm",
-      "kojiPath": "rust/1.100.0/1.fc45/data/signed/f577861e/x86_64/rust-1.100.0-1.fc45.x86_64.rpm",
+      "file": "rust-1.100.1-1.fc45.x86_64.rpm",
+      "kojiPath": "rust/1.100.1/1.fc45/data/signed/f577861e/x86_64/rust-1.100.1-1.fc45.x86_64.rpm",
       "name": "rust",
-      "nevra": "rust-0:1.100.0-1.fc45.x86_64",
-      "sha256": "6bb4cd8cd465247798db605268c191fb274c103e316dc06c7a4728a94b1485e3",
-      "size": 33422393
+      "nevra": "rust-0:1.100.1-1.fc45.x86_64",
+      "sha256": "5ad867f0c409a80910be1b0f89a40e0c6b41fd45ed842836dfde5099a61173fb",
+      "size": 33412533
     },
     {
-      "file": "cargo-1.100.0-1.fc45.x86_64.rpm",
-      "kojiPath": "rust/1.100.0/1.fc45/data/signed/f577861e/x86_64/cargo-1.100.0-1.fc45.x86_64.rpm",
+      "file": "cargo-1.100.1-1.fc45.x86_64.rpm",
+      "kojiPath": "rust/1.100.1/1.fc45/data/signed/f577861e/x86_64/cargo-1.100.1-1.fc45.x86_64.rpm",
       "name": "cargo",
-      "nevra": "cargo-0:1.100.0-1.fc45.x86_64",
-      "sha256": "89296225457b5e5b080a3b5785e13582d94aff29af5d7111bc55cf1e0efa3d56",
-      "size": 8258381
+      "nevra": "cargo-0:1.100.1-1.fc45.x86_64",
+      "sha256": "d0fceeb5c12de41bdfdb2a314e27803875b496ea43ed4b6054ac03fa7193c083",
+      "size": 8258957
     },
     {
-      "file": "rust-std-static-1.100.0-1.fc45.x86_64.rpm",
-      "kojiPath": "rust/1.100.0/1.fc45/data/signed/f577861e/x86_64/rust-std-static-1.100.0-1.fc45.x86_64.rpm",
+      "file": "rust-std-static-1.100.1-1.fc45.x86_64.rpm",
+      "kojiPath": "rust/1.100.1/1.fc45/data/signed/f577861e/x86_64/rust-std-static-1.100.1-1.fc45.x86_64.rpm",
       "name": "rust-std-static",
-      "nevra": "rust-std-static-0:1.100.0-1.fc45.x86_64",
-      "sha256": "35f58252e68cedeefffc3e6833195dcf18e70b28c54c3f490a3cf51d528eeb34",
-      "size": 42951665
+      "nevra": "rust-std-static-0:1.100.1-1.fc45.x86_64",
+      "sha256": "381e143c348bc78911c3a6a1d0598d0b7c27a9a9fec914d815ed3d3ca279248d",
+      "size": 42993995
     }
   ]
 }

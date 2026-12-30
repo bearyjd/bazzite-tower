@@ -32,7 +32,7 @@
   },
   "rustVersion": "1.100.1",
   "schemaVersion": 1,
-  "sourceCommit": "2a34dfb6ae14e8b3985b25eefa216c86bc609f12",
+  "sourceCommit": "d0ded8c14975dab4a836e561ee9a443f33c793f3",
   "sourceFiles": {
     "Cargo.lock": "23aaed0b3a7fbb5ac37c88b3c7387f9268e325acedcfcba0a99a5298dd0aa4a4",
     "Cargo.toml": "dc03508ffa0cfdae1e94b522815c4cfd34bfa68850fa646d479884beba3f80e1",
@@ -83,7 +83,7 @@
     "packaging/release/bridge_artifact.py": "e6725b509d42c0a612cc50f0144d16fbe88923f2b177808118e0595b7ea461bd",
     "packaging/release/build-bridge.sh": "5b91d587cf71f415e759caaf762eab3e62c5a2b8f8b0d633c568aace5aaba1d2",
     "packaging/release/install-deps.sh": "bcd389f859882d25bb53baee7fde167f144f311d315ee0f39dc456793cd486eb",
-    "packaging/release/pins.env": "e410a9f558c2041a7807044d1d734f99df5e778e793649eff8dbbf34b4dea72f",
+    "packaging/release/pins.env": "6a7e911659802f7f4ab826b57c902e1c0b2774f822a1d093f7ed7b7ee94ddc48",
     "packaging/release/repro-check.sh": "b915ac388d28dce593bc652a07ff7d9a1fcef33e4a4434e03502d2e28cfe767e",
     "packaging/scanner/org.snitchwatch.Scanner.service": "f4318e9b375eb0c06390111789700ac625f1c130ba41bb27407d5348851baf47",
     "packaging/scanner/snitchwatch-scanner.conf": "f54371321c416abd209d0a035ae22c02a05b7fb832f29e0a037943047d8118c1",
@@ -98,7 +98,7 @@
     "packaging/system/stage.sh": "64327742d69caf99ce63baae6503d3a5a5ce4c1f4c54ad4f425191b0fc44d328"
   },
   "sourceRepository": "https://github.com/bearyjd/snitchwatch.git",
-  "sourceTree": "0ac445e24123433d9fddbf68e08cf76cafbc9dcb",
+  "sourceTree": "f0bd994026261361273e2797a8cfbfee58a0668f",
   "submoduleCommit": "a1353848ba1b660320e90cefea782c3fba272c00",
   "toolchainRpms": [
     {

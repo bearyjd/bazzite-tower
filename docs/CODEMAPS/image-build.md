@@ -183,7 +183,9 @@ separate installed-overlay manifest hashes immutable files and records their
 identity. No legacy release-install/global-user-enable script runs.
 
 Tower builds the native bridge from Snitchwatch
-`2a34dfb6ae14e8b3985b25eefa216c86bc609f12`. The bridge can report evidence
+`d0ded8c14975dab4a836e561ee9a443f33c793f3` (branch
+`maint/rust-1.100.1-on-2a34dfb6`: `2a34dfb6` plus only the builder Rust bump;
+keep that branch so the commit stays fetchable). The bridge can report evidence
 for rules that match an exact `process.path` directly under `/usr/bin`:
 whether the host file is missing, or its metadata differs from a baseline held
 for one bridge connection. It does not compare contents, and a program that

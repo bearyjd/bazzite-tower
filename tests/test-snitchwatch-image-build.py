@@ -786,20 +786,20 @@ class ImageBuildContracts(unittest.TestCase):
         for key in ('rpmSigningKey', 'kojiBase'):
             self.assertEqual(self.pins[key], daemon[key])
         expected = {
-            'rust': ('6bb4cd8cd465247798db605268c191fb274c103e316dc06c7a4728a94b1485e3', 33422393),
-            'cargo': ('89296225457b5e5b080a3b5785e13582d94aff29af5d7111bc55cf1e0efa3d56', 8258381),
-            'rust-std-static': ('35f58252e68cedeefffc3e6833195dcf18e70b28c54c3f490a3cf51d528eeb34', 42951665),
+            'rust': ('5ad867f0c409a80910be1b0f89a40e0c6b41fd45ed842836dfde5099a61173fb', 33412533),
+            'cargo': ('d0fceeb5c12de41bdfdb2a314e27803875b496ea43ed4b6054ac03fa7193c083', 8258957),
+            'rust-std-static': ('381e143c348bc78911c3a6a1d0598d0b7c27a9a9fec914d815ed3d3ca279248d', 42993995),
         }
         rpms = self.pins['toolchainRpms']
         self.assertEqual(len(rpms), 3)
         self.assertEqual({r['name'] for r in rpms}, set(expected))
         for rpm in rpms:
             name = rpm['name']
-            filename = f'{name}-1.100.0-1.fc45.x86_64.rpm'
+            filename = f'{name}-1.100.1-1.fc45.x86_64.rpm'
             self.assertEqual((rpm['sha256'], rpm['size']), expected[name])
             self.assertEqual(rpm['file'], filename)
-            self.assertEqual(rpm['nevra'], f'{name}-0:1.100.0-1.fc45.x86_64')
-            self.assertEqual(rpm['kojiPath'], 'rust/1.100.0/1.fc45/data/signed/f577861e/x86_64/' + filename)
+            self.assertEqual(rpm['nevra'], f'{name}-0:1.100.1-1.fc45.x86_64')
+            self.assertEqual(rpm['kojiPath'], 'rust/1.100.1/1.fc45/data/signed/f577861e/x86_64/' + filename)
         installer = (FACTORY / 'snitchwatch-system-install-deps.sh').read_bytes()
         self.assertEqual(sha(installer), 'bcd389f859882d25bb53baee7fde167f144f311d315ee0f39dc456793cd486eb')
 
@@ -845,7 +845,7 @@ dnf() {
 rustc() {
     echo rustc >> "$events"
     [[ -f "$installed" ]] || return 1
-    echo 'rustc 1.100.0 (fixture)'
+    echo 'rustc 1.100.1 (fixture)'
 }
 protoc() { echo 'libprotoc 33.5'; }
 python3() {

@@ -29,7 +29,15 @@ See the [changelog](CHANGELOG.md) for published image checkpoints and pending ch
 
 ## Why this exists
 
-Stock Bazzite KDE is excellent for gaming, but every install needs the same post-boot setup: enable libvirt sockets, run `ujust setup-virtualization` (which is broken on the modular libvirt that ships in F44+), add yourself to libvirt and kvm groups, install Docker on top of Podman, drag in dev tooling. `bazzite-tower` bakes all of that into the image so the first boot is the only boot you need.
+Stock Bazzite KDE is a good desktop. `bazzite-tower` is that desktop turned into one person's work laptop, with the changes built into the image so they survive every update and reinstall instead of being redone by hand. There are four reasons for it.
+
+**1. This laptop, fixed.** It targets one machine, a ThinkPad P1 (Meteor Lake, NVIDIA Optimus). Suspend, display, audio, NVMe power saving, thermals and hardware error reporting are tuned from what has been seen on that machine. [docs/HARDWARE.md](docs/HARDWARE.md) records each fact and how well it is established. These settings are not general Bazzite advice, and some may be wrong on other hardware.
+
+**2. See and control what talks to the network.** The `:snitchwatch-system` image builds the OpenSnitch application firewall into the system, with a bridge to the [Snitchwatch](https://github.com/bearyjd/snitchwatch) desktop app, so outbound connections can be seen and governed per program. The app itself is a Flatpak installed separately. See [OpenSnitch](#opensnitch-application-firewall).
+
+**3. A development and VM machine on first boot.** libvirt/QEMU with PCI passthrough, `virt-manager`, Docker CE (off until you enable it) alongside Podman, and everyday build tools are already there. The game launchers and overlays are removed.
+
+**4. Updates that can be trusted.** The image is rebuilt daily from upstream Bazzite. A build is published only after it passes the smoke and boot checks, and it is signed. Those checks run in containers, not on the laptop, so a bad update is still possible; `bootc rollback` returns to the previous image.
 
 This is a **desktop/laptop variant** — not for handhelds or Steam Deck. It uses NVIDIA's **open kernel modules** rather than the proprietary driver (see [Design choices](#nvidia-open-kernel-modules-over-proprietary) for why, and the trade-offs that decision carries). If you'd rather run the proprietary driver — required for pre-Turing cards (Maxwell/Pascal/Volta) — rebase the `FROM` to `bazzite-nvidia:stable` or a pinned `bazzite-nvidia` tag.
 

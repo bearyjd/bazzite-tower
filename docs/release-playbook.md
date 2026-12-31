@@ -17,7 +17,7 @@ explicit owner instruction.
 
 `base-refresh.yml` runs daily and by dispatch on `main`, without a per-base owner
 approval. `.github/base-refresh-policy.json` pins accepted product source
-`bed4559eb2d8f05c582884c936a6f341f61cfcfd`. The system profile publishes `:snitchwatch-system` on schedule or dispatch.
+`4702203a05daa53bc95f9e47cd31121a41757050`. The system profile publishes `:snitchwatch-system` on schedule or dispatch.
 The owner can publish the profile without OpenSnitch or Snitchwatch as `:latest`
 by dispatching with `publish_latest=true`. No successful `publish-none` run was
 recorded at this checkpoint. The default dispatch runs the system lane alone.
@@ -41,19 +41,13 @@ monotonic Bazzite/kernel versions. A missing system tag always fails closed.
 Host runtime acceptance was not established; the owner
 authorized that CI-based release path. This does not establish runtime or host eBPF compatibility.
 
-The missing-`:stable` recovery is authorized only for server-assigned workflow
-run 2, attempt 1, on the exact `main` workflow identity. Run 1
-(`40062419690`, head `d8407c60f74ceafbcbc2e333198c9fd23ce4e260`) failed during
-installed-policy collection after the legacy build, smoke and boot gates; its
-publisher jobs never ran. The reviewed policy records this exact failed run/head.
-Before allowing missing `:stable`, the publisher reads GitHub's run metadata and
-attempt-1 jobs API and requires completed failure, run 1/attempt 1, the expected
-repository/workflow/main/head, a complete job list, and both publishers skipped.
-API errors or any mismatch fail closed. Other run numbers, reruns, and later
-missing canonical tags fail closed; they cannot reset the signed version
-baseline. If this bounded recovery fails before establishing `:stable`, another
-independently reviewed recovery change is required. Do not delete the canonical
-tag or widen the missing-tag exception to recover.
+A missing channel tag always fails closed. The one-time missing-`:stable`
+recovery was removed with the legacy profile. Its recorded failed run, kept as
+history: run 1 (`40062419690`, head
+`d8407c60f74ceafbcbc2e333198c9fd23ce4e260`) failed during installed-policy
+collection, and its publisher jobs never ran.
+`ci/base-refresh.py` has no first-run recovery, and a missing tag needs a
+reviewed change.
 
 Installed trust validation distinguishes immutable staging intent from the active
 policy merge performed by the accepted installer. The staged policy/key/registry
@@ -173,7 +167,7 @@ Never force-push (including `--force-with-lease`); to update a branch, merge mai
 Optional: not a gate before a policy repin (owner decision 2026-11-27). Use it to
 confirm what base-refresh published. The `r13-candidate` registry package is
 retired; the image is `ghcr.io/bearyjd/bazzite-tower:snitchwatch-system`
-(bridge pin PR #342, accepted Tower source `bed4559e`).
+(bridge pin PR #353, accepted Tower source `4702203a`).
 
 Find the digest from the latest successful `base-refresh` run (`publish-system`
 job summary) or with `skopeo inspect docker://ghcr.io/bearyjd/bazzite-tower:snitchwatch-system`.

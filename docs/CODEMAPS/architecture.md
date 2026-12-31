@@ -51,7 +51,7 @@ build_files/build.d/ ─RUN────┘        │
 
 - `Containerfile` — build entry: FROM base → COPY system_files → RUN build.sh → lint
 - `build_files/build.sh` — thin runner; executes `build_files/build.d/*.sh` in filename order
-- `build_files/build.d/` — all image customization, one concern per script (19 scripts)
+- `build_files/build.d/` — all image customization, one concern per script (20 scripts)
 - `system_files/` — static content baked verbatim into the image (units, recipes, kargs, helpers)
 - `installer/` — separate payload builder for the live/installer ISO (titanoboa input)
 - `Justfile` — local build / VM / test recipes
@@ -80,8 +80,10 @@ The GUI remains per user and no account receives GUI membership implicitly.
 Historical October 4–5 VM artifact tests are preserved separately from fresh
 image validation. Fresh native 0.1.1 reproducibility and the clean GUI build
 on supported KDE 6.11 / Qt 6.11.2 passed at reconciled source `5c2b44a`.
-Actual default KDE behavior and repaired-daemon shutdown/NFT behavior remain
-enforcing-SELinux VM gates. See [system bridge research](../research/snitchwatch-system-bridge.md).
+Default KDE decisions and controlled daemon stops passed in an enforcing-SELinux
+VM on October 6–7 (positive Allow held on a quiet system only;
+[RUNBOOK](../RUNBOOK.md#opensnitch--snitchwatch-deployment-status)).
+See [system bridge research](../research/snitchwatch-system-bridge.md).
 
 ## Codemap index
 

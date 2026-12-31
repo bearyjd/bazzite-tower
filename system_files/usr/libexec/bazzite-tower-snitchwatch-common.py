@@ -513,7 +513,7 @@ METADATA_VALUE = r"(?:[^\s\x00-\x1f\x7f](?:[^\x00-\x08\x0a-\x1f\x7f]*[^\s\x00-\x
 METADATA_LINE = re.compile(r"(?:|#[^\x00-\x1f\x7f]*|\[[A-Za-z0-9._-]+(?: [A-Za-z0-9._-]+)*\]|[A-Za-z0-9._-]+(?:\[[A-Za-z0-9@_.-]+\])?="+METADATA_VALUE+")")
 
 
-def flatpak_profiles(ctx):
+def flatpak_profiles(ctx, user_overrides=True):
     system_stores = ctx.command(["flatpak", "--installations"]).stdout.splitlines()
     require(system_stores and all(name.startswith("/") and ".." not in Path(name).parts for name in system_stores), "cannot enumerate system Flatpak installations")
     stores = sorted(set(system_stores+[home+"/.local/share/flatpak" for home in ctx.homes()]))
@@ -527,7 +527,8 @@ def flatpak_profiles(ctx):
     # is not covered by a pinned :ro grant.
     pinned_filesystems = {arg[len("--filesystem="):] for arg in finish_args if arg.startswith("--filesystem=")}
     for store in stores:
-        for override in ("global", APP):
+        # user_overrides=False skips only per-user override files; app metadata and system stores stay checked.
+        for override in ("global", APP) if user_overrides or store in system_stores else ():
             path = ctx.path(store+"/overrides/"+override)
             if not path.exists() and not path.is_symlink():
                 continue
@@ -573,7 +574,11 @@ def flatpak_profiles(ctx):
             required = {"/run/snitchwatch:ro", "/run/snitchwatch-auth:ro", "xdg-config/snitchwatch:create"}
             require(required <= values("filesystems") <= required|{"xdg-config/kdeglobals:ro"}|pinned_filesystems, "same-ID Flatpak filesystem profile mismatch")
             require(values("persistent") == {".local/share/snitchwatch", ".local/state/snitchwatch"}, "same-ID Flatpak app-state persistence mismatch")
-            require(not meta.has_section("System Bus Policy") or not dict(meta["System Bus Policy"]), "same-ID Flatpak has system bus authority")
+            system_policy = dict(meta["System Bus Policy"]) if meta.has_section("System Bus Policy") else {}
+            require(not system_policy or (
+                system_policy == {"org.fedoraproject.FirewallD1": "talk"}
+                and "--system-talk-name=org.fedoraproject.FirewallD1" in finish_args
+            ), "same-ID Flatpak has system bus authority")
             policies = dict(meta["Session Bus Policy"]) if meta.has_section("Session Bus Policy") else {}
             allowed_names = {"org.freedesktop.Notifications", "org.kde.StatusNotifierWatcher", "com.canonical.AppMenu.Registrar", "org.kde.kconfig.notify", "org.kde.KGlobalSettings", "org.kde.kdeconnect"}
             if "--talk-name=org.snitchwatch.Scanner" in finish_args:

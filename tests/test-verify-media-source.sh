@@ -64,4 +64,46 @@ rm "${work}/pullfail"
 if PATH="${work}/bin:${PATH}" bash "${script}" "${repo}" latest "${work}/nokey" 2> /dev/null; then bad "missing key accepted"; fi
 if PATH="${work}/bin:${PATH}" bash "${script}" "${repo}" 2> /dev/null; then bad "missing args accepted"; fi
 
+# 6. The requested tag is the one pulled and inspected, cosign gets exactly the pinned key and the digest,
+# and chatter from either tool never reaches stdout.
+cat > "${work}/bin/podman" << EOS
+#!/usr/bin/env bash
+echo "podman \$*" >> "${work}/log"
+case "\$1" in
+pull) echo pulled-image-id ;;
+image) cat "${work}/digests" ;;
+*) exit 2 ;;
+esac
+EOS
+cat > "${work}/bin/cosign" << EOS
+#!/usr/bin/env bash
+echo "cosign \$*" >> "${work}/log"
+echo '[{"critical":"chatter"}]'
+EOS
+printf '%s\n' "${repo}@sha256:${good}" > "${work}/digests"
+: > "${work}/log"
+out=$(PATH="${work}/bin:${PATH}" bash "${script}" "${repo}" v-test "${repo_root}/cosign.pub" 2> "${work}/err") || bad "tagged run failed"
+[ "${out}" = "${repo}@sha256:${good}" ] || bad "tool output leaked to stdout: '${out}'"
+want="podman pull ${repo}:v-test
+podman image inspect --format {{range .RepoDigests}}{{println .}}{{end}} ${repo}:v-test
+cosign verify --key ${repo_root}/cosign.pub ${repo}@sha256:${good}"
+[ "$(cat "${work}/log")" = "${want}" ] || bad "unexpected commands: $(cat "${work}/log")"
+
+# 7. Only <this repo>@sha256:<exactly 64 lowercase hex>, with nothing before or after, is a digest.
+for d in "evil.example/${repo}@sha256:${good}" "ghcrXio/example/bazzite-tower@sha256:${good}" \
+    "${repo}@sha256:${good}0" "${repo}@sha256:${good%?}" "${repo}@sha256:${good}-x" \
+    "${repo}@sha256:${good%?}g" "${repo}@sha256:${good%?}A"; do
+    printf '%s\n' "${d}" > "${work}/digests"
+    if run > /dev/null; then bad "accepted digest '${d}'"; fi
+    grep -q '^cosign' "${work}/log" && bad "cosign ran for '${d}'"
+done
+
+# 8. Exit 64 means usage, for too few and too many arguments.
+for args in "${repo} latest" "${repo} latest ${repo_root}/cosign.pub extra"; do
+    rc=0
+    # shellcheck disable=SC2086 # The argument list is split on purpose.
+    PATH="${work}/bin:${PATH}" bash "${script}" ${args} > /dev/null 2>&1 || rc=$?
+    [ "${rc}" = 64 ] || bad "args '${args}' exited ${rc}, want 64"
+done
+
 [ "${fails}" = 0 ] && echo "ok: verify-media-source" || exit 1

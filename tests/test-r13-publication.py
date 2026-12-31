@@ -97,6 +97,66 @@ class Publication(unittest.TestCase):
         with self.assertRaises(ValueError): pub.decode(b'{"verdict":"FAIL","verdict":"PASS"}')
 
 
+def layout(path, *, layout_version='1.0.0', manifests=1, descriptor_skew=0, layer_skew=0, tamper_manifest=False, extra=()):
+    """One-image OCI layout with exactly one defect per keyword."""
+    config = pub.canonical({'os': 'linux', 'architecture': 'amd64'}); layer = b'fixture layer'
+    manifest = pub.canonical({'schemaVersion': 2, 'mediaType': 'application/vnd.oci.image.manifest.v1+json', 'note': 'aaaa',
+                             'config': {'digest': 'sha256:' + pub.sha(config), 'size': len(config)},
+                             'layers': [{'digest': 'sha256:' + pub.sha(layer), 'size': len(layer) + layer_skew}]})
+    descriptor = {'digest': 'sha256:' + pub.sha(manifest), 'size': len(manifest) + descriptor_skew}
+    files = {'oci-layout': pub.canonical({'imageLayoutVersion': layout_version}),
+             'index.json': pub.canonical({'schemaVersion': 2, 'manifests': [descriptor] * manifests}),
+             'blobs/sha256/' + pub.sha(manifest): manifest.replace(b'aaaa', b'bbbb') if tamper_manifest else manifest,
+             'blobs/sha256/' + pub.sha(config): config, 'blobs/sha256/' + pub.sha(layer): layer}
+    with tarfile.open(path, 'w') as tar:
+        for name, data in [*files.items(), *extra]:
+            info = tarfile.TarInfo(name); info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+
+class OciRefusals(unittest.TestCase):
+    """Each inspection refusal alone, by message."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / 'image.oci.tar'
+
+    def test_each_defect_is_refused_by_its_own_check(self):
+        layout(self.path); pub.image_identity(self.path)
+        for message, options in [
+                ('unsafe/duplicate OCI entry', dict(extra=[('../escape', b'x')])),
+                ('unsafe/duplicate OCI entry', dict(extra=[('/absolute', b'x')])),
+                ('unsafe/duplicate OCI entry', dict(extra=[('index.json', b'{}')])),
+                ('unexpected OCI entry', dict(extra=[('extra.txt', b'x')])),
+                ('unsafe OCI root entry', dict(extra=[('.', b'x')])),
+                ('oversized OCI inventory', dict(extra=[('blobs/sha256/%064x' % n, b'') for n in range(10001)])),
+                ('invalid OCI layout', dict(layout_version='2.0.0')),
+                ('one immutable image required', dict(manifests=2)),
+                ('OCI descriptor size mismatch', dict(descriptor_skew=1)),
+                ('OCI metadata hash mismatch', dict(tamper_manifest=True)),
+                ('missing OCI blob', dict(layer_skew=1))]:
+            layout(self.path, **options)
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                pub.image_identity(self.path)
+
+    def test_the_inventory_cap_is_exactly_ten_thousand_entries(self):
+        layout(self.path)
+        with tarfile.open(self.path) as tar:
+            base = len(tar.getnames())
+
+        def pad(total):
+            return [('blobs/sha256/%064x' % n, b'') for n in range(total - base)]
+
+        layout(self.path, extra=pad(10000)); pub.image_identity(self.path)
+        layout(self.path, extra=pad(10001))
+        with self.assertRaisesRegex(ValueError, 'oversized OCI inventory'):
+            pub.image_identity(self.path)
+
+    def test_oversized_json_is_refused_before_parsing(self):
+        with self.assertRaisesRegex(ValueError, 'oversized JSON'):
+            pub.decode(b'"' + b'a' * (16 * 1024 * 1024) + b'"')
+
+
 class WorkflowContracts(unittest.TestCase):
     def test_pr_head_proof_refuses_synthetic_merge_and_missing_head(self):
         import yaml

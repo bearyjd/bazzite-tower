@@ -42,7 +42,9 @@ bad=$'[Service]\n'"ExecStartPost=${helper}"
 # The image ships the drop-in in /etc itself, so a removed file leaves none. The
 # advice must restore it from /usr/etc, never remove it.
 run_case removed-local    1 '^WARN.*missing' - "${good}"
-run_case removed-fix      1 'sudo install -D -T -m 0644 [^ ]*/usr/etc/[^ ]+ [^ ]*/etc/' - "${good}"
+run_case removed-fix      1 'sudo install -D -T -m 0644 [^ ]*/usr/etc/[^ ]+ [^ ]*/etc/[^ ]+ && sudo systemctl daemon-reload$' - "${good}"
+# A commented-out "-" line must not stand in for the real one.
+run_case commented-prefix 1 '^WARN.*lacks' "${bad}"$'\n'"# ExecStartPost=-${helper}" -
 run_case shadow-fix       1 'sudo install -D -T -m 0644 [^ ]*/usr/etc/[^ ]+ [^ ]*/etc/' "${bad}" "${good}"
 run_case nothing-shipped  0 '^OK: no drop-in' - -
 run_case no-shipped-fix   1 'by hand' "${bad}" -
@@ -53,6 +55,22 @@ run_case no-shipped-ref   1 '^WARN.*(prefix|"-")' "${bad}" -
 run_case no-shipped-ok    0 '^OK \(shipped copy unavailable, not compared\)' "${good}" -
 run_case no-shipped-extra 0 '^OK \(shipped copy unavailable, not compared\)' $'[Service]\n'"ExecStartPost=-${helper}"$'\nEnvironment=X=1' -
 run_case identical-compared 0 '^OK: .*matches the shipped drop-in' "${good}" "${good}"
+
+# An unreadable local copy is reported, not judged (root can read anything, so skip there).
+if [[ "$(id -u)" != 0 ]]; then
+    root="${tmp}/unreadable"
+    mkdir -p "${root}/etc/systemd/system/docker.service.d"
+    printf '%s\n' "${good}" >"${root}/${rel}"
+    chmod 000 "${root}/${rel}"
+    out=$(TOWER_ROOT="${root}" bash "${check}" 2>&1)
+    rc=$?
+    if [[ "${rc}" -eq 1 ]] && grep -q 'not readable' <<<"${out}"; then
+        echo "ok: unreadable"
+    else
+        echo "FAIL: unreadable: rc=${rc} output: ${out}" >&2
+        fail=1
+    fi
+fi
 
 # The unset-root default must target the real /etc without erroring.
 TOWER_ROOT='' bash "${check}" >/dev/null 2>&1

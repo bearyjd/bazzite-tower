@@ -205,7 +205,7 @@ corrected or marked superseded, and its number is not reused.
 | tpm/present | DISAGREE-8: TPM2 present (`tpm0`, `/dev/tpmrm0`) | observed 2026-11-24 | none | docs/RUNBOOK.md § Boot-chain baseline |
 | tpm/present | DISAGREE-8: "TPM2 availability on this laptop is UNVERIFIED" (marked superseded in the source by a note of 2026-11-28 that points to the 2026-11-24 observation) | claimed | none | docs/prp/cloison-kvm-compartments.md § 5.9 Secrets |
 | tpm/keyslot | A TPM2 LUKS token bound to PCR 7 was enrolled on both volumes after the 2026-11-24 run (owner-reported) | claimed | none | docs/RUNBOOK.md § Boot-chain baseline |
-| tpm/unlock | TPM unlock is not yet verified | claimed | none | docs/RUNBOOK.md § Boot-chain baseline |
+| tpm/unlock | After `ujust tower-tpm-unlock reenroll`, the next reboot unlocked both volumes without a passphrase | observed 2026-12-18 | none | CHANGELOG.md § 2026-12-16 · r17.2 TPM unlock and game-software clean-up |
 | firmware/boot | `/boot` is unencrypted; PCR 7 does not cover initramfs or command line | claimed | none | docs/RUNBOOK.md § Boot-chain baseline |
 | firmware/boot | DISAGREE-9: whether the installed GRUB honours greenboot's boot counter is unverified (greenboot checked in the image only) | claimed | none | docs/RUNBOOK.md § Health-gated rollback (greenboot) and pinning the known-good deployment |
 | firmware/boot | DISAGREE-9: greenboot "rolled the system back" twice after a black-screen boot (owner observation, no greenboot log quoted; not re-verified) | claimed | none | docs/research/kwin-screenlocker-abi-2026-07-26/REPORT.md § Symptom |

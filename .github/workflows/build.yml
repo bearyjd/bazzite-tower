@@ -114,6 +114,13 @@ jobs:
           tests/test-udisks-mounted-btrfs-polkit-rule.sh
           tests/test-docker-libvirt-forwarding-hooks.sh
           tests/test-docker-dropin-drift.sh
+          tests/test-base-diff.sh
+          tests/test-base-watch-state.sh
+          tests/test-i915-drm-debug-capture.sh
+          tests/test-cloison-isolation.sh
+          tests/test-cloison-isolation-mutations.sh
+          python3 tests/test-doc-references.py
+          python3 tests/test-tower-acceptance.py
   # Required contexts are dependency gates over the build matrix.
   verify-required:
     name: Verify image (${{ matrix.variant }})
@@ -169,8 +176,8 @@ jobs:
     steps:
       - name: Prepare environment
         run: |
-          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> ${GITHUB_ENV}
-          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> ${GITHUB_ENV}
+          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> "${GITHUB_ENV}"
+          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> "${GITHUB_ENV}"
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -221,6 +228,7 @@ jobs:
         run: |
           set -uo pipefail
           container="bzverify-${{ matrix.variant }}"
+          # shellcheck disable=SC2329  # invoked by the EXIT trap
           cleanup() { podman rm -f "${container}" >/dev/null 2>&1 || true; }
           trap cleanup EXIT
           podman run -d --name "${container}" --privileged --systemd=always \
@@ -265,8 +273,8 @@ jobs:
     steps:
       - name: Prepare environment
         run: |
-          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> ${GITHUB_ENV}
-          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> ${GITHUB_ENV}
+          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> "${GITHUB_ENV}"
+          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> "${GITHUB_ENV}"
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -320,6 +328,7 @@ jobs:
         run: |
           set -uo pipefail
           container="bzverify-latest-stable"
+          # shellcheck disable=SC2329  # invoked by the EXIT trap
           cleanup() { podman rm -f "${container}" >/dev/null 2>&1 || true; }
           trap cleanup EXIT
           podman run -d --name "${container}" --privileged --systemd=always \

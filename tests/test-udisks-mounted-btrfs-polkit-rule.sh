@@ -66,6 +66,7 @@ const path = require('path');
 const dir = process.argv[2];
 const MOUNTED = '11111111-2222-3333-4444-555555555555';
 const OTHER   = '99999999-8888-7777-6666-555555555555';
+const HEXED   = 'abcdefab-cdef-abcd-efab-cdefabcdefab';   // also mounted; has letters, so case matters
 const rules = [];
 let spawnCalls = [];
 let spawnMode = 'normal';   // normal | throw-other | sandbox
@@ -79,6 +80,8 @@ const polkit = {
         // polkit.spawn throws on a non-zero exit; `test -d` exits 1 when absent.
         if (args.length === 3 && args[0] === '/usr/bin/test' && args[1] === '-d' &&
             args[2] === '/sys/fs/btrfs/' + MOUNTED) return '';
+        if (args.length === 3 && args[0] === '/usr/bin/test' && args[1] === '-d' &&
+            args[2] === '/sys/fs/btrfs/' + HEXED) return '';
         throw new Error('Command exited with non-zero status 1');
     },
     log: () => {},
@@ -121,6 +124,10 @@ const cases = [
     ['mount-system, shell metachar uuid -> no spawn', MS, bt(';reboot;'), 'normal', undefined, 0],
     ['mount-system, trailing newline uuid -> no spawn', MS, bt(MOUNTED + '\n'), 'normal', undefined, 0],
     ['mount-system, short uuid -> no spawn',          MS, bt('1111-2222'), 'normal', undefined, 0],
+    ['mount-system, UPPERCASE hex mounted fsid -> NO', MS, bt(HEXED.toUpperCase()), 'normal', 'no', 1],
+    ['mount-system, path prefix before uuid -> no spawn', MS, bt('../../' + MOUNTED), 'normal', undefined, 0],
+    ['mount-system, extra leading hex -> no spawn',   MS, bt('f' + MOUNTED), 'normal', undefined, 0],
+    ['mount-system, extra trailing hex -> no spawn',  MS, bt(MOUNTED + 'f'), 'normal', undefined, 0],
     ['mount-system, non-hex 36 chars -> no spawn',    MS, bt('zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz'), 'normal', undefined, 0],
     ['mount-system, spawn throws -> stock (fail safe)', MS, bt(MOUNTED), 'throw-other', undefined, 1],
     ['mount-system, sandbox denies spawn -> stock',   MS, bt(MOUNTED), 'sandbox', undefined, 1],

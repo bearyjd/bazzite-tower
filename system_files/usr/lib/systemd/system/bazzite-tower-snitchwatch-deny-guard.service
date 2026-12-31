@@ -10,10 +10,12 @@ DefaultDependencies=no
 Conflicts=shutdown.target
 Before=shutdown.target
 ConditionPathExists=/var/lib/bazzite-tower/snitchwatch-deny/state.json
+# No RemainAfterExit: every later start of the firewall must run the check
+# again, however often that is.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
-RemainAfterExit=yes
 TimeoutStartSec=45
 ExecStart=/usr/libexec/bazzite-tower-snitchwatch-deny revert-if-pending --boot
 

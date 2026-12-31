@@ -1,7 +1,7 @@
 # Contributing
 
 `bazzite-tower` is a personal bootc OS image, but every change goes through a real
-CI gate before `:latest` is published. This guide covers the local loop; for the
+CI gate before an image is published. This guide covers the local loop; for the
 *why* behind the image's choices read the [README](../README.md), and for how the
 pieces fit together read [docs/CODEMAPS/](./CODEMAPS/architecture.md).
 
@@ -96,8 +96,9 @@ scoped where useful (`fix(ci): …`, `feat(wifi-debug): …`).
 
 `build.yml` (source-contract tests → build → `tests/smoke.sh` →
 `tests/boot-check.sh`, no push on PRs) and `boot-test.yml` (when build paths change)
-run automatically. Each publishing workflow runs its own contract, build, smoke and
-boot stages *before* any push, so a failing image is not published. `base-refresh.yml` publishes `:snitchwatch-system` and can publish the
+run automatically; `lint.yml` and `snitchwatch-daemon-patch.yml` are path-filtered.
+The one image publisher runs its own contract, build, smoke and boot stages
+*before* any push, so a failing image is not published: `base-refresh.yml` publishes `:snitchwatch-system` and can publish the
 `none` profile to `:latest` on the owner's reviewed dispatch. It takes the
 product source and its tests from the
 policy-pinned commit and runs a shorter contract list.

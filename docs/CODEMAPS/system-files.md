@@ -16,8 +16,8 @@
 | `docker-libvirt-forwarding.timer` | timer, `WantedBy=timers.target` | `OnBootSec=2min`, `OnUnitInactiveSec=10min` | the `.service` | self-heal if an event was missed |
 
 Docker, Cockpit, and Waydroid are explicitly disabled in the image; Tailscale
-is enabled without a node identity. Other listed services are enabled in
-build.sh.
+is enabled without a node identity. Other listed services are enabled by the
+`build_files/build.d/` scripts.
 
 The image-owned `/usr/lib/systemd/system/logrotate.service.d/20-boot-log-label.conf`
 adds only `ExecStartPre=bazzite-tower-boot-log-label`; it preserves the vendor
@@ -38,8 +38,8 @@ logrotate command, timer and AC-power condition and enables no extra service.
 - `bazzite-tower-opensnitch-readiness` — dispatches the system profile to the read-only, root-only `bazzite-tower-snitchwatch-readiness` preflight. The preflight checks provenance, service hardening, socket/token permissions and the shipped fail-open policy. Confirmed operator deny is accepted. Missing or unsupported profile markers fail dispatch. GUI decisions require separate testing.
 - `bazzite-tower-opensnitch-ebpf-check` — read-only regular-file/ELF64 relocatable BPF header check for all three objects; the system profile requires `/usr/share/bazzite-tower/ebpf-manifest.json` whose kernel is the single `/usr/lib/modules/*` release and whose sha256s match the on-disk objects (built at image build, Track A). Build and smoke packaging gate, no kernel-load claim. `--runtime [--detail]` (root, read-only; wired into system readiness (FAIL refuses, WARN reported), `tower-health` (one line, UNKNOWN unprivileged) and soft in `tests/boot-check.sh`): MainPID of `opensnitch.service` + `ProcMonitorMethod` + `anon_inode:bpf_link` fd count + daemon-log fallback strings since unit start (epoch from `systemctl show --timestamp=unix`, log stamps UTC iff config `LogUTC`, and may follow ANSI SGR colour codes as the daemon writes them; pure `decide()`; every exit path ends in `RESULT:`) -> `RESULT: PASS|WARN|FAIL` (silent /proc fallback = FAIL); the `bpf_link` name is verified on 7.3.4; system fd floor is 17 (owner gate A, observed 2026-11-23; per-profile `EBPF_PROG_FD_FLOORS`); log strings are verified at source level only (a1353848), not observed in a live failing run; an unreadable/unknown profile file gives floor 1 + `WARN` (guard not applied) (`tests/test-opensnitch-ebpf-runtime.py`)
 - `bazzite-tower-snitchwatch-resources` — finite reporting-only Python sampler; default daemon/bridge MainPIDs plus optional GUI PIDs, interval CPU core percentages, RSS/threads, PID/starttime changes and missing/permission statuses; no traffic, command-line or environment reads. Offline fixtures: `tests/test-snitchwatch-resources.py`; owner A/B procedure in RUNBOOK
-- `bazzite-tower-snitchwatch-migrate` — explicit `check|apply|rollback` transaction; detects legacy conflicts and drift, records baseline state and supports restoration without changing fail-open policy
-- `bazzite-tower-snitchwatch-deny` — root `status [--json]|on [--revert-after N]|confirm|off|revert-if-pending [--boot]|publish-status`; system profile only, opt-in time-boxed `DefaultAction=deny` (single-key edit, exact backup in `/var/lib/bazzite-tower/snitchwatch-deny/`, transient revert timer, marker `/etc/bazzite-tower/snitchwatch-deny-optin`). `bazzite-tower-snitchwatch-deny-guard.service` (enabled by `build.d/96-snitchwatch-deny-guard.sh`) reverts a pending trial before `opensnitch.service` (an `opensnitch.service.d` drop-in makes it `Requires=`/`After=` the guard); common.py readiness accepts deny only with a confirmed marker. Image still ships allow. After each change it publishes `/run/snitchwatch/deny-status.json` (status schema 1 + `updatedAt`,`bootId`; GUI reads via the existing `:ro` mount) and `bazzite-tower-snitchwatch-deny-status.service` (non-fatal oneshot, not a firewall dependency) regenerates it at boot. Tests: `tests/test-snitchwatch-deny.py`
+- `bazzite-tower-snitchwatch-migrate` — explicit `check|apply|rollback` transaction; detects legacy conflicts and drift, records baseline state and supports restoration (also on SIGHUP, SIGTERM, SIGINT or SIGQUIT) without changing fail-open policy
+- `bazzite-tower-snitchwatch-deny` — root `status [--json]|on [--revert-after N]|confirm|off|revert-if-pending [--boot]|publish-status`; system profile only, opt-in time-boxed `DefaultAction=deny` (single-key edit, exact backup in `/var/lib/bazzite-tower/snitchwatch-deny/`, transient revert timer, marker `/etc/bazzite-tower/snitchwatch-deny-optin`). `bazzite-tower-snitchwatch-deny-guard.service` (enabled by `build.d/96-snitchwatch-deny-guard.sh`) reverts a pending trial (unless it is this boot's, unexpired, with an active timer) before every start of `opensnitch.service` (an `opensnitch.service.d` drop-in makes it `Requires=`/`After=` the guard); common.py readiness accepts deny only with a confirmed marker. Image still ships allow. After each change it publishes `/run/snitchwatch/deny-status.json` (status schema 1 + `updatedAt`,`bootId`; GUI reads via the existing `:ro` mount) and `bazzite-tower-snitchwatch-deny-status.service` (non-fatal oneshot, not a firewall dependency) regenerates it at boot. Tests: `tests/test-snitchwatch-deny.py`
 - `docker-libvirt-forwarding` — Docker `ExecStartPost` helper: takes a bounded-wait (30s) root-only `/run/docker-libvirt-forwarding.lock` (0600, read-only fd; never the helper file), discovers only active libvirt XML NAT bridges, derives each live IPv4 network and default uplink, and idempotently adds tagged `NEW,ESTABLISHED,RELATED` / `RELATED,ESTABLISHED` `DOCKER-USER` pairs; removes only stale rules bearing its own prefix and fails if Docker did not create that chain
 - `bazzite-tower-power-tuning` — write platform_profile + per-CPU EPP; skips absent/read-only knobs
 
@@ -95,6 +95,10 @@ activation, polkit action and private-state tmpfiles definition from the native
 factory. No scanner service or timer is installed. Readiness permits exactly
 `org.snitchwatch.Scanner=talk` only when the verified image's expected Flatpak
 finishArgs grant that name; owning the name, suffixes and wildcards still refuse.
+On the system bus it permits only `org.fedoraproject.FirewallD1=talk`, and only
+when finishArgs pin `--system-talk-name` for it (Host Firewall page); any other
+name or value refuses. Stock firewalld polkit rules let an active local wheel
+user change zones and direct rules without a prompt.
 Installed `[Context] filesystems=` must contain `/run/snitchwatch:ro`,
 `/run/snitchwatch-auth:ro` and `xdg-config/snitchwatch:create`, and may add only
 `xdg-config/kdeglobals:ro` or an exact `--filesystem=X` entry of those finishArgs
@@ -133,8 +137,9 @@ Wayland/X11 sandbox authority or runtime/release acceptance.
 ## ujust recipes (`/usr/share/ublue-os/just/60-custom.just`)
 
 - **Virtualization**: `vm-start`, `vm-stop`, `vm-list`, `vm-net-status`, `fix-vm-groups`
-- **Diagnostics**: `wifi-debug`, `tower-health`, `opensnitch-readiness` (selected-profile fail-open preflight)
-- **Host opt-ins**: `enable-docker` (root-equivalent group warning), `enable-cockpit` (loopback-only socket; prints a separate Tailscale Serve command), `enable-waydroid` (does not initialise Android)
+- **Diagnostics**: `wifi-debug`, `tower-health`, `tower-tpm-unlock`, `freeze-report`, `opensnitch-readiness` (selected-profile fail-open preflight), `snitchwatch-system-readiness`
+- **System bridge**: `snitchwatch-system-migrate`, `snitchwatch-deny`
+- **Host opt-ins**: `enable-ssh`, `enable-docker` (root-equivalent group warning), `enable-cockpit` (loopback-only socket; prints a separate Tailscale Serve command), `enable-waydroid` (does not initialise Android)
 
 ## bootc kargs (`/usr/lib/bootc/kargs.d/`, applied at install + every upgrade)
 
@@ -162,6 +167,7 @@ Wayland/X11 sandbox authority or runtime/release acceptance.
 - `/etc/systemd/system/cockpit.socket.d/10-loopback.conf` → clears Cockpit's wildcard listener and binds the opt-in socket only to `127.0.0.1` and `::1`
 - `/etc/systemd/system/docker.service.d/libvirt-forwarding.conf` → non-fatally runs `/usr/local/libexec/docker-libvirt-forwarding` after Docker creates `DOCKER-USER`; it does not alter Docker's FORWARD policy, Docker-managed chains, or nftables tables
 - `scripts/docker-dropin-drift-check.sh` (also run by `scripts/tower-diagnostic.sh`; `TOWER_ROOT` test seam, `tests/test-docker-dropin-drift.sh`) read-only warns when the `/etc` drop-in is missing, differs from the shipped `/usr/etc` copy or lacks the `-` prefix, and prints the `install` restore (never `rm`: the image ships the file in `/etc`) (reports "not compared" when the shipped copy is unreadable)
+- `scripts/tower-acceptance.sh` — host-run, read-only, no-sudo record of booted/staged digests and system daemon/bridge health; exit 0 pass, 1 FAIL, 2 UNKNOWN/WARN (eBPF needs root); prints the manual evidence checks. `tests/test-tower-acceptance.py`
 - `docker-libvirt-forwarding.{path,service,timer}` (table above) replace a libvirt network hook, which SELinux `virtnetworkd_t` cannot exec
 - `/etc/NetworkManager/dispatcher.d/90-docker-libvirt-forwarding` → asynchronously requests reconciliation on NetworkManager route, VPN, or reapply events; always returns success and invokes the helper only while Docker is active
 - `/usr/lib/bootc/install/50-signature-policy.toml` → asks bootc disk installation to enforce the image's container signature policy; it is image-owned rather than a disk-layout setting

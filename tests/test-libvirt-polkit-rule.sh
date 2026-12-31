@@ -89,6 +89,7 @@ const cases = [
     ['manage, no relevant group',          M, ['users'],            {}, undefined],
     ['monitor, wheel (action default applies)',   R, ['wheel'],     {}, undefined],
     ['monitor, libvirt (action default applies)', R, ['libvirt'],   {}, undefined],
+    ['unrelated action, wheel+libvirt (untouched)', 'org.freedesktop.systemd1.manage-units', ['wheel', 'libvirt'], {}, undefined],
 ];
 let failed = 0;
 for (const [name, id, groups, extra, want] of cases) {

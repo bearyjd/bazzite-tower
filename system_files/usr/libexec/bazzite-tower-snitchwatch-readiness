@@ -32,5 +32,5 @@ if __name__ == "__main__":
     try:
         main()
     except (common.Refusal, OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
-        print("NOT READY: "+str(error), file=sys.stderr)
+        print("NOT READY: "+str(error).encode("unicode_escape").decode("ascii"), file=sys.stderr)
         sys.exit(1)

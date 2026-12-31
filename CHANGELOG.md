@@ -12,6 +12,62 @@ r16.1 are historical names used in the project documentation.
   `publish-none` run has been recorded. `:stable` remains frozen.
   [Source](https://github.com/bearyjd/bazzite-tower/pull/311) · [Publisher](https://github.com/bearyjd/bazzite-tower/pull/313) · [Legacy retirement](https://github.com/bearyjd/bazzite-tower/pull/314)
 
+## 2026-12-24 · Recovery helper hardening and compressed layers
+
+- `:snitchwatch-system` published from Tower source `35031cda` with
+  Snitchwatch `2a34dfb6` (unchanged). The image digest is
+  `sha256:d6552ff96c698c15aab6e1d3d088dfa2f2210b3ba94aec06ea27b86bfe263bcf`, on
+  Bazzite `45.20261221` with kernel `7.3.9-ogc1.1.fc45`. All release jobs for
+  this image passed and its build attestation verified.
+  [Publish run](https://github.com/bearyjd/bazzite-tower/actions/runs/51521459620) · [Tower #361](https://github.com/bearyjd/bazzite-tower/pull/361)
+- Published layers are now zstd-compressed: about 5.3 GB to download in full,
+  down from about 13.9 GB. The first upgrade to a compressed image fetches every
+  layer again. [Tower #360](https://github.com/bearyjd/bazzite-tower/pull/360)
+- The firewall `migrate` and `deny off` helpers finish or record their recovery
+  when interrupted, and the boot guard runs on each daemon start. Checked with
+  fixture tests only. [Tower #358](https://github.com/bearyjd/bazzite-tower/pull/358)
+- Helpers run inline Python in isolated mode and escape refusal messages.
+  [Tower #357](https://github.com/bearyjd/bazzite-tower/pull/357)
+- Laptop runtime acceptance of this image is pending.
+
+## 2026-12-23 · Snitchwatch rule evidence bridge
+
+- `:snitchwatch-system` published from Tower source `9b10fb8c` with
+  Snitchwatch `2a34dfb6`. The image digest is
+  `sha256:715c9b5263cb212ded154f4ee6c344993416ab3be6ac7b9d81452a588ec42aa0`, on
+  Bazzite `45.20261221` with kernel `7.3.9-ogc1.1.fc45`. All release jobs passed.
+  [Publish run](https://github.com/bearyjd/bazzite-tower/actions/runs/51225436658) ·
+  [Tower #353](https://github.com/bearyjd/bazzite-tower/pull/353) · [Tower #354](https://github.com/bearyjd/bazzite-tower/pull/354)
+- The bridge can report read-only evidence about rules that name an exact path
+  under `/usr/bin`, and compare an executable with a baseline kept for the
+  current connection. [Snitchwatch #530](https://github.com/bearyjd/snitchwatch/pull/530) · [Snitchwatch #533](https://github.com/bearyjd/snitchwatch/pull/533)
+- Import preview also lists live rules that the saved file lacks. Applying an
+  import is unchanged. [Snitchwatch #530](https://github.com/bearyjd/snitchwatch/pull/530)
+- The matching GUI is the separately installed
+  [r18 candidate Flatpak](https://github.com/bearyjd/snitchwatch/releases/tag/r18-candidate),
+  a prerelease built from Snitchwatch `2059616d`. Laptop runtime acceptance of
+  the image and the GUI is pending.
+
+## 2026-12-21 · Snitchwatch daemon diagnostics and blocklist recovery
+
+- `:snitchwatch-system` published from Tower source `38da2059` with
+  Snitchwatch `10cfae30`. The image digest is `sha256:2248d9e1037fa03b8448d96f532a4239e2350f4bf16bb28b6ec1ef8f037cd72c`, on
+  Bazzite `45.20261217` with kernel `7.3.9-ogc1.1.fc45`. Build, boot, smoke, and
+  candidate validation passed. The registry signature, signed source attestation,
+  and build provenance were verified. [Publish run](https://github.com/bearyjd/bazzite-tower/actions/runs/50723303514)
+- The bridge keeps an active monitor fallback alert when the same daemon
+  reconnects. Overlapping streams preserve the replacement daemon’s evidence
+  and ignore late legacy reports. [Snitchwatch #521](https://github.com/bearyjd/snitchwatch/pull/521)
+- The daemon reports aggregate blocklist load failures. A compatible Snitchwatch
+  client shows the warning in Blocklists and Daemon Health, then clears stale
+  warnings on disconnect. The bridge also refreshes live rule edits when the
+  number of rules stays the same. [Tower #344](https://github.com/bearyjd/bazzite-tower/pull/344) · [Snitchwatch #520](https://github.com/bearyjd/snitchwatch/pull/520) · [Snitchwatch #522](https://github.com/bearyjd/snitchwatch/pull/522)
+- Whole-store history removal is reserved for Clear. The bridge can start
+  before clock synchronization. [Snitchwatch #519](https://github.com/bearyjd/snitchwatch/pull/519)
+- The [daemon evidence runbook](docs/RUNBOOK.md#system-daemon-evidence-checks)
+  documents VM checks for reconnects, live rule edits, and blocklist refusal and
+  recovery. Laptop runtime acceptance is pending.
+
 ## 2026-12-16 · r17.2 TPM unlock and game-software clean-up
 
 - `:snitchwatch-system` published from accepted Tower source `12e5869a` as

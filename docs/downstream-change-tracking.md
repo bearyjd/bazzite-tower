@@ -3,8 +3,9 @@
 **Status:** Layers 1–5 implemented (digest-pinned default + smoke and exact
 candidate runtime gates + upstream package-diff early warning + issue
 notifications). The `safe-pin` and `latest-kernel` lanes are retired; the floating
-early-warning role moved to the PR `system-stable` verify leg (upstream `:stable`,
-system profile). The `snitchwatch-system` PR leg builds on the Containerfile pin.
+early-warning role moved to the PR verify legs on upstream `:stable`
+(`system-stable`, system profile; `latest-stable`, `none` profile). The
+`snitchwatch-system` PR leg builds on the Containerfile pin.
 **Goal:** keep `bazzite-tower` riding the cutting edge of upstream Bazzite
 (`ghcr.io/ublue-os/bazzite-nvidia-open:stable`) while guaranteeing that an upstream
 change can never silently land a broken image on the laptop — and that we get a
@@ -14,28 +15,35 @@ GitHub-issue notification the moment something does break.
 
 ## 1. The problem, stated precisely
 
-The safe image is `FROM ghcr.io/ublue-os/bazzite-nvidia-open@sha256:…` plus
-[`build_files/build.sh`](../build_files/build.sh). CI today
-([`build.yml`](../.github/workflows/build.yml)) validates three things, on a
-weekly Sunday cron:
+The image is a Bazzite base plus
+[`build_files/build.sh`](../build_files/build.sh). The `Containerfile` pins the
+default base by digest; the daily publisher resolves upstream `:stable` itself.
+Pull-request and pre-publication builds are checked for four things:
 
 1. the container **builds**, and
 2. `bootc container lint` passes, and
-3. the exact candidate boots its systemd and passes `tests/boot-check.sh`.
+3. `tests/smoke.sh` passes against the built image, and
+4. the image boots its systemd and passes `tests/boot-check.sh`.
+
+[`build.yml`](../.github/workflows/build.yml) does this on pull requests,
+[`base-refresh.yml`](../.github/workflows/base-refresh.yml) daily (07:17 UTC)
+before it publishes (with `tests/smoke.sh` and `tests/boot-check.sh` from the policy-pinned
+source commit, so a new assertion applies there only after a repin). [`boot-test.yml`](../.github/workflows/boot-test.yml) runs
+the build and boot check (no smoke step) weekly and on image-affecting PRs.
 
 `build.yml` publishes nothing; `:snitchwatch-system` is published by `base-refresh.yml` (daily), and the laptop follows it. `:stable` stays frozen. The owner can dispatch the reviewed `none` profile to `:latest`; its first publication is pending. **"Build is green" is not the same as "image works."**
-Our two highest-risk areas fail in different ways, and only one of those ways is
-currently caught:
+The highest-risk areas fail in different ways:
 
 | Area | Dominant failure mode | Caught by CI today? |
 |------|----------------------|---------------------|
-| **QEMU / libvirt** — the `qemu` sysusers/orphan-shadow dance, the five modular `virt*.socket` enables, `libvirtd.service` masking, default-network autostart symlink | Mostly **build-time** (a renamed package or a unit that no longer exists makes `systemctl enable` error) **but also silent runtime** (the qemu-user logic stops creating the user → `virtqemud` crash-loops on boot, yet the build was green) | Build-time: **yes**. Runtime: **no** |
-| **Wi-Fi backend guard** | Almost entirely **silent runtime** — depends on NetworkManager's `wifi.backend` config semantics, the presence of `iwd`/`wpa_supplicant`, and unit ordering. None of that is exercised by a `dnf install` | **No** |
-| **Docker CE / `$releasever`** | **Build-time** — Fedora bumps (e.g. F44 → F45) before Docker CE publishes that `baseurl`, so the repo 404s | **Yes** (weekly) |
+| **QEMU / libvirt** — the `qemu` sysusers/orphan-shadow dance, the six modular `virt*.socket` enables, `libvirtd.service` masking, default-network autostart symlink | Mostly **build-time** (a renamed package or a unit that no longer exists makes `systemctl enable` error) **but also silent runtime** (the qemu-user logic stops creating the user → `virtqemud` crash-loops on boot, yet the build was green) | Build-time: **yes**. Runtime: **partly**. `boot-check.sh` fails if the `qemu` user, the `virtqemud`/`virtnetworkd` sockets or the `qemu:///system` connect break; the other sockets, the `libvirtd.service` mask and the autostart symlink are checked on disk only (`smoke.sh`) |
+| **Wi-Fi backend guard** | Almost entirely **silent runtime** — depends on NetworkManager's `wifi.backend` config semantics, the presence of `iwd`/`wpa_supplicant`, and unit ordering. None of that is exercised by a `dnf install` | **Partly**. `smoke.sh` checks the unit, helper and `wpa_supplicant` are present; `boot-check.sh` fails if the guard does not run cleanly. No step in either sets up "`iwd` selected but not enabled", so the fallback is not tested; NetworkManager being active is informational only |
+| **Docker CE / `$releasever`** | **Build-time** — Fedora bumps (e.g. F44 → F45) before Docker CE publishes that `baseurl`, so the repo 404s | **Yes** when the base CI builds on has moved: PR legs on `:stable` and the daily refresh. The weekly boot test builds the pinned default, so it does not see a new upstream release |
 
-The blind spot is the **silent runtime** column: the QEMU sysusers hack and the
-*entire* Wi-Fi guard are precisely the kind of logic that keeps compiling while
-quietly doing nothing after an upstream change.
+The blind spot was **silent runtime** behaviour: the QEMU sysusers hack and the
+Wi-Fi guard are the kind of logic that keeps compiling while quietly doing nothing
+after an upstream change. The boot check now covers the main QEMU path (the table
+above lists what it does not); the guard's fallback behaviour is still uncovered.
 
 The specific upstream changes that can trigger each failure:
 
@@ -146,18 +154,19 @@ catches a large fraction of regressions.
 
 ### Layer 3 — Boot test (the only thing that proves *runtime* behavior)
 
-> **Implemented as a promotion gate (with a hosted-runner-friendly twist).** GitHub-hosted runners
+> **Implemented as a publication gate (with a hosted-runner-friendly twist).** GitHub-hosted runners
 > have no `/dev/kvm`, so instead of a TCG VM boot,
-> `.github/workflows/build.yml` boots each exact matrix candidate's own systemd as PID 1 with
+> `base-refresh.yml` (before publishing) and the `build.yml` PR verify legs boot each
+> built image's own systemd as PID 1 with
 > `podman run --systemd=always` (a path these ublue/Bazzite images are built to
 > support) and runs `tests/boot-check.sh` inside it via `podman exec`. That
 > reliably exercises socket activation, the oneshots and the guard, and — the key
 > check — **connects to `qemu:///system`**, the end-to-end proof the qemu user
-> resolves and `virtqemud` initializes (regression #8). Checks that genuinely
-> need a real kernel/bootloader/netfilter (kargs application, full NM device
-> management, the Docker daemon) are SOFT (reported, non-fatal); kargs presence
-> stays covered by the smoke test. Runs on image-affecting PRs, weekly (Sun 07:00
-> UTC, after the build), and on demand; scheduled failures open a
+> resolves and `virtqemud` initializes (regression #8). Checks the container cannot
+> answer reliably (such as NetworkManager and OpenSnitch being active) are SOFT
+> (reported, non-fatal). Kargs application is not checked; the smoke test covers
+> the `kargs.d` files. `boot-test.yml` runs the same script on image-affecting PRs,
+> weekly (Sun 07:00 UTC) and on demand; its scheduled and manual failures open a
 > `boot-test-failure` issue. The original VM-based sketch below is kept for
 > reference.
 
@@ -174,14 +183,15 @@ to reach `multi-user.target`) and run in-guest:
   the Wi-Fi guard behaves.
 - `bootc status` shows the kargs applied (IOMMU).
 
-The hosted-runner systemd check now runs pre-promotion on every build and PR;
+The hosted-runner systemd check now runs before publication and on PRs;
 the separate scheduled workflow remains a diagnostic signal. This closes the
-Wi-Fi and virtqemud silent-runtime gap that Layer 2 can only approximate.
+virtqemud silent-runtime gap that Layer 2 can only approximate. For Wi-Fi it
+proves only that the guard runs, not that its fallback works.
 
 ### Layer 4 — Upstream "what changed" early warning
 
 > **Implemented.** `.github/workflows/base-watch.yml` runs daily (05:00 UTC,
-> ahead of the Sunday build): it pulls `bazzite-nvidia-open:stable`, builds a package
+> ahead of the daily base-refresh): it pulls `bazzite-nvidia-open:stable`, builds a package
 > manifest, and `ci/base-diff.py` diffs it against the last-seen manifest,
 > filtered to the blast-radius regex. On a blast-radius change it opens/comments
 > on a deduplicated `base-bump` issue with a `name old → new` summary, then
@@ -229,7 +239,7 @@ eyes before it has a chance to bite.
 > by digest. Bumps are made by hand in a reviewed PR (the weekly bump automation was
 > removed); `renovate.json` disables that package. The
 > pin does not decide every build: `base-refresh.yml` resolves its own base and
-> the `system-stable` PR leg tracks the floating `:stable` tag. The original sketch,
+> the `system-stable` and `latest-stable` PR legs track the floating `:stable` tag. The original sketch,
 > written before the decision, is kept below for reference.
 
 The then-current approach floats the `:stable` tag and relies on the promotion
@@ -260,6 +270,9 @@ Layers 1–2 landed.
 ---
 
 ## 6. Concrete file touch-list (for when we implement)
+
+> Original plan, not the as-built layout: for example, `build.yml` has no `promote`
+> job, and `boot-test.yml` runs weekly and builds a container image, not a qcow2.
 
 - `.github/workflows/build.yml` — split into `build` → `test` → `promote`;
   candidate tag on build; promote gated on `needs: test`; issue-on-failure step.

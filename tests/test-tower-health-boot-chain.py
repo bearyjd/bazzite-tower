@@ -29,6 +29,7 @@ elif name == "mokutil":
            "noshim": "SecureBoot enabled\nSecureBoot validation is disabled in shim",
            "weird": "SecureBoot maybe"}[mode])
 elif name == "findmnt":
+    if args[-1] == "/sysroot" and env.get("NO_SYSROOT"): sys.exit(1)
     src = env.get("ROOT_SRC", "/dev/mapper/luks-root")
     if src == "none": sys.exit(1)
     print(src)
@@ -39,6 +40,8 @@ elif name == "lsblk":
     print(chain.replace(";", "\n"))
 elif name == "cryptsetup":
     if args[0] == "status":
+        if env.get("CS_NAME") not in (None, args[1]):
+            print("wrong mapping " + args[1], file=sys.stderr); sys.exit(4)
         mode = env.get("CS_STATUS", "LUKS2")
         if mode == "denied":
             print("/dev/mapper/x is inactive.", file=sys.stderr); sys.exit(4)
@@ -53,6 +56,7 @@ elif name == "cryptsetup":
         print("LUKS header information\nVersion:        2\nTokens:")
         if mode == "tpm2": print("  0: systemd-tpm2")
         elif mode == "fido": print("  0: systemd-fido2")
+        elif mode == "mention": print("  0: user-note\n\tnote: systemd-tpm2 was removed")
         print("Digests:\n  0: pbkdf2")
 else:
     raise SystemExit("unexpected command: " + name)
@@ -178,6 +182,26 @@ class BootChain(unittest.TestCase):
     def test_lsblk_failure_is_unknown(self):
         self.env = {k: v for k, v in self.env.items() if k != "LSBLK"}
         self.assertTrue(self.run_bc()["Root encryption"].startswith("UNKNOWN"))
+
+    def test_root_is_found_without_a_sysroot_mount(self):
+        self.assertTrue(self.run_bc(NO_SYSROOT="1")["Root encryption"].startswith("PASS LUKS2"))
+
+    def test_a_non_device_source_is_named_as_such(self):
+        value = self.run_bc(ROOT_SRC="composefs")["Root encryption"]
+        self.assertIn("root source is not a block device", value)
+
+    def test_lvm_on_luks_reports_the_partition_under_the_crypt_layer(self):
+        chain = "lvm vg-root /dev/mapper/vg-root;" + LUKS_CHAIN
+        result = self.run_bc(LSBLK=chain, CS_NAME="luks-root")
+        self.assertTrue(result["Root encryption"].startswith("PASS LUKS2"), result)
+        self.assertTrue(result["TPM2 LUKS keyslot"].startswith("PASS"), result)
+
+    def test_stacked_crypt_reports_the_layer_nearest_the_root(self):
+        chain = "crypt outer /dev/mapper/outer;crypt inner /dev/mapper/inner;part nvme0n1p3 /dev/nvme0n1p3"
+        self.assertTrue(self.run_bc(LSBLK=chain, CS_NAME="outer")["Root encryption"].startswith("PASS LUKS2"))
+
+    def test_the_words_systemd_tpm2_outside_a_token_line_are_not_an_enrollment(self):
+        self.assertTrue(self.run_bc(CS_DUMP="mention")["TPM2 LUKS keyslot"].startswith("WARN"))
 
     # TPM presence
     def test_tpm_present(self):

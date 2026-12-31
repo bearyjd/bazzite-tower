@@ -329,7 +329,10 @@ def collect(root, data, profile, base, version):
     (data / 'installed.json').write_bytes(pub.canonical(write_installed))
     records = actual_inventory(image, data / 'rpms.tsv')
     (data / 'sbom.json').write_bytes(pub.canonical(rpm.make_document(records, p['sourceCreated'])))
-    subprocess.run(['podman', 'unshare', 'skopeo', 'copy', '--all', '--preserve-digests', 'containers-storage:' + image,
+    # Local storage holds uncompressed layers, so this first copy must compress
+    # them. Its manifest digest is the one validated, signed and published; every
+    # later copy preserves it.
+    subprocess.run(['podman', 'unshare', 'skopeo', 'copy', '--all', '--dest-compress-format', 'zstd', 'containers-storage:' + image,
                     'oci-archive:' + str(data / 'image.oci.tar') + ':refresh'], check=True)
     proof = evidence(p, profile, base, version, pub.image_identity(data / 'image.oci.tar'), pub.file_sha(data / 'sbom.json'), inventory_kernel(records))
     proof['installedSha256'] = pub.file_sha(data / 'installed.json')

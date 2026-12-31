@@ -35,4 +35,5 @@ Logs copied under multiple Codex filenames are not deduplicated by session ID.
 `python3 tests/test-agent-token-report.py` creates tiny synthetic logs in a
 temporary HOME to verify deduplication, filters, cumulative deltas, resets,
 latest rates, content privacy, malformed input, and the CLI without opening
-real transcripts. The tool does not participate in image builds or CI gates.
+real transcripts. The tool does not participate in image builds; `build.yml`
+`source-gates` runs its test.

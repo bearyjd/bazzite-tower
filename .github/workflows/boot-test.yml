@@ -43,7 +43,7 @@ env:
 jobs:
   boot-test:
     name: Boot image and check runtime behaviour
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
@@ -121,7 +121,7 @@ jobs:
     name: Report boot test result
     needs: boot-test
     if: always() && github.event_name != 'pull_request' && (needs.boot-test.result == 'failure' || needs.boot-test.result == 'success')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       issues: write
     steps:

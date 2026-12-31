@@ -44,7 +44,7 @@ concurrency:
 jobs:
   build-iso:
     name: Build live ISO (amd64)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       packages: read

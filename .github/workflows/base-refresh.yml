@@ -22,7 +22,7 @@ jobs:
   resolve:
     if: github.repository == 'bearyjd/bazzite-tower' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule'
       || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     outputs:
@@ -75,7 +75,7 @@ jobs:
         UPSTREAM_BASE: ${{ steps.resolve.outputs.base }}
   build:
     needs: resolve
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     strategy:
@@ -195,7 +195,7 @@ jobs:
     needs:
     - resolve
     - build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       actions: read
@@ -240,7 +240,7 @@ jobs:
     - validate-system
     if: github.repository == 'bearyjd/bazzite-tower' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule'
       || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       actions: read
@@ -380,7 +380,7 @@ jobs:
       github.actor == 'bearyjd' && github.triggering_actor == 'bearyjd'
     needs:
     - resolve
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     env:
@@ -490,7 +490,7 @@ jobs:
     needs:
     - resolve
     - build-none
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       actions: read
@@ -537,7 +537,7 @@ jobs:
       github.repository == 'bearyjd/bazzite-tower' && github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_dispatch' && inputs.publish_latest == true &&
       github.actor == 'bearyjd' && github.triggering_actor == 'bearyjd'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       actions: read

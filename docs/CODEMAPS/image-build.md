@@ -7,7 +7,7 @@
 ## Accepted products and upstream base refresh
 
 `.github/base-refresh-policy.json` pins both accepted product profiles to
-`35031cda986dcf9d0ef12b71e24f08f3797cd4c1`. The scheduled system refresh publishes
+`4702203a05daa53bc95f9e47cd31121a41757050`. The scheduled system refresh publishes
 `:snitchwatch-system`. Only the owner’s reviewed dispatch with `publish_latest=true`
 can publish the `none` profile as `:latest`. Legacy `:stable` stays frozen. Historically, the r16.1 policy transition followed protected
 promotion and independent destination signature/SPDX checks. Host runtime

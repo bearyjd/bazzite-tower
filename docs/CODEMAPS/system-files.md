@@ -95,6 +95,10 @@ activation, polkit action and private-state tmpfiles definition from the native
 factory. No scanner service or timer is installed. Readiness permits exactly
 `org.snitchwatch.Scanner=talk` only when the verified image's expected Flatpak
 finishArgs grant that name; owning the name, suffixes and wildcards still refuse.
+On the system bus it permits only `org.fedoraproject.FirewallD1=talk`, and only
+when finishArgs pin `--system-talk-name` for it (Host Firewall page); any other
+name or value refuses. Stock firewalld polkit rules let an active local wheel
+user change zones and direct rules without a prompt.
 Installed `[Context] filesystems=` must contain `/run/snitchwatch:ro`,
 `/run/snitchwatch-auth:ro` and `xdg-config/snitchwatch:create`, and may add only
 `xdg-config/kdeglobals:ro` or an exact `--filesystem=X` entry of those finishArgs

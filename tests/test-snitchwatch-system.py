@@ -996,6 +996,8 @@ class SystemBehavior(unittest.TestCase):
         self.assertEqual(granted, {"/run/snitchwatch:ro", "/run/snitchwatch-auth:ro", "xdg-config/snitchwatch:create",
                                    "/var/lib/flatpak/exports/share:ro", "xdg-data/flatpak/exports/share:ro",
                                    "xdg-data/applications:ro", "xdg-data/icons:ro"})
+        system_bus = [arg for arg in pins if arg.startswith(("--system-talk-name=", "--system-own-name=")) or arg.endswith("=system-bus")]
+        self.assertEqual(system_bus, ["--system-talk-name=org.fedoraproject.FirewallD1"])
 
     def test_flatpak_icon_exports_require_pinned_finish_args(self):
         pins = json.loads((REPO/"build_files/firewall/snitchwatch-system-pins.json").read_text())["flatpakFinishArgs"]
@@ -1058,6 +1060,46 @@ class SystemBehavior(unittest.TestCase):
                 path.write_text(text.replace("sockets=x11;wayland;fallback-x11;", "sockets="+sockets+";"))
                 with self.assertRaisesRegex(common.Refusal, "network/socket/device authority"):
                     common.flatpak_profiles(self.ctx)
+
+    def test_flatpak_firewalld_talk_requires_exact_pin(self):
+        firewall = "org.fedoraproject.FirewallD1"
+        other = "org.freedesktop.systemd1"
+        pin = "--system-talk-name=" + firewall
+        other_pin = "--system-talk-name=" + other
+        path = self.canonical_flatpak()
+        original = path.read_text()
+        policy = original + "\n[System Bus Policy]\n"
+        for args, entries in (
+            ([], firewall + "=talk"),
+            ([pin], firewall + "=own"),
+            ([pin], firewall + "=see"),
+            ([other_pin], other + "=talk"),
+            ([pin, other_pin], firewall + "=talk\n" + other + "=talk"),
+            ([pin], firewall + ".config=talk"),
+            (["--system-own-name=" + firewall], firewall + "=talk"),
+            (["--system-talk-name=org.fedoraproject.*"], firewall + "=talk"),
+        ):
+            with self.subTest(args=args, entries=entries):
+                self.ctx.manifest["flatpak"]["finishArgs"] = args
+                self.ctx.write(common.MANIFEST, json.dumps(self.ctx.manifest))
+                path.write_text(policy + entries + "\n")
+                with self.assertRaisesRegex(common.Refusal, "system bus authority"):
+                    common.flatpak_profiles(self.ctx)
+
+        self.ctx.manifest["flatpak"]["finishArgs"] = [pin]
+        self.ctx.write(common.MANIFEST, json.dumps(self.ctx.manifest))
+        path.write_text(original)
+        common.flatpak_profiles(self.ctx)
+        path.write_text(policy + firewall + "=talk\n")
+        common.flatpak_profiles(self.ctx)
+
+    def test_flatpak_real_pins_accept_their_system_bus_grant(self):
+        path = self.canonical_flatpak()
+        pins = json.loads((REPO/"build_files/firewall/snitchwatch-system-pins.json").read_text())["flatpakFinishArgs"]
+        self.ctx.manifest["flatpak"]["finishArgs"] = pins
+        self.ctx.write(common.MANIFEST, json.dumps(self.ctx.manifest))
+        path.write_text(path.read_text() + "\n[System Bus Policy]\norg.fedoraproject.FirewallD1=talk\n")
+        common.flatpak_profiles(self.ctx)
 
     def test_flatpak_canonical_metadata_preserves_other_authority_refusals(self):
         path = self.canonical_flatpak();text = path.read_text()

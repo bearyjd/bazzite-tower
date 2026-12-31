@@ -465,7 +465,7 @@ method or an unpinned `ebpf` config fails this readiness contract as policy drif
 readiness does not enable enforcement.
 Readiness runs its helpers (`flatpak`, `systemctl`, `ss`, `busctl`, `getent`, `python3`, `systemd-run`) by fixed `/usr/bin` path with a minimal environment, ignoring the caller's `PATH`; the root entry scripts run `python3 -I` so `PYTHONPATH`/user site are ignored. A missing helper, or unparseable, non-regular, symlinked, FIFO or over-64-KiB user-store Flatpak metadata, metadata with any line outside the canonical `key=value`/`[section]`/`#comment` grammar (indentation, `\r`, `\f` and other control characters make Python's configparser and Flatpak's GKeyFile read the file differently), a section outside Application/Build/Context/Environment/Session Bus Policy/System Bus Policy/the Debug extension, or a `[Context]` key outside `shared`/`sockets`/`devices`/`filesystems`/`persistent` (extend `CONTEXT_KEYS`/`METADATA_SECTIONS` in the same change that adds a Flatpak permission), prints `NOT READY: ...` and exits 1.
 The installed GUI's `filesystems=` must hold `/run/snitchwatch:ro`, `/run/snitchwatch-auth:ro` and `xdg-config/snitchwatch:create` and may add only `xdg-config/kdeglobals:ro` plus exact `--filesystem=` entries of the image's pinned `flatpakFinishArgs` (the four read-only icon exports); anything else, including a `:rw`/`:create` variant or `home`/`host-os`, prints `NOT READY: same-ID Flatpak filesystem profile mismatch`. Compare with `grep ^filesystems= ~/.local/share/flatpak/app/org.snitchwatch.Snitchwatch/x86_64/*/active/metadata` (every installed branch is checked).
-It is read-only and cannot prove a GUI answers prompts. Migration and rollback
+The only system bus grant accepted is `org.fedoraproject.FirewallD1=talk`, and only when the image's pinned `flatpakFinishArgs` request it. It is read-only and cannot prove a GUI answers prompts. Migration and rollback
 must preserve the recorded legacy baseline and reject unexpected live `/etc`
 policy/address drift or user-unit/Flatpak overrides (one exception: `rollback`
 ignores per-user Flatpak override files, so they cannot block recovery; `check`,
@@ -582,6 +582,8 @@ to use it. The GUI negotiates bridge capabilities separately from firewalld.
 With the updated GUI, opening Host Firewall shows the live firewalld settings.
 Loading Saved settings is an explicit action and may ask for administrator
 authorization. Firewalld handles authorization when the operator applies a change.
+With the stock polkit rules, an active local `wheel` user is not prompted for
+zone or direct-rule changes, so the GUI can make them without a password.
 The Host Firewall page is separate from OpenSnitch rules.
 
 ### Historical r16.2 preparation and owner acceptance

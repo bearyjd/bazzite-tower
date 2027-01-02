@@ -1830,8 +1830,8 @@ sudo rm /etc/systemd/journald.conf.d/99-retention.conf  # -> 90-tower-journal-ca
 ## CPU power & thermal
 
 The box boots into the firmware's most conservative state — cpufreq
-`EPP=power`, ACPI `platform_profile=low-power` — with no power daemon, throttling a
-plugged-in homelab. The image sets a **balanced** baseline:
+`EPP=power`, ACPI `platform_profile=low-power` — throttling a plugged-in homelab. The bases audited
+2026-12-21 also ship `tuned`; whether it overrides the values below is unchecked. The image sets a **balanced** baseline:
 
 - `bazzite-tower-power-tuning.service` (oneshot, runs `…/libexec/bazzite-tower-power-tuning`
   at boot) sets `platform_profile=balanced` and cpufreq `EPP=balance_performance`

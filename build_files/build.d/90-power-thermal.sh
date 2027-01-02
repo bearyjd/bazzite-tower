@@ -3,10 +3,12 @@ set -euo pipefail
 
 # ── CPU power/thermal: balanced baseline ──────────────────────────────────────
 # The box boots into the firmware's low-power state (cpufreq EPP=power, ACPI
-# platform_profile=low-power) with no power daemon, throttling a plugged-in
-# homelab (96 throttle events/boot observed). Install thermald for proper Meteor
-# Lake thermal management, and enable a oneshot that sets a balanced EPP + platform
-# profile at boot (helper + unit ship in system_files/).
+# platform_profile=low-power), throttling a plugged-in homelab (96 throttle
+# events/boot observed). Install thermald for proper Meteor Lake thermal
+# management, and enable a oneshot that sets a balanced EPP + platform profile at
+# boot (helper + unit ship in system_files/). The audited bases (2026-12-21) also
+# ship tuned and tuned-ppd enabled; whether they override these values on the
+# laptop is unchecked (.agent_native/agent_roadmap.md item 12).
 dnf install -y thermald
 systemctl enable thermald.service
 systemctl enable bazzite-tower-power-tuning.service

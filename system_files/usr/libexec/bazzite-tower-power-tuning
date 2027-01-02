@@ -3,8 +3,8 @@
 #
 # This ThinkPad P1 Gen 7 runs as a plugged-in homelab/VFIO tower, but boots into
 # the firmware's most conservative state: cpufreq EPP=power and ACPI
-# platform_profile=low-power, with no power daemon managing it (96 throttle events
-# per boot observed). That caps CPU throughput for VMs and builds. Nudge both to a
+# platform_profile=low-power (96 throttle events per boot observed). Audited bases
+# also ship tuned; whether it overrides these values is unchecked. That caps CPU throughput for VMs and builds. Nudge both to a
 # balanced baseline. Idempotent and defensive: skips any knob that's absent or
 # read-only (older firmware, a different cpufreq driver). thermald handles thermal
 # limits separately. Runs every boot; EPP can also reset across suspend, so re-run

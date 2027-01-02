@@ -32,8 +32,9 @@ chmod 0644 /usr/lib/systemd/system-sleep/sysstat.sleep
 
 # ── Cockpit: web UI for system, services, storage, logs, podman (opt-in) ───────
 # Homelab management surface on :9090. The base already ships most of Cockpit
-# (bridge/system/networkmanager/storaged/podman/files/selinux) and does NOT ship
-# cockpit-machines or libvirt-dbus (verified with rpm -q on the base image).
+# (bridge/system/networkmanager/storaged/podman/files) and does NOT ship
+# cockpit-selinux, cockpit-machines or libvirt-dbus (rpm -q on the bases audited
+# 2026-12-21).
 # There is deliberately NO Virtual Machines page: cockpit-machines pulls in
 # libvirt-dbus, which let any group-libvirt process manage qemu:///system over
 # the system bus without a polkit prompt, bypassing

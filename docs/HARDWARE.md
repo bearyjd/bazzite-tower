@@ -178,7 +178,7 @@ corrected or marked superseded, and its number is not reused.
 
 | Component | Fact | Status | Depends (file) | Source (file § heading) |
 |---|---|---|---|---|
-| power/firmware-default | Boots with cpufreq `EPP=power` and ACPI `platform_profile=low-power`, no power daemon (undated) | claimed | libexec/bazzite-tower-power-tuning | docs/RUNBOOK.md § CPU power & thermal |
+| power/firmware-default | Boots with cpufreq `EPP=power` and ACPI `platform_profile=low-power` (undated) | claimed | libexec/bazzite-tower-power-tuning | docs/RUNBOOK.md § CPU power & thermal |
 | thermal/throttle | 96 throttle events per boot (undated) | claimed | build.d/90-power-thermal.sh | build.d/90-power-thermal.sh § CPU power/thermal: balanced baseline |
 | power/baseline | At boot: `platform_profile=balanced`, `EPP=balance_performance` | configured | libexec/bazzite-tower-power-tuning | docs/RUNBOOK.md § CPU power & thermal |
 | thermal/daemon | `thermald` is enabled | configured | build.d/90-power-thermal.sh | docs/RUNBOOK.md § CPU power & thermal |

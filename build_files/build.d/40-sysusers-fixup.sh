@@ -2,14 +2,16 @@
 set -euo pipefail
 
 # ── System users from packaged sysusers.d snippets ────────────────────────────
-# A plain `dnf install` in a container build does NOT run systemd-sysusers the
-# way an rpm-ostree compose does, so packages that declare their accounts via
-# /usr/lib/sysusers.d/*.conf — notably qemu — never get those users created.
+# Packages that declare accounts via /usr/lib/sysusers.d/*.conf (notably qemu)
+# do not always get them created by a `dnf install` in a container build. On the
+# bases audited 2026-12-21, qemu was already created during 10-, so treat this as
+# a guard.
 # Without the 'qemu' user, virtqemud aborts at startup ("Failed to parse user
 # 'qemu'") and the socket-activated service crash-loops into start-limit-hit on
 # every boot, so qemu:///system never comes up.
 #
-# Complication seen on this base: it ships orphan lines in /etc/shadow and
+# Complication seen on an earlier base (the 2026-12-21 audit found no orphans on
+# the bases it checked): it shipped orphan lines in /etc/shadow and
 # /etc/gshadow — an entry whose name has no matching /etc/passwd or /etc/group
 # (e.g. `qemu` in shadow, `qat` in gshadow, and possibly more). sysusers writes
 # passwd+group+shadow+gshadow as one transaction and aborts the WHOLE thing when

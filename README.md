@@ -284,7 +284,7 @@ Result: `ujust vm-list` (read-only) works on first login without a prompt; `virt
 
 ### Docker CE instead of podman-docker
 
-`podman-docker` (the package that aliases `docker` to `podman`) is removed at build time. Docker CE is installed alongside Podman. Both daemons can coexist — different binaries, different sockets, different state — pick whichever your workflow expects without alias trickery.
+`podman-docker` (the package that aliases `docker` to `podman`) is not in the image; the build removes it if a base ever ships it. Docker CE is installed alongside Podman. Both daemons can coexist — different binaries, different sockets, different state — pick whichever your workflow expects without alias trickery.
 
 Docker remains inactive until `ujust enable-docker` is run on that host. The
 recipe adds the current user to the Docker group only after warning that this is

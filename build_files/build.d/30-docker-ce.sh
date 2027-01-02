@@ -7,8 +7,8 @@ set -euo pipefail
 # disabled. We flip it on for the install transaction only via --enablerepo, so
 # the repo file is inert at runtime (no background updates, no surprise
 # upgrades). The debuginfo/source/test/nightly sections were never used.
-# Bazzite ships podman-docker which owns /usr/bin/docker; remove it first so
-# docker-ce can land cleanly.
+# podman-docker would own /usr/bin/docker. The audited bases (2026-12-21) do not
+# ship it, so the removal below is a no-op guard in case a base adds it.
 #
 # Supply chain: the signing key is NOT trusted via an in-repo gpgkey=https URL.
 # It is downloaded once, must contain exactly one primary key whose full

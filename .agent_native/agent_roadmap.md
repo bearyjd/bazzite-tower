@@ -194,11 +194,12 @@ that day's refresh (`45.20261221`). All 20 `build.d/` scripts and all 71 tracked
   though the base has the same setting.
 - `ujust enable-ssh` duplicates the base's `ujust ssh enable`. Removing it loses
   the local recipe's `set -e` and its real status output.
-- Several comments are contradicted by the bases: `30-docker-ce.sh`
-  (`podman-docker` is not present), `70-guards-monitoring.sh` (`cockpit-selinux`
-  is not present), `80-ras-microcode.sh` (the `microcode_ctl` install did not
-  upgrade anything on the refresh base) and `90-power-thermal.sh` (the bases ship
-  a power daemon).
+- Comments in `30-docker-ce.sh`, `70-guards-monitoring.sh` and
+  `90-power-thermal.sh` that the bases contradicted are corrected. The
+  `80-ras-microcode.sh` comment already says the install is a no-op when the base
+  is current, so it is unchanged.
+- Unchecked on the laptop: whether `tuned` overrides the balanced EPP and
+  platform profile (`tuned-adm active` and the two `/sys` values).
 - By configuration the base excludes all of `$HOME` from file indexing, so the
   local `baloofilerc` exclude filters likely do nothing. The indexer was not run.
 - In the built image the base's `ujust cockpit` recipe does not behave as written,
@@ -206,14 +207,15 @@ that day's refresh (`45.20261221`). All 20 `build.d/` scripts and all 71 tracked
 - Unverified on hardware: whether the SOF back-off WirePlumber rule still matches
   any node, and whether `ujust enable-waydroid` starts too early.
 
-**Done when:** the owner has decided on `enable-ssh`; the wrong comments are
-corrected; and each remaining point is checked, fixed or declined. Hardware tuning
+**Decided:** keep `ujust enable-ssh`. The status reporting fix was offered
+upstream as ublue-os/bazzite#6713.
+
+**Done when:** each remaining point is checked, fixed or declined. Hardware tuning
 is not removed without the evidence `CLAUDE.md` requires. Any removal keeps the
 intent of `tests/smoke.sh` and `tests/boot-check.sh` and passes a build and
 `just smoke` for the affected profiles.
 
-**Needed from the owner:** the `enable-ssh` decision and the laptop readings for
-the two hardware points.
+**Needed from the owner:** the laptop readings for the hardware points.
 
 ---
 
